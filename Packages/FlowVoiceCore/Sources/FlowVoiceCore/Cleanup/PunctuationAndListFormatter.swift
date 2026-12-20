@@ -99,30 +99,57 @@ public struct SentencePunctuator: Sendable {
         var result = TextUtilities.collapseWhitespace(text)
         guard !result.isEmpty else { return result }
 
-        if tone != .veryCasual {
+        switch tone {
+        case .veryCasual:
+            result = stripCasualPunctuation(result).lowercased()
+        case .casual:
             result = TextUtilities.sentenceCase(result)
-            if let last = result.last, !".!?".contains(last), !result.contains("\n") {
-                result.append(".")
-            } else if result.contains("\n") {
-                let lines = result.components(separatedBy: .newlines).map { line -> String in
-                    var value = line.trimmingCharacters(in: .whitespaces)
-                    guard !value.isEmpty else { return value }
-                    value = TextUtilities.sentenceCase(value)
-                    if let last = value.last, !".!?:".contains(last), !value.hasPrefix("•"), value.range(of: #"^\d+\."#, options: .regularExpression) == nil {
-                        value.append(".")
-                    }
-                    return value
-                }
-                result = lines.joined(separator: "\n")
-            }
-        } else {
-            result = result.trimmingCharacters(in: CharacterSet(charactersIn: "."))
-            if result == result.uppercased() {
-                result = result.lowercased()
-            } else {
-                result = result.prefix(1).lowercased() + result.dropFirst()
-            }
+            result = stripTrailingPeriod(result)
+        case .formal:
+            result = applyFullPunctuation(result, terminator: ".")
+        case .excited:
+            result = applyFullPunctuation(result, terminator: "!")
         }
         return result
+    }
+
+    private func applyFullPunctuation(_ text: String, terminator: Character) -> String {
+        var result = TextUtilities.sentenceCase(text)
+        if let last = result.last, !".!?".contains(last), !result.contains("\n") {
+            result.append(terminator)
+        } else if result.contains("\n") {
+            let lines = result.components(separatedBy: .newlines).map { line -> String in
+                var value = line.trimmingCharacters(in: .whitespaces)
+                guard !value.isEmpty else { return value }
+                value = TextUtilities.sentenceCase(value)
+                if let last = value.last, !".!?:".contains(last), !value.hasPrefix("•"), value.range(of: #"^\d+\."#, options: .regularExpression) == nil {
+                    value.append(terminator)
+                }
+                return value
+            }
+            result = lines.joined(separator: "\n")
+        }
+        return result
+    }
+
+    private func stripTrailingPeriod(_ text: String) -> String {
+        var result = text
+        while result.hasSuffix(".") {
+            result.removeLast()
+        }
+        if result.contains("\n") {
+            result = result.components(separatedBy: .newlines).map { line in
+                var value = line
+                while value.hasSuffix(".") { value.removeLast() }
+                return value
+            }.joined(separator: "\n")
+        }
+        return result
+    }
+
+    private func stripCasualPunctuation(_ text: String) -> String {
+        var result = text.replacingOccurrences(of: "[.,;:]", with: "", options: .regularExpression)
+        result = result.replacingOccurrences(of: "!+", with: "", options: .regularExpression)
+        return TextUtilities.collapseWhitespace(result)
     }
 }

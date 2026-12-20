@@ -59,7 +59,7 @@ The project intentionally avoids paid-only entitlements such as CloudKit and Pus
    - Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice
    - Open FlowVoice in the keyboard list and enable **Allow Full Access** so the extension can read the shared App Group
 3. In any text field, tap the globe key and switch to FlowVoice.
-4. Tap the microphone. iOS keyboard extensions cannot use the microphone, so the first tap opens `flowvoice://dictate`. FlowVoice starts a background `playAndRecord` session and stays ready. Return to the previous app, speak, then tap ✓ to insert cleaned text. Later utterances reuse the warm session.
+4. Tap the microphone. With Full Access, FlowVoice records in the keyboard, transcribes on device, and inserts cleaned text. If in-keyboard capture is unavailable, the keyboard opens `flowvoice://dictate` and times out after 5 seconds with Retry / Open FlowVoice if the handoff fails.
 5. Optional cloud setup: Settings → paste an OpenAI or Groq key. Keys are stored in the Keychain. You can override base URL and model names.
 
 ## Hybrid AI
@@ -79,7 +79,7 @@ The on-device path works with no account. `WhisperKitHookEngine` is the drop-in 
 
 ## Keyboard handoff
 
-Keyboard extensions cannot record audio. FlowVoice uses the standard container-app pattern:
+On iOS 26+, FlowVoice prefers in-keyboard capture adapted from OpenWhispr: a hidden `WKWebView` records the microphone, Apple Speech transcribes the take, and cleanup runs locally or with Apple Foundation Models. If that path fails, FlowVoice falls back to the container-app pattern:
 
 1. Keyboard checks the App Group heartbeat.
 2. If the container audio session is idle, the keyboard opens `flowvoice://dictate`.
@@ -103,7 +103,7 @@ cd Packages/FlowVoiceCore
 swift test
 ```
 
-The suite covers hybrid routing and fallback, filler / self-correction cleanup, dictionary replacement, snippet expansion, and App Group IPC encoding/decoding.
+The suite covers hybrid routing and fallback, filler / self-correction cleanup, the four style presets, dictionary replacement, snippet expansion, keyboard launch timeouts, and App Group IPC encoding/decoding.
 
 On a Mac you can also run the same tests from Xcode by opening `Packages/FlowVoiceCore`.
 

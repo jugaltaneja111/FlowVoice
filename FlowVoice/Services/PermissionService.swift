@@ -33,4 +33,23 @@ enum PermissionService {
         let speech = await requestSpeech()
         return mic && speech
     }
+
+    static var microphoneStatusLabel: String {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: return "Granted"
+        case .denied: return "Denied"
+        case .undetermined: return "Not requested"
+        @unknown default: return "Unknown"
+        }
+    }
+
+    static var speechStatusLabel: String {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: return "Granted"
+        case .denied: return "Denied"
+        case .restricted: return "Restricted"
+        case .notDetermined: return "Not requested"
+        @unknown default: return "Unknown"
+        }
+    }
 }

@@ -30,17 +30,8 @@ public struct CloudCleanupProvider: TextCleanupProvider {
     }
 
     public func cleanup(_ request: CleanupRequest) async throws -> CleanupResult {
-        let dictionary = request.dictionary.map(\.term).joined(separator: ", ")
-        let snippets = request.snippets.map { "\($0.triggerPhrase) => \($0.templateText)" }.joined(separator: "\n")
-        let tone = (request.context.impliedTone ?? request.tone).displayName
-        let system = """
-        You clean up dictated speech. Remove filler words, resolve self-corrections, fix stutters, \
-        and apply punctuation, paragraphs, and lists. Keep the speaker's meaning. \
-        Tone: \(tone). Context: \(request.context.displayName). Language: \(request.languageCode). \
-        Personal dictionary terms that must keep their exact spelling: \(dictionary.isEmpty ? "(none)" : dictionary). \
-        Voice snippets (replace a spoken trigger with the template):\n\(snippets.isEmpty ? "(none)" : snippets)
-        Return only the cleaned text.
-        """
+        let tone = request.context.impliedTone ?? request.tone
+        let system = CleanupPromptBuilder.instructions(for: request, tone: tone)
         let cleaned = try await client.complete(messages: [
             ChatMessage(role: "system", content: system),
             ChatMessage(role: "user", content: request.rawText)

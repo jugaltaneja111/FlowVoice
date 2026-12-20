@@ -11,68 +11,71 @@ struct NotesView: View {
     @State private var status = "One tap captures a cleaned, auto-titled voice note."
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(status)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        HStack {
-                            WaveformMeter(level: model.recorder.level, active: isRecording)
-                            Spacer()
-                            Text(isRecording ? MeetingDTO.formatTimestamp(model.recorder.elapsed) : "Ready")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        Button {
-                            Task { await toggle() }
-                        } label: {
-                            Label(isRecording ? "Stop and save" : "Record quick note", systemImage: isRecording ? "stop.fill" : "mic.fill")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(isRecording ? .red : .accentColor)
-                    }
-                    .padding(.vertical, 8)
-                }
-
-                Section("Saved notes") {
-                    if notes.isEmpty {
-                        Text("No voice notes yet.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(notes) { note in
-                        NavigationLink {
-                            NoteDetailView(note: note)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(note.title).font(.headline)
-                                Text(note.cleanedText)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                Text(note.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+        VStack(spacing: 0) {
+            FlowTopBar(title: "Scratchpad", onMenu: { model.showSettings = true })
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    FlowCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(status)
+                                .font(.subheadline)
+                                .foregroundStyle(FlowTheme.secondary)
+                            Button {
+                                Task { await toggle() }
+                            } label: {
+                                Label(isRecording ? "Stop and save" : "Record quick note", systemImage: isRecording ? "stop.fill" : "mic.fill")
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
                             }
+                            .buttonStyle(.borderedProminent)
+                            .tint(isRecording ? .red : FlowTheme.ink)
                         }
                     }
-                    .onDelete(perform: delete)
+
+                    if notes.isEmpty {
+                        VStack(spacing: 8) {
+                            Text("No scratch notes yet")
+                                .font(.system(size: 28, design: .serif))
+                            Text("Quick voice notes will appear here.")
+                                .foregroundStyle(FlowTheme.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 36)
+                    } else {
+                        ForEach(notes) { note in
+                            NavigationLink {
+                                NoteDetailView(note: note)
+                            } label: {
+                                FlowCard {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(note.title).font(.headline).foregroundStyle(FlowTheme.ink)
+                                        Text(note.cleanedText)
+                                            .font(.subheadline)
+                                            .foregroundStyle(FlowTheme.secondary)
+                                            .lineLimit(3)
+                                        Text(note.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.caption)
+                                            .foregroundStyle(FlowTheme.secondary)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
+                .padding(16)
             }
-            .navigationTitle("Notes")
-            .onAppear {
-                if model.pendingQuickNote {
-                    model.pendingQuickNote = false
-                    Task { await start() }
-                }
+        }
+        .onAppear {
+            if model.pendingQuickNote {
+                model.pendingQuickNote = false
+                Task { await start() }
             }
-            .onChange(of: model.pendingQuickNote) { _, pending in
-                if pending {
-                    model.pendingQuickNote = false
-                    Task { await start() }
-                }
+        }
+        .onChange(of: model.pendingQuickNote) { _, pending in
+            if pending {
+                model.pendingQuickNote = false
+                Task { await start() }
             }
         }
     }
@@ -134,13 +137,6 @@ struct NotesView: View {
         let words = text.split(separator: " ")
         let clipped = words.prefix(8).joined(separator: " ")
         return clipped.isEmpty ? "Voice Note" : clipped
-    }
-
-    private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(notes[index])
-        }
-        try? modelContext.save()
     }
 }
 

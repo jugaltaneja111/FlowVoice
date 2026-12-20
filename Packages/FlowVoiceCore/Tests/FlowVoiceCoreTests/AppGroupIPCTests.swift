@@ -95,6 +95,13 @@ final class AppGroupIPCTests: XCTestCase {
         let timedOut = DictationFlow.launchTimedOut(snapshot: coldStart.snapshot)
         XCTAssertEqual(timedOut.phase, .failed)
         XCTAssertNotNil(timedOut.errorMessage)
+        XCTAssertTrue(DictationFlow.shouldTimeoutLaunch(
+            snapshot: {
+                var stale = coldStart.snapshot
+                stale.updatedAt = Date().addingTimeInterval(-9)
+                return stale
+            }()
+        ))
     }
 
     func testMeterRoundTripInMemoryDefaults() {

@@ -36,6 +36,8 @@ public struct ToneStyler: Sendable {
             break
         case .veryCasual:
             result = casualize(result)
+        case .excited:
+            result = energize(result)
         }
         return TextUtilities.collapseWhitespace(result)
     }
@@ -71,6 +73,15 @@ public struct ToneStyler: Sendable {
         var result = text
         result = result.replacingOccurrences(of: "(?i)\\bgoing to\\b", with: "gonna", options: .regularExpression)
         result = result.replacingOccurrences(of: "(?i)\\bwant to\\b", with: "wanna", options: .regularExpression)
+        return result
+    }
+
+    private func energize(_ text: String) -> String {
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.hasSuffix(".") {
+            result.removeLast()
+            result.append("!")
+        }
         return result
     }
 }

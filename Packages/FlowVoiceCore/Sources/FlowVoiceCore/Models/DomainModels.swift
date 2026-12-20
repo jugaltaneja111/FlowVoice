@@ -4,14 +4,51 @@ public enum ToneStyle: String, Codable, CaseIterable, Sendable, Identifiable {
     case formal
     case casual
     case veryCasual
+    case excited
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .formal: return "Formal"
+        case .formal: return "Formal."
         case .casual: return "Casual"
-        case .veryCasual: return "Very Casual"
+        case .veryCasual: return "very casual"
+        case .excited: return "Excited!"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .formal: return "Caps + Punctuation"
+        case .casual: return "Caps + Less punctuation"
+        case .veryCasual: return "no caps, no punctuation"
+        case .excited: return "Caps + Punctuation"
+        }
+    }
+
+    public var previewText: String {
+        switch self {
+        case .formal:
+            return "Hey, are you free for lunch tomorrow?\nLet's do 12 if that works for you."
+        case .casual:
+            return "Hey, are you free for lunch tomorrow?\nLet's do 12 if that works for you"
+        case .veryCasual:
+            return "hey are you free for lunch tomorrow?\nlet's do 12 if that works for you"
+        case .excited:
+            return "Hey, are you free for lunch tomorrow?\nLet's do 12 if that works for you!"
+        }
+    }
+
+    public var cleanupInstruction: String {
+        switch self {
+        case .formal:
+            return "Style Formal.: Use sentence capitalization and full punctuation, including a trailing period. Expand contractions. Keep a professional, complete-sentence tone."
+        case .casual:
+            return "Style Casual: Use sentence capitalization and light punctuation. Keep a conversational tone. Do not add a trailing period unless the speaker asked a question or used an exclamation."
+        case .veryCasual:
+            return "Style very casual: Use no capitalization and almost no punctuation. Keep question marks when the speaker asked a question. Write like a casual chat message."
+        case .excited:
+            return "Style Excited!: Use sentence capitalization and full punctuation. Prefer exclamation marks when the speaker sounds enthusiastic. Keep the energy without adding new facts."
         }
     }
 }

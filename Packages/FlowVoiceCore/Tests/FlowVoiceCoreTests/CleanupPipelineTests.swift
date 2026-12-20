@@ -20,7 +20,7 @@ final class CleanupPipelineTests: XCTestCase {
         let result = engine.cleanup(
             CleanupRequest(rawText: "let's meet at 5... actually 6pm", tone: .casual)
         )
-        XCTAssertEqual(result.text, "Let's meet at 6pm.")
+        XCTAssertEqual(result.text, "Let's meet at 6pm")
     }
 
     func testResolvesIMeanCorrection() {

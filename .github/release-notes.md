@@ -2,12 +2,11 @@ Unsigned iPhone app with a custom keyboard extension. Sideloadly, Feather, ESign
 
 Download **FlowVoice.ipa** from the assets below. Keep the keyboard extension when you install it; do not strip PlugIns.
 
-FlowVoice 1.0.1 fixes the real-device issues found in 1.0.0:
+FlowVoice 1.1.0 is the real-device follow-up to 1.0.1:
 
-- **In-app dictation crash.** Finishing a dictation no longer traps in SwiftData while loading the personal dictionary. The model container now lives for the whole app process, including on-device mode with no API keys.
-- **Keyboard handoff.** Dictate opens `flowvoice://dictate` through the responder chain, starts the background play-and-record session, and returns cleaned text to the current field.
-- **Default language.** First launch uses English (US), or the device language when FlowVoice supports it, instead of an alphabetical fallback such as Catalan.
-- **Keyboard redesign.** Idle state is a full dark QWERTY keyboard with a menu and microphone button. Listening uses the cancel / done canvas with a live waveform and the current microphone route.
-- **On-device speech.** Permission checks, locale matching, timeouts, and a fallback when the on-device speech model is missing keep Apple Speech working without cloud keys.
+- **Keyboard dictation no longer hangs** on “Opening FlowVoice / Starting background audio…”. With Full Access, the keyboard records in place through a hidden WebKit microphone session, transcribes on device, and inserts cleaned text without bouncing to the app.
+- **Handoff timeout.** If the container app still has to open, FlowVoice waits 5 seconds and then shows an actionable error with Retry and Open FlowVoice. Full Access, App Group, and blocked URL-open failures are named explicitly.
+- **Apple Intelligence cleanup.** On iOS 26+ devices with Apple Foundation Models, dictation cleanup runs on device with no API keys. Older devices keep the deterministic local cleanup engine.
+- **Wispr-style app.** Warm editorial light theme, four tabs (Notetaker, Dictation, My Voice, Scratchpad), Style presets Formal. / Casual / very casual / Excited!, and a Diagnostics section in Settings.
 
 A free Apple ID signature lasts 7 days. Reinstall the same IPA with the same Apple ID and the same bundle ID to keep notes, meetings, and the personal dictionary.

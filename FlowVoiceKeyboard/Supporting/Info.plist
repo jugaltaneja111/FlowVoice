@@ -22,6 +22,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>MinimumOSVersion</key>
 	<string>17.0</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FlowVoice uses the microphone so the keyboard can dictate in the current app.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>FlowVoice uses on-device speech recognition to turn keyboard dictation into text.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

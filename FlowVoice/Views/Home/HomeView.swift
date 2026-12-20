@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AVFoundation
 import FlowVoiceCore
 
 struct HomeView: View {
@@ -9,122 +10,206 @@ struct HomeView: View {
 
     @State private var padText = ""
     @State private var isDictating = false
+    @State private var showPad = false
     @State private var status = "Tap Dictate and speak. FlowVoice cleans fillers, corrections, and tone."
     @State private var lastEngine: AIEngineKind?
+    @State private var speaker = AVSpeechSynthesizer()
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            FlowTopBar(title: "Dictation", onMenu: { model.showSettings = true }, trailing: AnyView(enginePill))
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    keyboardBanner
-                    statsRow
-                    dictationPad
+                VStack(alignment: .leading, spacing: 18) {
+                    if !model.keyboardSeen {
+                        setupCard
+                    }
+                    statsHero
+                    if showPad {
+                        livePad
+                    }
                     historySection
                 }
-                .padding()
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("FlowVoice")
         }
     }
 
-    private var keyboardBanner: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(
-                model.keyboardSeen ? "Keyboard connected" : "Finish keyboard setup",
-                systemImage: model.keyboardSeen ? "checkmark.seal.fill" : "keyboard"
-            )
-            .font(.headline)
-            Text(model.keyboardSeen
-                 ? "The FlowVoice keyboard has reached the shared App Group."
-                 : "Enable the FlowVoice keyboard in Settings, then switch to it with the globe key.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if !model.keyboardSeen {
+    private var enginePill: some View {
+        Text(model.router.activeCleanupEngineLabel())
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(FlowTheme.lavenderTint, in: Capsule())
+            .foregroundStyle(FlowTheme.lavender)
+    }
+
+    private var setupCard: some View {
+        FlowCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Finish keyboard setup", systemImage: "keyboard")
+                    .font(.headline)
+                Text("Enable the FlowVoice keyboard in Settings, then switch to it with the globe key.")
+                    .font(.subheadline)
+                    .foregroundStyle(FlowTheme.secondary)
                 Button("Open keyboard walkthrough") {
-                    model.selectedTab = .settings
+                    model.showSettings = true
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(FlowTheme.lavender)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var statsRow: some View {
+    private var statsHero: some View {
         let words = history.reduce(0) { $0 + $1.wordCount }
         let duration = history.reduce(0.0) { $0 + $1.durationSeconds }
         let wpm = duration > 0 ? Double(words) / (duration / 60) : 0
-        return HStack(spacing: 12) {
-            StatCard(title: "Dictations", value: "\(history.count)")
-            StatCard(title: "Words", value: "\(words)")
-            StatCard(title: "Avg WPM", value: String(format: "%.0f", wpm))
+        return FlowCard(padding: 20) {
+            VStack(spacing: 16) {
+                HStack {
+                    stat("\(history.count)", "Dictations")
+                    Spacer()
+                    stat("\(words)", "Words")
+                    Spacer()
+                    stat(String(format: "%.0f", wpm), "Avg WPM")
+                }
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await toggleDictation() }
+                    } label: {
+                        Label(isDictating ? "Stop" : "Dictate", systemImage: isDictating ? "stop.fill" : "mic.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(isDictating ? .red : FlowTheme.ink)
+
+                    Button(showPad ? "Hide pad" : "Live test pad") {
+                        showPad.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
         }
     }
 
-    private var dictationPad: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+    private func stat(_ value: String, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 28, weight: .semibold, design: .serif))
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(FlowTheme.secondary)
+        }
+    }
+
+    private var livePad: some View {
+        FlowCard {
+            VStack(alignment: .leading, spacing: 10) {
                 Text("Live test pad")
                     .font(.headline)
-                Spacer()
-                if let lastEngine {
-                    Text(lastEngine == .cloud ? "Cloud" : "On-device")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.thinMaterial, in: Capsule())
-                }
-            }
-            TextEditor(text: $padText)
-                .frame(minHeight: 160)
-                .padding(8)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-            Text(status)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            HStack {
-                Button {
-                    Task { await toggleDictation() }
-                } label: {
-                    Label(isDictating ? "Stop" : "Dictate", systemImage: isDictating ? "stop.fill" : "mic.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(isDictating ? .red : .accentColor)
-
+                TextEditor(text: $padText)
+                    .frame(minHeight: 140)
+                    .scrollContentBackground(.hidden)
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(FlowTheme.secondary)
                 Button("Clear") { padText = "" }
-                    .buttonStyle(.bordered)
+                    .font(.subheadline.weight(.semibold))
             }
         }
-        .padding()
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent dictation")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
             if history.isEmpty {
-                Text("Your cleaned dictations will land here.")
-                    .foregroundStyle(.secondary)
+                FlowCard {
+                    Text("Your cleaned dictations will land here.")
+                        .foregroundStyle(FlowTheme.secondary)
+                }
             } else {
-                ForEach(history.prefix(12)) { record in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(record.cleanedText)
-                            .font(.body)
-                        Text("\(record.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(record.wordCount) words · \(Int(record.wordsPerMinute)) wpm")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                ForEach(groupedHistory, id: \.title) { group in
+                    Text(group.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(FlowTheme.secondary)
+                    ForEach(group.records) { record in
+                        historyCard(record)
                     }
-                    .padding(.vertical, 6)
-                    Divider()
                 }
             }
         }
-        .padding()
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func historyCard(_ record: DictationRecord) -> some View {
+        FlowCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(record.cleanedText)
+                    .font(.body)
+                Text(record.createdAt.formatted(date: .omitted, time: .shortened))
+                    .font(.caption)
+                    .foregroundStyle(FlowTheme.secondary)
+                HStack(spacing: 16) {
+                    action("Play", "play.fill") { speak(record.cleanedText) }
+                    action("Retry", "arrow.clockwise") {
+                        Task { await retry(record) }
+                    }
+                    action("Copy", "doc.on.doc") {
+                        UIPasteboard.general.string = record.cleanedText
+                    }
+                }
+            }
+        }
+    }
+
+    private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .frame(width: 44, height: 44)
+                    .background(FlowTheme.lavenderTint, in: Circle())
+                    .foregroundStyle(FlowTheme.lavender)
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(FlowTheme.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var groupedHistory: [(title: String, records: [DictationRecord])] {
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: Array(history.prefix(40))) { record -> String in
+            if calendar.isDateInToday(record.createdAt) { return "Today" }
+            return record.createdAt.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return grouped.keys.sorted { lhs, rhs in
+            if lhs == "Today" { return true }
+            if rhs == "Today" { return false }
+            return lhs > rhs
+        }.map { ($0, grouped[$0] ?? []) }
+    }
+
+    private func speak(_ text: String) {
+        speaker.stopSpeaking(at: .immediate)
+        speaker.speak(AVSpeechUtterance(string: text))
+    }
+
+    private func retry(_ record: DictationRecord) async {
+        let cleaned = LocalCleanupEngine().cleanup(
+            CleanupRequest(
+                rawText: record.rawText,
+                tone: model.settings.defaultTone,
+                context: model.settings.defaultContext,
+                dictionary: model.dictionaryEntries(),
+                snippets: model.snippets(),
+                languageCode: record.languageCode
+            )
+        )
+        record.cleanedText = cleaned.text
+        record.wordCount = cleaned.text.split { $0.isWhitespace }.count
+        try? modelContext.save()
     }
 
     private func toggleDictation() async {
@@ -145,6 +230,7 @@ struct HomeView: View {
             try model.audioSession.activate(quietMode: model.settings.quietModeDefault)
             _ = try model.recorder.start(quietMode: model.settings.quietModeDefault)
             isDictating = true
+            showPad = true
             status = "Listening…"
         } catch {
             model.lastError = error.localizedDescription
@@ -180,23 +266,5 @@ struct HomeView: View {
             model.lastError = error.localizedDescription
             status = "Dictation failed."
         }
-    }
-}
-
-struct StatCard: View {
-    let title: String
-    let value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value)
-                .font(.title2.weight(.semibold))
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
