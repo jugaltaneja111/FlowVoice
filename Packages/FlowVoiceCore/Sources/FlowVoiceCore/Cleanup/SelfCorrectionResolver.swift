@@ -32,7 +32,6 @@ public struct SelfCorrectionResolver: Sendable {
     }
 
     private func resolveOnce(_ text: String) -> String? {
-        let lowered = text.lowercased()
         var bestRange: Range<String.Index>?
         var bestMarker: String?
 

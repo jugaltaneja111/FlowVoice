@@ -30,7 +30,7 @@ public struct SpokenPunctuationFormatter: Sendable {
     }
 }
 
-public struct ListFormatter: Sendable {
+public struct SpokenListFormatter: Sendable {
     public init() {}
 
     public func format(_ text: String) -> String {
