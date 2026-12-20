@@ -139,3 +139,23 @@ struct NotesView: View {
         return clipped.isEmpty ? "Voice Note" : clipped
     }
 }
+
+struct NoteDetailView: View {
+    @Bindable var note: QuickNote
+
+    var body: some View {
+        Form {
+            TextField("Title", text: $note.title)
+            Section("Note") {
+                TextEditor(text: $note.cleanedText)
+                    .frame(minHeight: 220)
+            }
+            Section("Original transcript") {
+                Text(note.rawText)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Note")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
