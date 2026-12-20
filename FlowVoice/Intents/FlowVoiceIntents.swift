@@ -30,7 +30,7 @@ struct FlowVoiceShortcuts: AppShortcutsProvider {
             intent: RecordQuickNoteIntent(),
             phrases: [
                 "Record a quick note with \(.applicationName)",
-                "Start a FlowVoice note"
+                "Start a \(.applicationName) note"
             ],
             shortTitle: "Quick Note",
             systemImageName: "mic.fill"
@@ -39,7 +39,7 @@ struct FlowVoiceShortcuts: AppShortcutsProvider {
             intent: StartDictationSessionIntent(),
             phrases: [
                 "Start dictation with \(.applicationName)",
-                "Prepare FlowVoice dictation"
+                "Prepare \(.applicationName) dictation"
             ],
             shortTitle: "Dictation Session",
             systemImageName: "waveform"
