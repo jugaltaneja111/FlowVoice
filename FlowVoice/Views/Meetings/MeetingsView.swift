@@ -8,7 +8,6 @@ struct MeetingsView: View {
     @Query(sort: \Meeting.createdAt, order: .reverse) private var meetings: [Meeting]
 
     @State private var search = ""
-    @State private var showSearch = false
     @State private var isRecording = false
     @State private var activeMeeting: Meeting?
     @State private var libraryTab = 0
@@ -27,43 +26,14 @@ struct MeetingsView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                HStack {
-                    Button { model.showSettings = true } label: {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(FlowTheme.ink)
-                            .frame(width: 36, height: 36)
-                            .background(.white, in: Circle())
-                    }
-                    Spacer()
-                    Text("Notetaker")
-                        .font(.system(size: 17, weight: .semibold))
-                    Spacer()
-                    HStack(spacing: 8) {
-                        circleButton("magnifyingglass") { showSearch.toggle() }
-                        circleButton("sparkle") { showAsk = true }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-
+        NavigationStack {
+            ZStack(alignment: .bottom) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if showSearch {
-                            TextField("Search notes", text: $search)
-                                .padding(12)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-
+                    VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("COMING UP")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(FlowTheme.secondary)
-                                Spacer()
-                            }
+                            Text("COMING UP")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(FlowTheme.secondary)
                             FlowCard {
                                 Label("All set for the day", systemImage: "checkmark.circle")
                                     .font(.headline)
@@ -104,54 +74,59 @@ struct MeetingsView: View {
                             }
                         }
                     }
-                    .padding(16)
-                    .padding(.bottom, 88)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 96)
                 }
-            }
 
-            Button {
-                Task {
-                    if isRecording {
-                        await stopMeeting()
-                    } else {
-                        await startMeeting()
+                Button {
+                    Task {
+                        if isRecording {
+                            await stopMeeting()
+                        } else {
+                            await startMeeting()
+                        }
                     }
+                } label: {
+                    Image(systemName: isRecording ? "stop.fill" : "record.circle")
+                        .font(.system(size: 24, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(isRecording ? Color.red : Color.black, in: Circle())
                 }
-            } label: {
-                Image(systemName: isRecording ? "stop.fill" : "record.circle")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 68, height: 68)
-                    .background(isRecording ? Color.red : Color.black, in: Circle())
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                .padding(.bottom, 16)
             }
-            .padding(.bottom, 18)
-        }
-        .sheet(isPresented: $showAsk) {
-            askSheet
-        }
-    }
-
-    private func circleButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(FlowTheme.ink)
-                .frame(width: 36, height: 36)
-                .background(.white, in: Circle())
+            .background(FlowScreenBackground())
+            .navigationTitle("Notetaker")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, prompt: "Search notes")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    FlowToolbarMenuButton { model.showSettings = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAsk = true } label: {
+                        Image(systemName: "sparkle")
+                    }
+                    .accessibilityLabel("Ask AI")
+                }
+            }
+            .sheet(isPresented: $showAsk) {
+                askSheet
+            }
         }
     }
 
     private func emptyState(_ title: String, _ subtitle: String) -> some View {
         VStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 28, weight: .regular, design: .serif))
+                .font(.title2.weight(.semibold))
             Text(subtitle)
                 .font(.subheadline)
                 .foregroundStyle(FlowTheme.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 48)
+        .padding(.top, 36)
     }
 
     private var askSheet: some View {
@@ -161,7 +136,7 @@ struct MeetingsView: View {
                     .textFieldStyle(.roundedBorder)
                 Button("Ask") { Task { await askAll() } }
                     .buttonStyle(.borderedProminent)
-                    .tint(FlowTheme.lavender)
+                    .tint(FlowTheme.ink)
                 if let askAllResult {
                     Text(askAllResult.answer)
                     ForEach(askAllResult.citations) { citation in

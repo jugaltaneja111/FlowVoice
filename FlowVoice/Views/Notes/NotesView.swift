@@ -11,10 +11,9 @@ struct NotesView: View {
     @State private var status = "One tap captures a cleaned, auto-titled voice note."
 
     var body: some View {
-        VStack(spacing: 0) {
-            FlowTopBar(title: "Scratchpad", onMenu: { model.showSettings = true })
+        NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     FlowCard {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(status)
@@ -25,9 +24,9 @@ struct NotesView: View {
                             } label: {
                                 Label(isRecording ? "Stop and save" : "Record quick note", systemImage: isRecording ? "stop.fill" : "mic.fill")
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
                             }
                             .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
                             .tint(isRecording ? .red : FlowTheme.ink)
                         }
                     }
@@ -35,12 +34,12 @@ struct NotesView: View {
                     if notes.isEmpty {
                         VStack(spacing: 8) {
                             Text("No scratch notes yet")
-                                .font(.system(size: 28, design: .serif))
+                                .font(.title2.weight(.semibold))
                             Text("Quick voice notes will appear here.")
                                 .foregroundStyle(FlowTheme.secondary)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 36)
+                        .padding(.top, 28)
                     } else {
                         ForEach(notes) { note in
                             NavigationLink {
@@ -63,19 +62,29 @@ struct NotesView: View {
                         }
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-        }
-        .onAppear {
-            if model.pendingQuickNote {
-                model.pendingQuickNote = false
-                Task { await start() }
+            .background(FlowScreenBackground())
+            .navigationTitle("Scratchpad")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    FlowToolbarMenuButton { model.showSettings = true }
+                }
             }
-        }
-        .onChange(of: model.pendingQuickNote) { _, pending in
-            if pending {
-                model.pendingQuickNote = false
-                Task { await start() }
+            .onAppear {
+                if model.pendingQuickNote {
+                    model.pendingQuickNote = false
+                    Task { await start() }
+                }
+            }
+            .onChange(of: model.pendingQuickNote) { _, pending in
+                if pending {
+                    model.pendingQuickNote = false
+                    Task { await start() }
+                }
             }
         }
     }

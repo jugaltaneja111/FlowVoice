@@ -1,39 +1,29 @@
 import Foundation
 
 public enum AppGroupConstants {
-    public static let suiteName = "group.com.jugaltaneja.flowvoice"
+    public static let suiteName = SharedContainer.preferredGroupID
     public static let urlScheme = "flowvoice"
     public static let dictateURL = URL(string: "flowvoice://dictate")!
     public static let heartbeatTimeout: TimeInterval = 8
     public static let launchTimeout: TimeInterval = 5
 
-    /// Candidate App Group IDs. Sideloaders such as Flarestore sometimes rewrite
-    /// the bundle ID, so we also try `group.<containing app bundle>`.
-    public static func candidateSuiteNames(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> [String] {
-        var names = [suiteName]
-        if let bundleIdentifier, !bundleIdentifier.isEmpty {
-            let appID = bundleIdentifier.hasSuffix(".keyboard")
-                ? String(bundleIdentifier.dropLast(".keyboard".count))
-                : bundleIdentifier
-            let derived = "group.\(appID)"
-            if !names.contains(derived) {
-                names.append(derived)
-            }
-        }
-        return names
+    /// Candidate App Group IDs from the signed provisioning profile, AltStore
+    /// `ALTAppGroups`, then the built-in FlowVoice group. Profile IDs are sorted
+    /// so the app and keyboard always pick the same Flarestore group.
+    public static func candidateSuiteNames(bundle: Bundle = .main) -> [String] {
+        SharedContainer.candidateGroupIDs(bundle: bundle)
+    }
+
+    public static var resolution: AppGroupResolution {
+        SharedContainer.resolution()
     }
 
     public static var resolvedSuiteName: String {
-        for name in candidateSuiteNames() {
-            if containerURL(for: name) != nil {
-                return name
-            }
-        }
-        return suiteName
+        resolution.resolvedID
     }
 
     public static var isAppGroupAvailable: Bool {
-        containerURL != nil
+        resolution.isAvailable
     }
 
     public static var sharedDefaults: UserDefaults {
@@ -260,6 +250,7 @@ public final class AppGroupStore: @unchecked Sendable {
         public static let snapshot = "ipc.dictation.snapshot"
         public static let command = "ipc.dictation.command"
         public static let lastInsertedText = "ipc.dictation.lastInsertedText"
+        public static let lastInsertedSession = "ipc.dictation.lastInsertedSession"
         public static let keyboardInstalledHint = "ipc.keyboard.seen"
         public static let audioLevel = "ipc.dictation.audioLevel"
         public static let inputRouteName = "ipc.dictation.inputRouteName"
@@ -373,6 +364,16 @@ public final class AppGroupStore: @unchecked Sendable {
 
     public func loadLastInsertedText() -> String {
         defaults.string(forKey: Key.lastInsertedText) ?? ""
+    }
+
+    public func saveLastInsertedSession(_ sessionID: UUID) {
+        defaults.set(sessionID.uuidString, forKey: Key.lastInsertedSession)
+        defaults.synchronize()
+    }
+
+    public func loadLastInsertedSession() -> UUID? {
+        guard let raw = defaults.string(forKey: Key.lastInsertedSession) else { return nil }
+        return UUID(uuidString: raw)
     }
 
     public func markKeyboardSeen() {

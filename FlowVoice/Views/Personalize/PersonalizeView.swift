@@ -10,30 +10,37 @@ struct PersonalizeView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                FlowTopBar(title: "My Voice", onMenu: { model.showSettings = true })
-                ScrollView {
-                    VStack(spacing: 14) {
-                        voiceCard(
-                            icon: "character.book.closed",
-                            title: "Dictionary",
-                            subtitle: "\(dictionary.count) words",
-                            tagline: "Teach FlowVoice your words"
-                        ) { path.append(.dictionary) }
-                        voiceCard(
-                            icon: "text.badge.plus",
-                            title: "Snippets",
-                            subtitle: "\(snippets.count) snippets",
-                            tagline: "Say a little. Write a lot"
-                        ) { path.append(.snippets) }
-                        voiceCard(
-                            icon: "waveform",
-                            title: "Style",
-                            subtitle: model.settings.defaultTone.displayName,
-                            tagline: "Choose how you sound"
-                        ) { path.append(.style) }
-                    }
-                    .padding(16)
+            ScrollView {
+                VStack(spacing: 12) {
+                    voiceCard(
+                        icon: "character.book.closed",
+                        title: "Dictionary",
+                        subtitle: "\(dictionary.count) words",
+                        tagline: "Teach FlowVoice your words"
+                    ) { path.append(.dictionary) }
+                    voiceCard(
+                        icon: "text.badge.plus",
+                        title: "Snippets",
+                        subtitle: "\(snippets.count) snippets",
+                        tagline: "Say a little. Write a lot"
+                    ) { path.append(.snippets) }
+                    voiceCard(
+                        icon: "waveform",
+                        title: "Style",
+                        subtitle: model.settings.defaultTone.displayName,
+                        tagline: "Choose how you sound"
+                    ) { path.append(.style) }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .background(FlowScreenBackground())
+            .navigationTitle("My Voice")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    FlowToolbarMenuButton { model.showSettings = true }
                 }
             }
             .navigationDestination(for: MyVoiceRoute.self) { route in
@@ -54,13 +61,10 @@ struct PersonalizeView: View {
             FlowCard {
                 HStack(spacing: 14) {
                     Image(systemName: icon)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(FlowTheme.lavender)
-                        .frame(width: 52, height: 52)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .stroke(FlowTheme.lavender.opacity(0.45), lineWidth: 1.5)
-                        )
+                        .frame(width: 40, height: 40)
+                        .background(FlowTheme.lavenderTint, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).font(.headline).foregroundStyle(FlowTheme.ink)
                         Text(subtitle).font(.subheadline).foregroundStyle(FlowTheme.secondary)

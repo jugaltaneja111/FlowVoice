@@ -62,8 +62,21 @@ struct SettingsView: View {
 
                     settingsGroup("DIAGNOSTICS") {
                         diagnostic("Full Access", model.ipcStore.keyboardHasFullAccess() ? "Enabled" : "Not reported yet")
+                        diagnostic("Resolved App Group", AppGroupConstants.resolvedSuiteName)
                         diagnostic("App Group container", AppGroupConstants.isAppGroupAvailable ? "Available" : "Unavailable")
+                        diagnostic(
+                            "Profile App Groups",
+                            AppGroupConstants.resolution.profileCandidates.isEmpty
+                                ? "None found"
+                                : AppGroupConstants.resolution.profileCandidates.joined(separator: ", ")
+                        )
+                        diagnostic(
+                            "Candidate App Groups",
+                            AppGroupConstants.resolution.allCandidates.joined(separator: ", ")
+                        )
                         diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
+                        diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
+                        diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
                         diagnostic("Microphone", PermissionService.microphoneStatusLabel)
                         diagnostic("Speech Recognition", PermissionService.speechStatusLabel)
                         diagnostic("Apple Intelligence", AppleFoundationCleanup.statusLabel)
@@ -88,6 +101,7 @@ struct SettingsView: View {
                 }
             }
             .onAppear {
+                SharedContainer.resetCache()
                 loadKeys()
                 model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()
             }

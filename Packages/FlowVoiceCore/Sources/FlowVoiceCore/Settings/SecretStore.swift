@@ -116,7 +116,7 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
 public enum SecretStoreFactory {
     public static func makeDefault() -> SecretStore {
         #if canImport(Security)
-        return KeychainSecretStore()
+        return KeychainSecretStore(accessGroup: SharedContainer.resolvedKeychainAccessGroup())
         #else
         return MemorySecretStore()
         #endif

@@ -11,6 +11,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastInsertedSession: UUID?
     private var lastURLOpenSucceeded: Bool?
     private var usingDirectCapture = false
+    private var didInsertFinalResult = false
 
     private var stateObserver: DarwinNotificationObserver?
     private var resultObserver: DarwinNotificationObserver?
@@ -28,6 +29,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
         snapshot = store.loadSnapshot()
+        lastInsertedSession = store.loadLastInsertedSession()
         configureChrome()
         observeIPC()
         urlOpener.install(on: self, url: AppGroupConstants.dictateURL)
@@ -198,7 +200,11 @@ final class KeyboardViewController: UIInputViewController {
         listeningView.isHidden = !listening
         idleView.apply(settings: settings)
         listeningView.apply(snapshot: snapshot)
-        heightConstraint?.constant = idleView.isMenuVisible && !listening ? 392 : 336
+        if snapshot.phase == .failed {
+            heightConstraint?.constant = 392
+        } else {
+            heightConstraint?.constant = idleView.isMenuVisible && !listening ? 392 : 336
+        }
     }
 
     private func beginDictation() {
@@ -209,6 +215,8 @@ final class KeyboardViewController: UIInputViewController {
             finishDictation()
             return
         }
+
+        didInsertFinalResult = false
 
         if !hasFullAccess {
             failImmediately(KeyboardLaunchDiagnostics(hasFullAccess: false, appGroupAvailable: AppGroupConstants.isAppGroupAvailable).timeoutMessage)
@@ -239,8 +247,11 @@ final class KeyboardViewController: UIInputViewController {
 
     private func startDirectDictation() {
         usingDirectCapture = true
+        didInsertFinalResult = false
+        snapshot.sessionID = UUID()
         snapshot.phase = .recording
         snapshot.partialText = "Listening"
+        snapshot.finalText = ""
         snapshot.inputRouteName = "iPhone Microphone"
         snapshot.errorMessage = nil
         snapshot.updatedAt = Date()
@@ -271,7 +282,6 @@ final class KeyboardViewController: UIInputViewController {
         refreshUI()
         do {
             let captured = try await directDictation.finish()
-            usingDirectCapture = false
             let personalization = store.loadPersonalization()
             let hints = DictionaryCorrector().hints(from: personalization.dictionary)
             do {
@@ -282,7 +292,9 @@ final class KeyboardViewController: UIInputViewController {
                 )
                 let cleaned = await cleanKeyboardTranscript(raw, personalization: personalization)
                 insertDirectResult(cleaned)
+                usingDirectCapture = false
             } catch {
+                usingDirectCapture = false
                 store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
                 fallbackToContainerHandoff()
             }
@@ -320,7 +332,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         snapshot.phase = .completed
         snapshot.finalText = trimmed
-        snapshot.sessionID = UUID()
+        snapshot.partialText = trimmed
         store.saveSnapshot(snapshot)
         insertCompletedTextIfNeeded()
     }
@@ -401,13 +413,18 @@ final class KeyboardViewController: UIInputViewController {
 
     private func insertCompletedTextIfNeeded() {
         snapshot = store.loadSnapshot()
-        let text = snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard snapshot.phase == .completed, !text.isEmpty else { return }
-        if lastInsertedSession == snapshot.sessionID { return }
-        lastInsertedSession = snapshot.sessionID
-        let insertion = needsLeadingSpace() ? " \(text)" : text
-        textDocumentProxy.insertText(insertion)
-        store.saveLastInsertedText(text)
+        let persisted = lastInsertedSession ?? store.loadLastInsertedSession()
+        let decision = KeyboardTranscriptInsertion.decide(
+            snapshot: snapshot,
+            lastInsertedSession: persisted,
+            documentContextBeforeInput: textDocumentProxy.documentContextBeforeInput
+        )
+        guard decision.shouldInsert, !didInsertFinalResult else { return }
+        didInsertFinalResult = true
+        lastInsertedSession = decision.sessionID
+        store.saveLastInsertedSession(decision.sessionID)
+        textDocumentProxy.insertText(decision.text)
+        store.saveLastInsertedText(snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines))
         var next = snapshot
         next.phase = .idle
         next.partialText = ""
@@ -418,20 +435,13 @@ final class KeyboardViewController: UIInputViewController {
         refreshUI()
     }
 
-    private func needsLeadingSpace() -> Bool {
-        guard let before = textDocumentProxy.documentContextBeforeInput, let last = before.last else {
-            return false
-        }
-        return !last.isWhitespace && !last.isNewline
-    }
-
     private func undoTapped() {
         let last = store.loadLastInsertedText()
         guard !last.isEmpty else { return }
         for _ in 0..<last.count {
             textDocumentProxy.deleteBackward()
         }
-        if needsLeadingSpace() == false, textDocumentProxy.documentContextBeforeInput?.last == " " {
+        if textDocumentProxy.documentContextBeforeInput?.last == " " {
             textDocumentProxy.deleteBackward()
         }
         store.saveLastInsertedText("")
