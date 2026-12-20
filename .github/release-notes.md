@@ -2,6 +2,12 @@ Unsigned iPhone app with a custom keyboard extension. Sideloadly, Feather, ESign
 
 Download **FlowVoice.ipa** from the assets below. Keep the keyboard extension when you install it; do not strip PlugIns.
 
+FlowVoice 1.2.0 polishes the keyboard and app for native iOS 26 and adds ElevenLabs Scribe:
+
+- **Native iOS 26 keyboard.** Keys use taller pill geometry, native spacing, light/dark appearance, press popups, haptics, and input clicks. The idle keyboard now has a 3-slot predictive bar, ABC / 123 / #+= layers, auto-capitalization, double-space period, Caps Lock, and hold-to-repeat backspace with word-delete acceleration.
+- **In-keyboard quick controls.** The ≡ button opens a drawer with tone, speech engine, settings, and the resolved engine/model status without leaving the host app.
+- **ElevenLabs Scribe.** Settings can store an API key, pick a region, refresh models, and choose realtime `scribe_v3_live` or batch `scribe_v3` with custom model IDs. Keyboard dictation can stream over WebSocket; Notetaker can diarize speakers. Missing keys, offline use, and API errors fall back to on-device Apple Speech.
+
 FlowVoice 1.1.1 fixes the 1.1.0 real-device issues:
 
 - **Flarestore App Group.** The app and keyboard now read `embedded.mobileprovision` at runtime, including the containing `.app` from inside the keyboard appex, and pick the same rewritten App Group. Settings → Diagnostics shows the resolved group and the profile candidates.

@@ -76,19 +76,45 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
-        let decision = routingDecision()
-        if currentSettings().hybridMode == .cloudOnly {
-            try ensureCloudReady(decision)
-            return try await cloudTranscriptionProvider().transcribe(request)
-        }
-        if decision.useCloud {
+        let settings = currentSettings()
+        let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
+        let speech = SpeechEngineResolver.resolve(
+            settings: settings,
+            apiKey: apiKey,
+            isOnline: network.isOnline,
+            forKeyboard: false
+        )
+        if speech.useElevenLabs {
             do {
-                return try await cloudTranscriptionProvider().transcribe(request)
+                return try await ElevenLabsTranscriptionProvider(
+                    client: ElevenLabsClient(session: session),
+                    settings: settings.elevenLabs,
+                    apiKey: apiKey,
+                    diarize: request.diarize && settings.elevenLabs.speakerDiarizationInNotetaker
+                ).transcribe(request)
             } catch {
-                return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
+                var fallback = try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
+                fallback.providerName = "On-device Apple Speech"
+                return fallback
             }
         }
+
         return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
+    }
+
+    public func speechEngineResolution(forKeyboard: Bool = false) -> SpeechEngineResolution {
+        let settings = currentSettings()
+        let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
+        return SpeechEngineResolver.resolve(
+            settings: settings,
+            apiKey: apiKey,
+            isOnline: network.isOnline,
+            forKeyboard: forKeyboard
+        )
+    }
+
+    public func activeSpeechEngineLabel() -> String {
+        speechEngineResolution().summaryLabel
     }
 
     public func cleanup(_ request: CleanupRequest) async throws -> CleanupResult {
@@ -122,6 +148,10 @@ public final class HybridAIRouter: @unchecked Sendable {
             return "On-device · Apple AI"
         }
         return "On-device · Local cleanup"
+    }
+
+    public func lastSpeechFallbackNote() -> String? {
+        speechEngineResolution().fallbackNote
     }
 
     public func analyzeMeeting(_ request: MeetingAnalysisRequest) async throws -> MeetingAnalysisResult {

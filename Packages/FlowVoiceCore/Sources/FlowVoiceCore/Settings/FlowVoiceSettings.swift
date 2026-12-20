@@ -11,6 +11,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var defaultContext: ContextPreset
     public var quietModeDefault: Bool
     public var holdToDictate: Bool
+    public var speechEngine: SpeechEnginePreference
+    public var elevenLabs: ElevenLabsSettings
 
     public init(
         hybridMode: HybridMode = .auto,
@@ -22,7 +24,9 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         defaultTone: ToneStyle = .casual,
         defaultContext: ContextPreset = .none,
         quietModeDefault: Bool = false,
-        holdToDictate: Bool = false
+        holdToDictate: Bool = false,
+        speechEngine: SpeechEnginePreference = .onDevice,
+        elevenLabs: ElevenLabsSettings = .default
     ) {
         self.hybridMode = hybridMode
         self.privacyMode = privacyMode
@@ -34,6 +38,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         self.defaultContext = defaultContext
         self.quietModeDefault = quietModeDefault
         self.holdToDictate = holdToDictate
+        self.speechEngine = speechEngine
+        self.elevenLabs = elevenLabs
     }
 
     public static let `default` = FlowVoiceSettings()
@@ -51,11 +57,28 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         case .groq: return KeychainAccount.groqAPIKey
         }
     }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
+        privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
+        cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai
+        openAI = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .openAI) ?? .openAIDefault
+        groq = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .groq) ?? .groqDefault
+        languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? LanguageCatalog.defaultLanguageCode
+        defaultTone = try container.decodeIfPresent(ToneStyle.self, forKey: .defaultTone) ?? .casual
+        defaultContext = try container.decodeIfPresent(ContextPreset.self, forKey: .defaultContext) ?? .none
+        quietModeDefault = try container.decodeIfPresent(Bool.self, forKey: .quietModeDefault) ?? false
+        holdToDictate = try container.decodeIfPresent(Bool.self, forKey: .holdToDictate) ?? false
+        speechEngine = try container.decodeIfPresent(SpeechEnginePreference.self, forKey: .speechEngine) ?? .onDevice
+        elevenLabs = try container.decodeIfPresent(ElevenLabsSettings.self, forKey: .elevenLabs) ?? .default
+    }
 }
 
 public enum KeychainAccount {
     public static let openAIAPIKey = "openai.apiKey"
     public static let groqAPIKey = "groq.apiKey"
+    public static let elevenLabsAPIKey = "elevenlabs.apiKey"
 }
 
 public final class SettingsStore: @unchecked Sendable {

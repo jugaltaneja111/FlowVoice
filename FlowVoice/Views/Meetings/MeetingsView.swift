@@ -94,7 +94,8 @@ struct MeetingsView: View {
                         .frame(width: 60, height: 60)
                         .background(isRecording ? Color.red : Color.black, in: Circle())
                 }
-                .padding(.bottom, 16)
+                .padding(.bottom, 20)
+                .safeAreaPadding(.bottom)
             }
             .background(FlowScreenBackground())
             .navigationTitle("Notetaker")
@@ -197,7 +198,8 @@ struct MeetingsView: View {
                 TranscriptionRequest(
                     audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: meeting.durationSeconds),
                     languageCode: meeting.languageCode,
-                    dictionaryHints: model.router.dictionaryHints(from: model.dictionaryEntries())
+                    dictionaryHints: model.router.dictionaryHints(from: model.dictionaryEntries()),
+                    diarize: model.settings.elevenLabs.speakerDiarizationInNotetaker
                 )
             )
             let segments: [TranscriptSegmentDTO]

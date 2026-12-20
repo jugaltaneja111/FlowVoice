@@ -22,6 +22,7 @@ struct RootTabView: View {
                 .tag(AppTab.scratchpad)
         }
         .tint(FlowTheme.ink)
+        .toolbarBackground(.visible, for: .tabBar)
         .sheet(isPresented: $model.showSettings) {
             SettingsView()
                 .environmentObject(model)

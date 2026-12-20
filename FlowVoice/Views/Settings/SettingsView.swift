@@ -6,8 +6,12 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var openAIKey = ""
     @State private var groqKey = ""
+    @State private var elevenLabsKey = ""
     @State private var showLanguagePicker = false
     @State private var keyStatus = ""
+    @State private var elevenLabsStatus = ""
+    @State private var isTestingElevenLabs = false
+    @State private var isRefreshingModels = false
 
     var body: some View {
         NavigationStack {
@@ -34,6 +38,77 @@ struct SettingsView: View {
                         Toggle(isOn: $model.settings.privacyMode) {
                             settingsLabel("Privacy Mode", subtitle: "Keep transcription and cleanup on device")
                         }
+                    }
+
+                    settingsGroup("SPEECH ENGINE") {
+                        Picker("Engine", selection: $model.settings.speechEngine) {
+                            ForEach(SpeechEnginePreference.allCases) { engine in
+                                Text(engine.displayName).tag(engine)
+                            }
+                        }
+                        Text("ElevenLabs falls back to on-device Apple Speech if the device is offline, the API key is missing, or Scribe returns an error.")
+                            .font(.footnote)
+                            .foregroundStyle(FlowTheme.secondary)
+                        if let note = model.router.lastSpeechFallbackNote() {
+                            Text(note)
+                                .font(.footnote)
+                                .foregroundStyle(FlowTheme.secondary)
+                        }
+                        SecureField("ElevenLabs API key", text: $elevenLabsKey)
+                        HStack {
+                            Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
+                                Task { await testElevenLabs() }
+                            }
+                            .disabled(isTestingElevenLabs)
+                            Spacer()
+                            Button("Save key") {
+                                saveElevenLabsKey()
+                            }
+                        }
+                        Picker("API region", selection: $model.settings.elevenLabs.region) {
+                            ForEach(ElevenLabsRegion.allCases) { region in
+                                Text(region.displayName).tag(region)
+                            }
+                        }
+                        Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
+                            ForEach(ElevenLabsKeyboardMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
+                            }
+                        }
+                        Picker("Realtime model", selection: $model.settings.elevenLabs.realtimeModelID) {
+                            ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.realtimePickerChoices + [model.settings.elevenLabs.realtimeModelID]), id: \.self) { modelID in
+                                Text(modelID).tag(modelID)
+                            }
+                        }
+                        TextField("Custom realtime model ID", text: $model.settings.elevenLabs.customRealtimeModelID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Picker("Batch / Notetaker model", selection: $model.settings.elevenLabs.batchModelID) {
+                            ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.batchPickerChoices + [model.settings.elevenLabs.batchModelID]), id: \.self) { modelID in
+                                Text(modelID).tag(modelID)
+                            }
+                        }
+                        TextField("Custom batch model ID", text: $model.settings.elevenLabs.customBatchModelID)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button(isRefreshingModels ? "Refreshing…" : "Refresh Models") {
+                            Task { await refreshElevenLabsModels() }
+                        }
+                        .disabled(isRefreshingModels)
+                        Toggle("Remove filler words (no_verbatim)", isOn: $model.settings.elevenLabs.removeFillerWords)
+                        Toggle("Use Personal Dictionary as Keyterms", isOn: $model.settings.elevenLabs.usePersonalDictionaryAsKeyterms)
+                        Text("Keyterms add about $0.05/hr on top of Scribe transcription.")
+                            .font(.footnote)
+                            .foregroundStyle(FlowTheme.secondary)
+                        Toggle("Speaker Diarization in Notetaker", isOn: $model.settings.elevenLabs.speakerDiarizationInNotetaker)
+                        if !elevenLabsStatus.isEmpty {
+                            Text(elevenLabsStatus)
+                                .font(.footnote)
+                                .foregroundStyle(FlowTheme.secondary)
+                        }
+                        Text("Resolved speech engine: \(model.router.activeSpeechEngineLabel())")
+                            .font(.footnote)
+                            .foregroundStyle(FlowTheme.secondary)
                     }
 
                     settingsGroup("AI ENGINE & KEYS") {
@@ -81,6 +156,9 @@ struct SettingsView: View {
                         diagnostic("Speech Recognition", PermissionService.speechStatusLabel)
                         diagnostic("Apple Intelligence", AppleFoundationCleanup.statusLabel)
                         diagnostic("Active engine", model.router.activeCleanupEngineLabel())
+                        diagnostic("Speech engine", model.router.activeSpeechEngineLabel())
+                        diagnostic("Realtime model", model.settings.elevenLabs.resolvedRealtimeModelID)
+                        diagnostic("Batch model", model.settings.elevenLabs.resolvedBatchModelID)
                         diagnostic("Keyboard seen", model.keyboardSeen ? "Yes" : "Not yet")
                     }
 
@@ -185,6 +263,47 @@ struct SettingsView: View {
     private func loadKeys() {
         openAIKey = (try? model.secrets.get(account: KeychainAccount.openAIAPIKey)) ?? ""
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
+        elevenLabsKey = (try? model.secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
+    }
+
+    private func saveElevenLabsKey() {
+        saveKey(elevenLabsKey, account: KeychainAccount.elevenLabsAPIKey)
+        elevenLabsStatus = keyStatus
+        model.router.updateSettings(model.settings)
+    }
+
+    private func testElevenLabs() async {
+        saveElevenLabsKey()
+        isTestingElevenLabs = true
+        defer { isTestingElevenLabs = false }
+        do {
+            elevenLabsStatus = try await ElevenLabsClient().testConnection(
+                apiKey: elevenLabsKey,
+                region: model.settings.elevenLabs.region
+            )
+        } catch {
+            elevenLabsStatus = error.localizedDescription
+        }
+    }
+
+    private func refreshElevenLabsModels() async {
+        saveElevenLabsKey()
+        isRefreshingModels = true
+        defer { isRefreshingModels = false }
+        do {
+            let models = try await ElevenLabsClient().listModels(
+                apiKey: elevenLabsKey,
+                region: model.settings.elevenLabs.region
+            )
+            let ids = ElevenLabsModelCatalog.discoveredSpeechToTextIDs(from: models)
+            model.settings.elevenLabs.discoveredModelIDs = ids
+            model.saveSettings()
+            elevenLabsStatus = ids.isEmpty
+                ? "No Scribe models were listed. Presets and custom IDs still work."
+                : "Found \(ids.count) speech-to-text model\(ids.count == 1 ? "" : "s")."
+        } catch {
+            elevenLabsStatus = error.localizedDescription
+        }
     }
 
     private func saveKey(_ value: String, account: String) {

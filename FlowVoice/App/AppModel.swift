@@ -33,7 +33,7 @@ final class AppModel: ObservableObject {
         let defaults = AppGroupConstants.sharedDefaults
         let settingsStore = SettingsStore(defaults: defaults)
         let settings = settingsStore.load()
-        let secrets = SecretStoreFactory.makeDefault()
+        let secrets = SharedSecretStore.makeDefault()
         let network = NetworkMonitor()
         self.settings = settings
         self.settingsStore = settingsStore
@@ -137,6 +137,8 @@ final class AppModel: ObservableObject {
         } else if url.host == "note" {
             pendingQuickNote = true
             selectedTab = .scratchpad
+        } else if url.host == "settings" {
+            showSettings = true
         }
     }
 
@@ -296,7 +298,8 @@ final class AppModel: ObservableObject {
                 audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: duration),
                 languageCode: languageCode,
                 dictionaryHints: hints,
-                quietMode: settings.quietModeDefault
+                quietMode: settings.quietModeDefault,
+                diarize: false
             )
         )
         let cleanup = try await router.cleanup(

@@ -4,6 +4,7 @@ public enum AppGroupConstants {
     public static let suiteName = SharedContainer.preferredGroupID
     public static let urlScheme = "flowvoice"
     public static let dictateURL = URL(string: "flowvoice://dictate")!
+    public static let settingsURL = URL(string: "flowvoice://settings")!
     public static let heartbeatTimeout: TimeInterval = 8
     public static let launchTimeout: TimeInterval = 5
 

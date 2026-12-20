@@ -122,7 +122,8 @@ struct StyleSettingsView: View {
             .padding(.horizontal, 16)
             Spacer()
         }
-        .padding(.top, 24)
+        .padding(.top, 16)
+        .padding(.horizontal, 0)
         .background(FlowScreenBackground())
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showPicker) {

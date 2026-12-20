@@ -1,6 +1,6 @@
 # FlowVoice
 
-FlowVoice is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. It uses a hybrid AI engine: cloud providers when you are online and have a BYOK key, and on-device Apple Speech plus a deterministic cleanup pipeline when you are offline, have no key, or enable Privacy Mode.
+FlowVoice is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
 
 This repository is an Xcode project. It is not a web app.
 
@@ -62,7 +62,8 @@ The project intentionally avoids paid-only entitlements such as CloudKit and Pus
    - Open FlowVoice in the keyboard list and enable **Allow Full Access** so the extension can read the shared App Group
 3. In any text field, tap the globe key and switch to FlowVoice.
 4. Tap the microphone. With Full Access, FlowVoice records in the keyboard, transcribes on device, and inserts cleaned text. If in-keyboard capture is unavailable, the keyboard opens `flowvoice://dictate` and times out after 5 seconds with Retry / Open FlowVoice if the handoff fails.
-5. Optional cloud setup: Settings → paste an OpenAI or Groq key. Keys are stored in the Keychain. You can override base URL and model names.
+5. Optional speech setup: Settings → Speech Engine → paste an ElevenLabs API key, tap Test Connection, and pick realtime or batch Scribe models. Custom model IDs override the picker so a future model works with no code change.
+6. Optional cleanup setup: Settings → paste an OpenAI or Groq key. Keys are stored in the Keychain. You can override base URL and model names.
 
 ## Hybrid AI
 

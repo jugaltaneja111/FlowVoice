@@ -24,17 +24,20 @@ public struct TranscriptionRequest: Sendable {
     public var languageCode: String?
     public var dictionaryHints: [String]
     public var quietMode: Bool
+    public var diarize: Bool
 
     public init(
         audio: AudioPayload,
         languageCode: String? = nil,
         dictionaryHints: [String] = [],
-        quietMode: Bool = false
+        quietMode: Bool = false,
+        diarize: Bool = false
     ) {
         self.audio = audio
         self.languageCode = languageCode
         self.dictionaryHints = dictionaryHints
         self.quietMode = quietMode
+        self.diarize = diarize
     }
 }
 

@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: "4"
-    MARKETING_VERSION: "1.1.1"
+    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "1.2.0"
     OTHER_LDFLAGS: "$(inherited) -weak_framework FoundationModels"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -60,6 +60,7 @@ targets:
       - sdk: WebKit.framework
       - sdk: Speech.framework
       - sdk: AVFoundation.framework
+      - sdk: Network.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jugaltaneja.flowvoice.keyboard
