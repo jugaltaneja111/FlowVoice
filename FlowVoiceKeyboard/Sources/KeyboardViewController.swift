@@ -38,7 +38,12 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         snapshot = store.loadSnapshot()
         lastInsertedSession = store.loadLastInsertedSession()
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            self?.isOnline = path.status == .satisfied
+            DispatchQueue.main.async {
+                self?.isOnline = path.status == .satisfied
+            }
+        }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: KeyboardViewController, _) in
+            controller.refreshAppearance()
         }
         pathMonitor.start(queue: DispatchQueue(label: "flowvoice.keyboard.network"))
         configureChrome()
@@ -84,8 +89,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshAppearance()
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
         refreshAppearance()
     }
 
@@ -120,7 +125,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             self?.textDocumentProxy.documentContextBeforeInput
         }
         idleView.drawerStatus = { [weak self] in
-            self?.drawerSummary() ?? ("On-device Apple Speech", "Keyboard ready")
+            self?.drawerSummary() ?? KeyboardDrawerStatus(summary: "On-device Apple Speech", status: "Keyboard ready")
         }
         idleView.onInsert = { [weak self] text in
             self?.textDocumentProxy.insertText(text)
@@ -183,7 +188,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.apply(settings: settings)
     }
 
-    private func drawerSummary() -> (String, String) {
+    private func drawerSummary() -> KeyboardDrawerStatus {
         let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
         let resolution = SpeechEngineResolver.resolve(
             settings: settings,
@@ -199,7 +204,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         } else if let note = resolution.fallbackNote {
             statusParts.append(note)
         }
-        return (resolution.summaryLabel, statusParts.joined(separator: " · "))
+        return KeyboardDrawerStatus(
+            summary: resolution.summaryLabel,
+            status: statusParts.joined(separator: " · ")
+        )
     }
 
     private func observeIPC() {

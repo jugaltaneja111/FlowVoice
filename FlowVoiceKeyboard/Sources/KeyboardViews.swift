@@ -1,6 +1,11 @@
 import UIKit
 import FlowVoiceCore
 
+struct KeyboardDrawerStatus {
+    var summary: String
+    var status: String
+}
+
 final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
 
@@ -14,7 +19,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     var onMenuChanged: (() -> Void)?
     var onOpenSettings: (() -> Void)?
     var documentContext: (() -> String?)?
-    var drawerStatus: (() -> (summary: String, status: String))?
+    var drawerStatus: (() -> KeyboardDrawerStatus)?
     private(set) var isMenuVisible = false
 
     private var settings = FlowVoiceSettings.default
@@ -385,9 +390,12 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     }
 
     private func refreshDrawer() {
-        let info = drawerStatus?() ?? (settings.speechEngine == .elevenLabs
-            ? "ElevenLabs · \(settings.elevenLabs.resolvedRealtimeModelID)"
-            : "On-device Apple Speech", "Keyboard ready")
+        let info = drawerStatus?() ?? KeyboardDrawerStatus(
+            summary: settings.speechEngine == .elevenLabs
+                ? "ElevenLabs · \(settings.elevenLabs.resolvedRealtimeModelID)"
+                : "On-device Apple Speech",
+            status: "Keyboard ready"
+        )
         drawer.apply(settings: settings, theme: theme, status: info.status, engineSummary: info.summary)
     }
 

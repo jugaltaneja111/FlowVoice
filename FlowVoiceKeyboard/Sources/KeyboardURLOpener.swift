@@ -57,15 +57,19 @@ final class KeyboardURLOpener {
     private func openWithFallbacks(_ url: URL, extensionContext: NSExtensionContext?, completion: @escaping (Bool) -> Void) {
         if let extensionContext {
             extensionContext.open(url) { success in
-                if success {
-                    completion(true)
-                } else {
-                    completion(Self.openViaResponderChain(url))
+                Task { @MainActor in
+                    if success {
+                        completion(true)
+                    } else {
+                        completion(Self.openViaResponderChain(url))
+                    }
                 }
             }
             return
         }
-        completion(Self.openViaResponderChain(url))
+        Task { @MainActor in
+            completion(Self.openViaResponderChain(url))
+        }
     }
 
     @discardableResult
