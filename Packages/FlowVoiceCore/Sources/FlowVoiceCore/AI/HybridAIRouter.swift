@@ -1,0 +1,177 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public struct HybridRoutingDecision: Equatable, Sendable {
+    public var useCloud: Bool
+    public var reason: String
+
+    public init(useCloud: Bool, reason: String) {
+        self.useCloud = useCloud
+        self.reason = reason
+    }
+}
+
+public final class HybridAIRouter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var settings: FlowVoiceSettings
+    private let secrets: SecretStore
+    private let network: NetworkStatusProviding
+    private let onDeviceSpeech: OnDeviceSpeechEngine
+    private let session: URLSession
+    private let localCleanup = LocalCleanupProvider()
+    private let localMeetings = LocalMeetingAnalysisProvider()
+
+    public init(
+        settings: FlowVoiceSettings,
+        secrets: SecretStore,
+        network: NetworkStatusProviding,
+        onDeviceSpeech: OnDeviceSpeechEngine,
+        session: URLSession = .shared
+    ) {
+        self.settings = settings
+        self.secrets = secrets
+        self.network = network
+        self.onDeviceSpeech = onDeviceSpeech
+        self.session = session
+    }
+
+    public func updateSettings(_ settings: FlowVoiceSettings) {
+        lock.lock()
+        self.settings = settings
+        lock.unlock()
+    }
+
+    public func currentSettings() -> FlowVoiceSettings {
+        lock.lock()
+        defer { lock.unlock() }
+        return settings
+    }
+
+    public func routingDecision() -> HybridRoutingDecision {
+        let settings = currentSettings()
+        if settings.privacyMode || settings.hybridMode == .onDeviceOnly {
+            return HybridRoutingDecision(useCloud: false, reason: "On-device / privacy mode")
+        }
+        let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
+        let hasKey = !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if settings.hybridMode == .cloudOnly {
+            if !network.isOnline {
+                return HybridRoutingDecision(useCloud: true, reason: "Cloud only, but offline")
+            }
+            if !hasKey {
+                return HybridRoutingDecision(useCloud: true, reason: "Cloud only, missing API key")
+            }
+            return HybridRoutingDecision(useCloud: true, reason: "Cloud only")
+        }
+        if !network.isOnline {
+            return HybridRoutingDecision(useCloud: false, reason: "Offline fallback")
+        }
+        if !hasKey {
+            return HybridRoutingDecision(useCloud: false, reason: "No API key fallback")
+        }
+        return HybridRoutingDecision(useCloud: true, reason: "Cloud primary")
+    }
+
+    public func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
+        let decision = routingDecision()
+        if currentSettings().hybridMode == .cloudOnly {
+            try ensureCloudReady(decision)
+            return try await cloudTranscriptionProvider().transcribe(request)
+        }
+        if decision.useCloud {
+            do {
+                return try await cloudTranscriptionProvider().transcribe(request)
+            } catch {
+                return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
+            }
+        }
+        return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
+    }
+
+    public func cleanup(_ request: CleanupRequest) async throws -> CleanupResult {
+        let decision = routingDecision()
+        if currentSettings().hybridMode == .cloudOnly {
+            try ensureCloudReady(decision)
+            return try await cloudCleanupProvider().cleanup(request)
+        }
+        if decision.useCloud {
+            do {
+                return try await cloudCleanupProvider().cleanup(request)
+            } catch {
+                return try await localCleanup.cleanup(request)
+            }
+        }
+        return try await localCleanup.cleanup(request)
+    }
+
+    public func analyzeMeeting(_ request: MeetingAnalysisRequest) async throws -> MeetingAnalysisResult {
+        let decision = routingDecision()
+        if currentSettings().hybridMode == .cloudOnly {
+            try ensureCloudReady(decision)
+            return try await cloudMeetingProvider().analyze(request)
+        }
+        if decision.useCloud {
+            do {
+                return try await cloudMeetingProvider().analyze(request)
+            } catch {
+                return try await localMeetings.analyze(request)
+            }
+        }
+        return try await localMeetings.analyze(request)
+    }
+
+    public func ask(_ request: AskAIRequest) async throws -> AskAIResult {
+        let decision = routingDecision()
+        if currentSettings().hybridMode == .cloudOnly {
+            try ensureCloudReady(decision)
+            return try await cloudMeetingProvider().ask(request)
+        }
+        if decision.useCloud {
+            do {
+                return try await cloudMeetingProvider().ask(request)
+            } catch {
+                return try await localMeetings.ask(request)
+            }
+        }
+        return try await localMeetings.ask(request)
+    }
+
+    public func dictionaryHints(from entries: [DictionaryEntryDTO]) -> [String] {
+        DictionaryCorrector().hints(from: entries)
+    }
+
+    private func ensureCloudReady(_ decision: HybridRoutingDecision) throws {
+        if !network.isOnline {
+            throw FlowVoiceAIError.cloudOnlyUnavailable("the device is offline")
+        }
+        let settings = currentSettings()
+        let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
+        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw FlowVoiceAIError.missingAPIKey
+        }
+        _ = decision
+    }
+
+    private func cloudClient() throws -> OpenAICompatibleClient {
+        let settings = currentSettings()
+        guard let key = try secrets.get(account: settings.apiKeyAccount),
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw FlowVoiceAIError.missingAPIKey
+        }
+        return CloudProviderFactory.makeClient(settings: settings, apiKey: key, session: session)
+    }
+
+    private func cloudTranscriptionProvider() throws -> CloudTranscriptionProvider {
+        CloudTranscriptionProvider(client: try cloudClient())
+    }
+
+    private func cloudCleanupProvider() throws -> CloudCleanupProvider {
+        CloudCleanupProvider(client: try cloudClient())
+    }
+
+    private func cloudMeetingProvider() throws -> CloudMeetingAnalysisProvider {
+        CloudMeetingAnalysisProvider(client: try cloudClient())
+    }
+}

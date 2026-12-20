@@ -1,3 +1,107 @@
-# New repo
+# FlowVoice
 
-This repo was created by a Cursor cloud agent.
+FlowVoice is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. It uses a hybrid AI engine: cloud providers when you are online and have a BYOK key, and on-device Apple Speech plus a deterministic cleanup pipeline when you are offline, have no key, or enable Privacy Mode.
+
+This repository is an Xcode project. It is not a web app.
+
+## Targets
+
+| Target | Role |
+| --- | --- |
+| `FlowVoice` | Main SwiftUI app: dictation pad, meetings, notes, personalization, settings, App Intents |
+| `FlowVoiceKeyboard` | Lightweight custom keyboard (`UIInputViewController`) that stays within the keyboard memory budget |
+| `FlowVoiceCore` | Shared Swift package: models, hybrid router, cloud/on-device providers, cleanup/snippet/dictionary engine, App Group IPC |
+
+## Requirements
+
+- macOS with Xcode 15 or later
+- iOS 17+ iPhone (keyboard dictation and background audio are device features)
+- Apple ID for signing. A free personal team is enough for sideloading
+- Optional: OpenAI or Groq API key for cloud transcription and cleanup
+
+## Open the project
+
+1. Clone this repository.
+2. Open `FlowVoice.xcodeproj` in Xcode. If you prefer to regenerate the project from `project.yml`, install [XcodeGen](https://github.com/yonaskolb/XcodeGen) and run `xcodegen generate`.
+3. Select the **FlowVoice** target → **Signing & Capabilities**.
+4. Choose your Team for both **FlowVoice** and **FlowVoiceKeyboard**.
+5. Confirm both targets include the App Group `group.com.jugaltaneja.flowvoice`. If Xcode asks you to register the group, do that for your team, or change the group ID in:
+   - `FlowVoice/Supporting/FlowVoice.entitlements`
+   - `FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements`
+   - `Packages/FlowVoiceCore/Sources/FlowVoiceCore/IPC/AppGroupIPC.swift`
+6. Connect an iPhone and run the **FlowVoice** scheme.
+
+The project intentionally avoids paid-only entitlements such as CloudKit and Push Notifications so it can be signed and sideloaded with a personal team.
+
+## First-run setup on device
+
+1. Launch FlowVoice and allow Microphone and Speech Recognition.
+2. Install the keyboard:
+   - Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice
+   - Open FlowVoice in the keyboard list and enable **Allow Full Access** so the extension can read the shared App Group
+3. In any text field, tap the globe key and switch to FlowVoice.
+4. Tap **Dictate**. iOS keyboard extensions cannot use the microphone, so the first tap opens `flowvoice://dictate`. FlowVoice starts a background `playAndRecord` session and stays ready. Return to the previous app and dictate again; later utterances reuse the warm session.
+5. Optional cloud setup: Settings → paste an OpenAI or Groq key. Keys are stored in the Keychain. You can override base URL and model names.
+
+## Hybrid AI
+
+`HybridAIRouter` chooses an engine in this order:
+
+- **On-Device Only** or **Offline / Privacy Mode** → Apple `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`) plus the local cleanup / extractive meeting analyzer
+- **Auto** → cloud when the device is online and a key is present; otherwise on-device
+- **Cloud Only** → cloud, and surfaces a clear error if the device is offline or the key is missing
+
+Cloud defaults:
+
+- OpenAI: `gpt-4o-transcribe` + `gpt-4o-mini` at `https://api.openai.com/v1`
+- Groq: `whisper-large-v3-turbo` + `llama-3.3-70b-versatile` at `https://api.groq.com/openai/v1`
+
+The on-device path works with no account. `WhisperKitHookEngine` is the drop-in point if you later add WhisperKit.
+
+## Keyboard handoff
+
+Keyboard extensions cannot record audio. FlowVoice uses the standard container-app pattern:
+
+1. Keyboard checks the App Group heartbeat.
+2. If the container audio session is idle, the keyboard opens `flowvoice://dictate`.
+3. Recording state, partial status, and final cleaned text move through App Group `UserDefaults` / container files.
+4. Darwin notifications (`CFNotificationCenterGetDarwinNotifyCenter()`) wake the other process.
+5. The keyboard inserts the result with `textDocumentProxy.insertText(...)`.
+
+## App Intents
+
+- **Record Quick Note** (`RecordQuickNoteIntent`)
+- **Start Dictation Session** (`StartDictationSessionIntent`)
+
+Both appear in Shortcuts and can be assigned to the Lock Screen or Action Button.
+
+## Tests
+
+Shared logic lives in `FlowVoiceCore` and is covered by `FlowVoiceCoreTests`:
+
+```bash
+cd Packages/FlowVoiceCore
+swift test
+```
+
+The suite covers hybrid routing and fallback, filler / self-correction cleanup, dictionary replacement, snippet expansion, and App Group IPC encoding/decoding.
+
+On a Mac you can also run the same tests from Xcode by opening `Packages/FlowVoiceCore`.
+
+## Project layout
+
+```
+FlowVoice.xcodeproj
+project.yml
+FlowVoice/                  # SwiftUI app, SwiftData models, App Intents
+FlowVoiceKeyboard/          # Custom keyboard extension
+Packages/FlowVoiceCore/     # Shared package + unit tests
+Scripts/generate_xcodeproj.py
+```
+
+## Notes for sideloading
+
+- Use a unique bundle ID if `com.jugaltaneja.flowvoice` is already taken on your team.
+- Full Access is required for the keyboard App Group bridge.
+- Background Modes → Audio must stay enabled so dictation can continue after the app leaves the foreground.
+- Cloud features send audio and text to the provider you configure. Privacy Mode keeps processing on device.

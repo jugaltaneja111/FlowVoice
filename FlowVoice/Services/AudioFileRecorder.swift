@@ -1,0 +1,131 @@
+import AVFoundation
+import Combine
+import Foundation
+
+@MainActor
+final class AudioFileRecorder: NSObject, ObservableObject {
+    @Published private(set) var isRecording = false
+    @Published private(set) var isPaused = false
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var level: Float = 0
+    @Published private(set) var fileURL: URL?
+
+    private var recorder: AVAudioRecorder?
+    private var meterTimer: Timer?
+    private var startedAt: Date?
+    private var accumulated: TimeInterval = 0
+
+    func start(quietMode: Bool) throws -> URL {
+        try configureSession(quietMode: quietMode)
+        let url = Self.makeRecordingURL()
+        let settings: [String: Any] = [
+            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+            AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue
+        ]
+        let recorder = try AVAudioRecorder(url: url, settings: settings)
+        recorder.isMeteringEnabled = true
+        recorder.prepareToRecord()
+        guard recorder.record() else {
+            throw NSError(domain: "FlowVoice", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unable to start recording."])
+        }
+        self.recorder = recorder
+        self.fileURL = url
+        self.isRecording = true
+        self.isPaused = false
+        self.startedAt = Date()
+        self.accumulated = 0
+        self.elapsed = 0
+        startMetering()
+        return url
+    }
+
+    func pause() {
+        recorder?.pause()
+        isPaused = true
+        if let startedAt {
+            accumulated += Date().timeIntervalSince(startedAt)
+        }
+        startedAt = nil
+    }
+
+    func resume() {
+        recorder?.record()
+        isPaused = false
+        startedAt = Date()
+    }
+
+    func stop() -> (url: URL, duration: TimeInterval)? {
+        recorder?.stop()
+        stopMetering()
+        isRecording = false
+        isPaused = false
+        if let startedAt {
+            accumulated += Date().timeIntervalSince(startedAt)
+        }
+        elapsed = accumulated
+        startedAt = nil
+        guard let fileURL else { return nil }
+        return (fileURL, accumulated)
+    }
+
+    func cancel() {
+        recorder?.stop()
+        stopMetering()
+        if let fileURL {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+        recorder = nil
+        fileURL = nil
+        isRecording = false
+        isPaused = false
+        elapsed = 0
+        level = 0
+    }
+
+    private func configureSession(quietMode: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(
+            .playAndRecord,
+            mode: quietMode ? .measurement : .default,
+            options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
+        )
+        if quietMode, session.isInputGainSettable {
+            try session.setInputGain(1.0)
+        }
+        try session.setActive(true, options: .notifyOthersOnDeactivation)
+    }
+
+    private func startMetering() {
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.tick()
+            }
+        }
+    }
+
+    private func stopMetering() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+        level = 0
+    }
+
+    private func tick() {
+        recorder?.updateMeters()
+        let power = recorder?.averagePower(forChannel: 0) ?? -160
+        let normalized = max(0, min(1, (power + 50) / 50))
+        level = normalized
+        if let startedAt, !isPaused {
+            elapsed = accumulated + Date().timeIntervalSince(startedAt)
+        }
+    }
+
+    static func makeRecordingURL() -> URL {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Recordings", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("\(UUID().uuidString).m4a")
+    }
+}

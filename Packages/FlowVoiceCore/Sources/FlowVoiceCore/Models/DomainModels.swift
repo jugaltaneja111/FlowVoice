@@ -1,0 +1,333 @@
+import Foundation
+
+public enum ToneStyle: String, Codable, CaseIterable, Sendable, Identifiable {
+    case formal
+    case casual
+    case veryCasual
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .formal: return "Formal"
+        case .casual: return "Casual"
+        case .veryCasual: return "Very Casual"
+        }
+    }
+}
+
+public enum ContextPreset: String, Codable, CaseIterable, Sendable, Identifiable {
+    case none
+    case email
+    case chat
+    case notes
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "Default"
+        case .email: return "Email"
+        case .chat: return "Chat"
+        case .notes: return "Notes"
+        }
+    }
+
+    public var impliedTone: ToneStyle? {
+        switch self {
+        case .none: return nil
+        case .email: return .formal
+        case .chat: return .veryCasual
+        case .notes: return .casual
+        }
+    }
+}
+
+public enum HybridMode: String, Codable, CaseIterable, Sendable, Identifiable {
+    case auto
+    case cloudOnly
+    case onDeviceOnly
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Auto"
+        case .cloudOnly: return "Cloud Only"
+        case .onDeviceOnly: return "On-Device Only"
+        }
+    }
+}
+
+public enum CloudProviderKind: String, Codable, CaseIterable, Sendable, Identifiable {
+    case openai
+    case groq
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .openai: return "OpenAI"
+        case .groq: return "Groq"
+        }
+    }
+}
+
+public enum AIEngineKind: String, Codable, Sendable {
+    case cloud
+    case onDevice
+}
+
+public struct DictionaryEntryDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var term: String
+    public var spokenForms: [String]
+    public var notes: String
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        term: String,
+        spokenForms: [String] = [],
+        notes: String = "",
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.term = term
+        self.spokenForms = spokenForms
+        self.notes = notes
+        self.createdAt = createdAt
+    }
+
+    public var allForms: [String] {
+        var forms = spokenForms
+        forms.append(term)
+        return forms
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+}
+
+public struct VoiceSnippetDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var triggerPhrase: String
+    public var templateText: String
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        triggerPhrase: String,
+        templateText: String,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.triggerPhrase = triggerPhrase
+        self.templateText = templateText
+        self.createdAt = createdAt
+    }
+}
+
+public struct DictationRecordDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var rawText: String
+    public var cleanedText: String
+    public var languageCode: String
+    public var tone: ToneStyle
+    public var engine: AIEngineKind
+    public var durationSeconds: TimeInterval
+    public var wordCount: Int
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        rawText: String,
+        cleanedText: String,
+        languageCode: String,
+        tone: ToneStyle,
+        engine: AIEngineKind,
+        durationSeconds: TimeInterval,
+        wordCount: Int,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.rawText = rawText
+        self.cleanedText = cleanedText
+        self.languageCode = languageCode
+        self.tone = tone
+        self.engine = engine
+        self.durationSeconds = durationSeconds
+        self.wordCount = wordCount
+        self.createdAt = createdAt
+    }
+
+    public var wordsPerMinute: Double {
+        guard durationSeconds > 0 else { return 0 }
+        return Double(wordCount) / (durationSeconds / 60.0)
+    }
+}
+
+public struct TranscriptSegmentDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var speakerLabel: String
+    public var text: String
+    public var startTime: TimeInterval
+    public var endTime: TimeInterval
+
+    public init(
+        id: UUID = UUID(),
+        speakerLabel: String,
+        text: String,
+        startTime: TimeInterval,
+        endTime: TimeInterval
+    ) {
+        self.id = id
+        self.speakerLabel = speakerLabel
+        self.text = text
+        self.startTime = startTime
+        self.endTime = endTime
+    }
+}
+
+public struct ActionItemDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var owner: String?
+    public var dueDate: Date?
+    public var isCompleted: Bool
+    public var sourceExcerpt: String
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        owner: String? = nil,
+        dueDate: Date? = nil,
+        isCompleted: Bool = false,
+        sourceExcerpt: String = ""
+    ) {
+        self.id = id
+        self.title = title
+        self.owner = owner
+        self.dueDate = dueDate
+        self.isCompleted = isCompleted
+        self.sourceExcerpt = sourceExcerpt
+    }
+}
+
+public struct MeetingHighlightDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var timestamp: TimeInterval
+    public var note: String
+
+    public init(id: UUID = UUID(), timestamp: TimeInterval, note: String = "") {
+        self.id = id
+        self.timestamp = timestamp
+        self.note = note
+    }
+}
+
+public struct MeetingDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var createdAt: Date
+    public var durationSeconds: TimeInterval
+    public var summary: String
+    public var takeaways: [String]
+    public var segments: [TranscriptSegmentDTO]
+    public var actionItems: [ActionItemDTO]
+    public var highlights: [MeetingHighlightDTO]
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        createdAt: Date = Date(),
+        durationSeconds: TimeInterval = 0,
+        summary: String = "",
+        takeaways: [String] = [],
+        segments: [TranscriptSegmentDTO] = [],
+        actionItems: [ActionItemDTO] = [],
+        highlights: [MeetingHighlightDTO] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.durationSeconds = durationSeconds
+        self.summary = summary
+        self.takeaways = takeaways
+        self.segments = segments
+        self.actionItems = actionItems
+        self.highlights = highlights
+    }
+
+    public var fullTranscript: String {
+        segments.map { segment in
+            let stamp = Self.formatTimestamp(segment.startTime)
+            return "[\(stamp)] \(segment.speakerLabel): \(segment.text)"
+        }.joined(separator: "\n")
+    }
+
+    public static func formatTimestamp(_ time: TimeInterval) -> String {
+        let total = Int(time.rounded())
+        let minutes = total / 60
+        let seconds = total % 60
+        return String(format: "%02d:%02d", minutes, seconds)
+    }
+}
+
+public struct QuickNoteDTO: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var rawText: String
+    public var cleanedText: String
+    public var createdAt: Date
+    public var durationSeconds: TimeInterval
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        rawText: String,
+        cleanedText: String,
+        createdAt: Date = Date(),
+        durationSeconds: TimeInterval = 0
+    ) {
+        self.id = id
+        self.title = title
+        self.rawText = rawText
+        self.cleanedText = cleanedText
+        self.createdAt = createdAt
+        self.durationSeconds = durationSeconds
+    }
+}
+
+public struct AskCitation: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var meetingID: UUID
+    public var meetingTitle: String
+    public var excerpt: String
+    public var timestamp: TimeInterval?
+
+    public init(
+        id: UUID = UUID(),
+        meetingID: UUID,
+        meetingTitle: String,
+        excerpt: String,
+        timestamp: TimeInterval? = nil
+    ) {
+        self.id = id
+        self.meetingID = meetingID
+        self.meetingTitle = meetingTitle
+        self.excerpt = excerpt
+        self.timestamp = timestamp
+    }
+}
+
+public struct AskAIResult: Codable, Hashable, Sendable {
+    public var answer: String
+    public var citations: [AskCitation]
+    public var engine: AIEngineKind
+
+    public init(answer: String, citations: [AskCitation], engine: AIEngineKind) {
+        self.answer = answer
+        self.citations = citations
+        self.engine = engine
+    }
+}

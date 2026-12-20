@@ -1,0 +1,229 @@
+import Foundation
+
+public struct AudioPayload: Sendable, Equatable {
+    public var fileURL: URL
+    public var mimeType: String
+    public var fileName: String
+    public var durationSeconds: TimeInterval
+
+    public init(
+        fileURL: URL,
+        mimeType: String = "audio/wav",
+        fileName: String? = nil,
+        durationSeconds: TimeInterval = 0
+    ) {
+        self.fileURL = fileURL
+        self.mimeType = mimeType
+        self.fileName = fileName ?? fileURL.lastPathComponent
+        self.durationSeconds = durationSeconds
+    }
+}
+
+public struct TranscriptionRequest: Sendable {
+    public var audio: AudioPayload
+    public var languageCode: String?
+    public var dictionaryHints: [String]
+    public var quietMode: Bool
+
+    public init(
+        audio: AudioPayload,
+        languageCode: String? = nil,
+        dictionaryHints: [String] = [],
+        quietMode: Bool = false
+    ) {
+        self.audio = audio
+        self.languageCode = languageCode
+        self.dictionaryHints = dictionaryHints
+        self.quietMode = quietMode
+    }
+}
+
+public struct TranscriptionSegmentResult: Sendable, Hashable, Codable {
+    public var text: String
+    public var startTime: TimeInterval
+    public var endTime: TimeInterval
+    public var speakerLabel: String?
+
+    public init(
+        text: String,
+        startTime: TimeInterval,
+        endTime: TimeInterval,
+        speakerLabel: String? = nil
+    ) {
+        self.text = text
+        self.startTime = startTime
+        self.endTime = endTime
+        self.speakerLabel = speakerLabel
+    }
+}
+
+public struct TranscriptionResult: Sendable, Hashable, Codable {
+    public var text: String
+    public var languageCode: String?
+    public var segments: [TranscriptionSegmentResult]
+    public var engine: AIEngineKind
+    public var providerName: String
+
+    public init(
+        text: String,
+        languageCode: String? = nil,
+        segments: [TranscriptionSegmentResult] = [],
+        engine: AIEngineKind,
+        providerName: String
+    ) {
+        self.text = text
+        self.languageCode = languageCode
+        self.segments = segments
+        self.engine = engine
+        self.providerName = providerName
+    }
+}
+
+public struct CleanupRequest: Sendable {
+    public var rawText: String
+    public var tone: ToneStyle
+    public var context: ContextPreset
+    public var dictionary: [DictionaryEntryDTO]
+    public var snippets: [VoiceSnippetDTO]
+    public var languageCode: String
+
+    public init(
+        rawText: String,
+        tone: ToneStyle,
+        context: ContextPreset = .none,
+        dictionary: [DictionaryEntryDTO] = [],
+        snippets: [VoiceSnippetDTO] = [],
+        languageCode: String = "en"
+    ) {
+        self.rawText = rawText
+        self.tone = tone
+        self.context = context
+        self.dictionary = dictionary
+        self.snippets = snippets
+        self.languageCode = languageCode
+    }
+}
+
+public struct CleanupResult: Sendable, Hashable, Codable {
+    public var text: String
+    public var engine: AIEngineKind
+    public var expandedSnippetIDs: [UUID]
+
+    public init(text: String, engine: AIEngineKind, expandedSnippetIDs: [UUID] = []) {
+        self.text = text
+        self.engine = engine
+        self.expandedSnippetIDs = expandedSnippetIDs
+    }
+}
+
+public struct MeetingAnalysisRequest: Sendable {
+    public var title: String
+    public var transcript: String
+    public var segments: [TranscriptSegmentDTO]
+    public var dictionary: [DictionaryEntryDTO]
+
+    public init(
+        title: String,
+        transcript: String,
+        segments: [TranscriptSegmentDTO],
+        dictionary: [DictionaryEntryDTO] = []
+    ) {
+        self.title = title
+        self.transcript = transcript
+        self.segments = segments
+        self.dictionary = dictionary
+    }
+}
+
+public struct MeetingAnalysisResult: Sendable, Hashable, Codable {
+    public var title: String
+    public var summary: String
+    public var takeaways: [String]
+    public var actionItems: [ActionItemDTO]
+    public var segments: [TranscriptSegmentDTO]
+    public var engine: AIEngineKind
+
+    public init(
+        title: String,
+        summary: String,
+        takeaways: [String],
+        actionItems: [ActionItemDTO],
+        segments: [TranscriptSegmentDTO],
+        engine: AIEngineKind
+    ) {
+        self.title = title
+        self.summary = summary
+        self.takeaways = takeaways
+        self.actionItems = actionItems
+        self.segments = segments
+        self.engine = engine
+    }
+}
+
+public struct AskAIRequest: Sendable {
+    public var question: String
+    public var meetings: [MeetingDTO]
+    public var dictionary: [DictionaryEntryDTO]
+
+    public init(question: String, meetings: [MeetingDTO], dictionary: [DictionaryEntryDTO] = []) {
+        self.question = question
+        self.meetings = meetings
+        self.dictionary = dictionary
+    }
+}
+
+public struct CloudEndpointConfig: Codable, Hashable, Sendable {
+    public var baseURL: String
+    public var transcriptionModel: String
+    public var chatModel: String
+
+    public init(baseURL: String, transcriptionModel: String, chatModel: String) {
+        self.baseURL = baseURL
+        self.transcriptionModel = transcriptionModel
+        self.chatModel = chatModel
+    }
+
+    public static let openAIDefault = CloudEndpointConfig(
+        baseURL: "https://api.openai.com/v1",
+        transcriptionModel: "gpt-4o-transcribe",
+        chatModel: "gpt-4o-mini"
+    )
+
+    public static let groqDefault = CloudEndpointConfig(
+        baseURL: "https://api.groq.com/openai/v1",
+        transcriptionModel: "whisper-large-v3-turbo",
+        chatModel: "llama-3.3-70b-versatile"
+    )
+}
+
+public enum FlowVoiceAIError: Error, LocalizedError, Sendable, Equatable {
+    case offline
+    case missingAPIKey
+    case cloudOnlyUnavailable(String)
+    case onDeviceUnavailable(String)
+    case providerFailed(String)
+    case invalidAudio
+    case emptyTranscript
+    case decodingFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .offline:
+            return "The device is offline."
+        case .missingAPIKey:
+            return "No cloud API key is configured."
+        case .cloudOnlyUnavailable(let reason):
+            return "Cloud-only mode cannot continue: \(reason)"
+        case .onDeviceUnavailable(let reason):
+            return "On-device processing is unavailable: \(reason)"
+        case .providerFailed(let reason):
+            return reason
+        case .invalidAudio:
+            return "The recorded audio could not be read."
+        case .emptyTranscript:
+            return "No speech was detected."
+        case .decodingFailed(let reason):
+            return "Could not decode the provider response: \(reason)"
+        }
+    }
+}

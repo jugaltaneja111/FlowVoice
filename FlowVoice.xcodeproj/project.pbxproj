@@ -1,0 +1,558 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+		B01210419C775059A9FA2461 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		FE740F38F04CAFDCFFF4FFC1 /* FlowVoiceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowVoiceApp.swift; sourceTree = "<group>"; };
+		387C6A1F12C4945891224700 /* FlowVoiceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowVoiceIntents.swift; sourceTree = "<group>"; };
+		9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftDataModels.swift; sourceTree = "<group>"; };
+		2F87956C95142FBFA14A2FD4 /* AppleSpeechEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechEngine.swift; sourceTree = "<group>"; };
+		ED0570869947FC0A819A899A /* AudioFileRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFileRecorder.swift; sourceTree = "<group>"; };
+		B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundAudioSessionController.swift; sourceTree = "<group>"; };
+		5FEF6B3EA64BCFA5746092C8 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		40973B03E42AF4058A5E1D69 /* PermissionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionService.swift; sourceTree = "<group>"; };
+		F4EB50704BEEA89F5E2A6E79 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		40407B2EC69DF21AC7B67C9A /* MeetingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDetailView.swift; sourceTree = "<group>"; };
+		1985097B84D880B7E3420FA7 /* MeetingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsView.swift; sourceTree = "<group>"; };
+		337B711F158AFFC811D4BCB3 /* NotesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesView.swift; sourceTree = "<group>"; };
+		38E278F698288B1F26022BDF /* PersonalizeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizeView.swift; sourceTree = "<group>"; };
+		93395745414D30B603D724A4 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
+		8331534E54AF4053F1437546 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		954F8460FA48DDEF418742D7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B3D7858D26EC627B1842B486 /* FlowVoice.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlowVoice.entitlements; sourceTree = "<group>"; };
+		22A9C0110B59E5C070B06E1B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E21AE0070FA967414AE9021C /* FlowVoiceKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlowVoiceKeyboard.entitlements; sourceTree = "<group>"; };
+		FB49AC6CEF0DD76D4AE40528 /* FlowVoice.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FlowVoice.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0613AB3148741DC42C7D6921 /* FlowVoiceKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = FlowVoiceKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6EE8055EB66E3AAE8FAC6FB6 /* XCLocalSwiftPackageReference "Packages/FlowVoiceCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/FlowVoiceCore;
+		};
+		702E2D9240B768611406E097 /* FlowVoiceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6EE8055EB66E3AAE8FAC6FB6 /* XCLocalSwiftPackageReference "Packages/FlowVoiceCore" */;
+			productName = FlowVoiceCore;
+		};
+		C8712E08C79FFF222BC442BF /* FlowVoiceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6EE8055EB66E3AAE8FAC6FB6 /* XCLocalSwiftPackageReference "Packages/FlowVoiceCore" */;
+			productName = FlowVoiceCore;
+		};
+		3D3D9064FD54442107D46E5F /* FlowVoiceCore in Frameworks */ = {isa = PBXBuildFile; productRef = 702E2D9240B768611406E097 /* FlowVoiceCore */; };
+		749822269FDE48DD79C2A67E /* FlowVoiceCore in Frameworks */ = {isa = PBXBuildFile; productRef = C8712E08C79FFF222BC442BF /* FlowVoiceCore */; };
+		0A98F538D5A13F36B00BA76A /* FlowVoiceKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0613AB3148741DC42C7D6921 /* FlowVoiceKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4B31E4BA5302621EB76CBE69 /* AppModel.swift in build */ = {isa = PBXBuildFile; fileRef = B01210419C775059A9FA2461 /* AppModel.swift */; };
+		5088DA46E745A84DD278548D /* FlowVoiceApp.swift in build */ = {isa = PBXBuildFile; fileRef = FE740F38F04CAFDCFFF4FFC1 /* FlowVoiceApp.swift */; };
+		4D18CCD39C85915A262C7095 /* FlowVoiceIntents.swift in build */ = {isa = PBXBuildFile; fileRef = 387C6A1F12C4945891224700 /* FlowVoiceIntents.swift */; };
+		815DE2F73CBC6D6F533A84CE /* SwiftDataModels.swift in build */ = {isa = PBXBuildFile; fileRef = 9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */; };
+		C0FB29394FBCA56BBE451EBB /* AppleSpeechEngine.swift in build */ = {isa = PBXBuildFile; fileRef = 2F87956C95142FBFA14A2FD4 /* AppleSpeechEngine.swift */; };
+		1869F9035295353BBAC34C3A /* AudioFileRecorder.swift in build */ = {isa = PBXBuildFile; fileRef = ED0570869947FC0A819A899A /* AudioFileRecorder.swift */; };
+		160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in build */ = {isa = PBXBuildFile; fileRef = B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */; };
+		6FC55A3D48556D234358250B /* NetworkMonitor.swift in build */ = {isa = PBXBuildFile; fileRef = 5FEF6B3EA64BCFA5746092C8 /* NetworkMonitor.swift */; };
+		E207DB5B88979A40E3AF0D3C /* PermissionService.swift in build */ = {isa = PBXBuildFile; fileRef = 40973B03E42AF4058A5E1D69 /* PermissionService.swift */; };
+		80BFB0DE7E6B5D108B1808E2 /* HomeView.swift in build */ = {isa = PBXBuildFile; fileRef = F4EB50704BEEA89F5E2A6E79 /* HomeView.swift */; };
+		956253A23AD3D99C939A61A4 /* MeetingDetailView.swift in build */ = {isa = PBXBuildFile; fileRef = 40407B2EC69DF21AC7B67C9A /* MeetingDetailView.swift */; };
+		D0171398C8D7DC74EBCEA692 /* MeetingsView.swift in build */ = {isa = PBXBuildFile; fileRef = 1985097B84D880B7E3420FA7 /* MeetingsView.swift */; };
+		1A78BD60B941DDF0E614EE78 /* NotesView.swift in build */ = {isa = PBXBuildFile; fileRef = 337B711F158AFFC811D4BCB3 /* NotesView.swift */; };
+		972229CA5E981D1B2194A174 /* PersonalizeView.swift in build */ = {isa = PBXBuildFile; fileRef = 38E278F698288B1F26022BDF /* PersonalizeView.swift */; };
+		AD1303CD87F465DD543F91D3 /* RootTabView.swift in build */ = {isa = PBXBuildFile; fileRef = 93395745414D30B603D724A4 /* RootTabView.swift */; };
+		E809CAC5742CA74A7CD620DF /* SettingsView.swift in build */ = {isa = PBXBuildFile; fileRef = 8331534E54AF4053F1437546 /* SettingsView.swift */; };
+		AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in build */ = {isa = PBXBuildFile; fileRef = 97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */; };
+		7FAB983EC404298A3F6FD461 /* Assets.xcassets in build */ = {isa = PBXBuildFile; fileRef = A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */; };
+		5BF2CE0D15F56ACFF1808B36 /* FlowVoice:App:App */ = {
+			isa = PBXGroup;
+			children = (
+				B01210419C775059A9FA2461 /* AppModel.swift */,
+				FE740F38F04CAFDCFFF4FFC1 /* FlowVoiceApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		CACA5F097C37B231E987C29F /* FlowVoice:Intents:Intents */ = {
+			isa = PBXGroup;
+			children = (
+				387C6A1F12C4945891224700 /* FlowVoiceIntents.swift */,
+			);
+			path = Intents;
+			sourceTree = "<group>";
+		};
+		C30E5CD4059EF8D7B20A1F1C /* FlowVoice:Models:Models */ = {
+			isa = PBXGroup;
+			children = (
+				9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		7D6DC1FA1252409BFBA69F28 /* FlowVoice:Resources:Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		B06D3A5B46AE7DE532A40B10 /* FlowVoice:Services:Services */ = {
+			isa = PBXGroup;
+			children = (
+				2F87956C95142FBFA14A2FD4 /* AppleSpeechEngine.swift */,
+				ED0570869947FC0A819A899A /* AudioFileRecorder.swift */,
+				B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */,
+				5FEF6B3EA64BCFA5746092C8 /* NetworkMonitor.swift */,
+				40973B03E42AF4058A5E1D69 /* PermissionService.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		EEBE4D9780E54132E9140A9A /* FlowVoice:Supporting:Supporting */ = {
+			isa = PBXGroup;
+			children = (
+				954F8460FA48DDEF418742D7 /* Info.plist */,
+				B3D7858D26EC627B1842B486 /* FlowVoice.entitlements */,
+			);
+			path = Supporting;
+			sourceTree = "<group>";
+		};
+		72929FAA879D522F05FAC154 /* FlowVoice:Home:Home */ = {
+			isa = PBXGroup;
+			children = (
+				F4EB50704BEEA89F5E2A6E79 /* HomeView.swift */,
+			);
+			path = Home;
+			sourceTree = "<group>";
+		};
+		2F3A4464417817F13B999CCC /* FlowVoice:Meetings:Meetings */ = {
+			isa = PBXGroup;
+			children = (
+				40407B2EC69DF21AC7B67C9A /* MeetingDetailView.swift */,
+				1985097B84D880B7E3420FA7 /* MeetingsView.swift */,
+			);
+			path = Meetings;
+			sourceTree = "<group>";
+		};
+		B7DC5C4665AD09D131DCF1A6 /* FlowVoice:Notes:Notes */ = {
+			isa = PBXGroup;
+			children = (
+				337B711F158AFFC811D4BCB3 /* NotesView.swift */,
+			);
+			path = Notes;
+			sourceTree = "<group>";
+		};
+		24BBD2F7EC5457BA0CFFF505 /* FlowVoice:Personalize:Personalize */ = {
+			isa = PBXGroup;
+			children = (
+				38E278F698288B1F26022BDF /* PersonalizeView.swift */,
+			);
+			path = Personalize;
+			sourceTree = "<group>";
+		};
+		5D1488C397C19B78B09B12B0 /* FlowVoice:Settings:Settings */ = {
+			isa = PBXGroup;
+			children = (
+				8331534E54AF4053F1437546 /* SettingsView.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		21BD7ABF6E4EAEABF06D6E8B /* FlowVoice:Views:Views */ = {
+			isa = PBXGroup;
+			children = (
+				72929FAA879D522F05FAC154,
+				2F3A4464417817F13B999CCC,
+				B7DC5C4665AD09D131DCF1A6,
+				24BBD2F7EC5457BA0CFFF505,
+				5D1488C397C19B78B09B12B0,
+				93395745414D30B603D724A4 /* RootTabView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		0824FC2D1097757693FF154B /* FlowVoice:FlowVoice:FlowVoice */ = {
+			isa = PBXGroup;
+			children = (
+				5BF2CE0D15F56ACFF1808B36,
+				CACA5F097C37B231E987C29F,
+				C30E5CD4059EF8D7B20A1F1C,
+				7D6DC1FA1252409BFBA69F28,
+				B06D3A5B46AE7DE532A40B10,
+				EEBE4D9780E54132E9140A9A,
+				21BD7ABF6E4EAEABF06D6E8B,
+			);
+			path = FlowVoice;
+			sourceTree = "<group>";
+		};
+		CE0F0A132FA12018AEAE4004 /* FlowVoiceKeyboard:Sources:Sources */ = {
+			isa = PBXGroup;
+			children = (
+				97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		F528422531E9FEEAB7031A0D /* FlowVoiceKeyboard:Supporting:Supporting */ = {
+			isa = PBXGroup;
+			children = (
+				22A9C0110B59E5C070B06E1B /* Info.plist */,
+				E21AE0070FA967414AE9021C /* FlowVoiceKeyboard.entitlements */,
+			);
+			path = Supporting;
+			sourceTree = "<group>";
+		};
+		1AAAA2695CA99F85FF4EFA4A /* FlowVoiceKeyboard:FlowVoiceKeyboard:FlowVoiceKeyboard */ = {
+			isa = PBXGroup;
+			children = (
+				CE0F0A132FA12018AEAE4004,
+				F528422531E9FEEAB7031A0D,
+			);
+			path = FlowVoiceKeyboard;
+			sourceTree = "<group>";
+		};
+		CC4AC62561E4BE5EF2F829F3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				FB49AC6CEF0DD76D4AE40528 /* FlowVoice.app */,
+				0613AB3148741DC42C7D6921 /* FlowVoiceKeyboard.appex */,
+			);
+			sourceTree = "<group>";
+		};
+		342429B9EC6D840559ADCEC9 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+
+			);
+			sourceTree = "<group>";
+		};
+		620F9B04BE548B1B2A3A4DFE /* FlowVoiceCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FlowVoiceCore; path = Packages/FlowVoiceCore; sourceTree = "<group>"; };
+		0FD591E42D0F6B54F9BB8790 /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				0824FC2D1097757693FF154B /* FlowVoice */,
+				1AAAA2695CA99F85FF4EFA4A /* FlowVoiceKeyboard */,
+				620F9B04BE548B1B2A3A4DFE /* FlowVoiceCore */,
+				CC4AC62561E4BE5EF2F829F3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		8682261519D15BD64A9E5D31 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4B31E4BA5302621EB76CBE69 /* AppModel.swift in Sources */,
+				5088DA46E745A84DD278548D /* FlowVoiceApp.swift in Sources */,
+				4D18CCD39C85915A262C7095 /* FlowVoiceIntents.swift in Sources */,
+				815DE2F73CBC6D6F533A84CE /* SwiftDataModels.swift in Sources */,
+				C0FB29394FBCA56BBE451EBB /* AppleSpeechEngine.swift in Sources */,
+				1869F9035295353BBAC34C3A /* AudioFileRecorder.swift in Sources */,
+				160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in Sources */,
+				6FC55A3D48556D234358250B /* NetworkMonitor.swift in Sources */,
+				E207DB5B88979A40E3AF0D3C /* PermissionService.swift in Sources */,
+				80BFB0DE7E6B5D108B1808E2 /* HomeView.swift in Sources */,
+				956253A23AD3D99C939A61A4 /* MeetingDetailView.swift in Sources */,
+				D0171398C8D7DC74EBCEA692 /* MeetingsView.swift in Sources */,
+				1A78BD60B941DDF0E614EE78 /* NotesView.swift in Sources */,
+				972229CA5E981D1B2194A174 /* PersonalizeView.swift in Sources */,
+				AD1303CD87F465DD543F91D3 /* RootTabView.swift in Sources */,
+				E809CAC5742CA74A7CD620DF /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F001BC2AF9EB5498B3360756 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3D3D9064FD54442107D46E5F /* FlowVoiceCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E28FAD8F60ECDED9B4AD087A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7FAB983EC404298A3F6FD461 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		354DE1AFDDAA7FBB961D5290 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0A98F538D5A13F36B00BA76A /* FlowVoiceKeyboard.appex in Embed Foundation Extensions */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			name = "Embed Foundation Extensions";
+		};
+		96A8D36326F46AD6F07C1C84 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		462AF5D9005AF6E492618F20 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				749822269FDE48DD79C2A67E /* FlowVoiceCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		29F00BBA9FCBCCBA753CC455 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D83206179DD975BEC324151F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 62F9EF20AF55EA78E2671EE4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F8C99B5BA7AA816DCD913778;
+			remoteInfo = FlowVoiceKeyboard;
+		};
+		46F8838B8A13994EF43AD78F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F8C99B5BA7AA816DCD913778 /* FlowVoiceKeyboard */;
+			targetProxy = D83206179DD975BEC324151F /* PBXContainerItemProxy */;
+		};
+		73BFC4993D558C2844970A56 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		3C5BC6FE1E438E679FB7F74F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = 1;
+
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		CC982C4F58FE5F6D2B2680C2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+
+			};
+			name = Debug;
+		};
+		06B6A15813AE62FDCFE74422 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+
+			};
+			name = Release;
+		};
+		9CFE45A7807BEFC9658659C0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+
+				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+
+			};
+			name = Debug;
+		};
+		0362530A58B50CBE7933E1E2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+
+				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+
+			};
+			name = Release;
+		};
+		12D04D787E90C9B967248BFD /* Build configuration list for PBXProject */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				73BFC4993D558C2844970A56 /* Debug */,
+				3C5BC6FE1E438E679FB7F74F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		32995943DE67267A65D32CA9 /* Build configuration list for FlowVoice */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CC982C4F58FE5F6D2B2680C2 /* Debug */,
+				06B6A15813AE62FDCFE74422 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7FF30FFD531B6DBF13F3E10D /* Build configuration list for FlowVoiceKeyboard */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9CFE45A7807BEFC9658659C0 /* Debug */,
+				0362530A58B50CBE7933E1E2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F8C99B5BA7AA816DCD913778 /* FlowVoiceKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7FF30FFD531B6DBF13F3E10D /* Build configuration list for FlowVoiceKeyboard */;
+			buildPhases = (
+				96A8D36326F46AD6F07C1C84 /* Sources */,
+				462AF5D9005AF6E492618F20 /* Frameworks */,
+				29F00BBA9FCBCCBA753CC455 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FlowVoiceKeyboard;
+			packageProductDependencies = (
+				C8712E08C79FFF222BC442BF /* FlowVoiceCore */,
+			);
+			productName = FlowVoiceKeyboard;
+			productReference = 0613AB3148741DC42C7D6921 /* FlowVoiceKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		EA9B2554101EB4B824ED5AD8 /* FlowVoice */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 32995943DE67267A65D32CA9 /* Build configuration list for FlowVoice */;
+			buildPhases = (
+				8682261519D15BD64A9E5D31 /* Sources */,
+				F001BC2AF9EB5498B3360756 /* Frameworks */,
+				E28FAD8F60ECDED9B4AD087A /* Resources */,
+				354DE1AFDDAA7FBB961D5290 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				46F8838B8A13994EF43AD78F /* PBXTargetDependency */,
+			);
+			name = FlowVoice;
+			packageProductDependencies = (
+				702E2D9240B768611406E097 /* FlowVoiceCore */,
+			);
+			productName = FlowVoice;
+			productReference = FB49AC6CEF0DD76D4AE40528 /* FlowVoice.app */;
+			productType = "com.apple.product-type.application";
+		};
+		62F9EF20AF55EA78E2671EE4 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					EA9B2554101EB4B824ED5AD8 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					F8C99B5BA7AA816DCD913778 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 12D04D787E90C9B967248BFD /* Build configuration list for PBXProject */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 0FD591E42D0F6B54F9BB8790 /* Root */;
+			packageReferences = (
+				6EE8055EB66E3AAE8FAC6FB6 /* XCLocalSwiftPackageReference "Packages/FlowVoiceCore" */,
+			);
+			productRefGroup = CC4AC62561E4BE5EF2F829F3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EA9B2554101EB4B824ED5AD8 /* FlowVoice */,
+				F8C99B5BA7AA816DCD913778 /* FlowVoiceKeyboard */,
+			);
+		};
+	};
+	rootObject = 62F9EF20AF55EA78E2671EE4 /* Project object */;
+}

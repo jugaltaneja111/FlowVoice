@@ -1,0 +1,29 @@
+# Xcode
+DerivedData/
+build/
+*.xcuserstate
+*.xcuserdata/
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# SwiftPM
+.build/
+.swiftpm/
+Packages/FlowVoiceCore/.build/
+Packages/FlowVoiceCore/.swiftpm/
+
+# macOS
+.DS_Store
+
+# Secrets
+*.xcconfig.local
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
