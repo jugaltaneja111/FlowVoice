@@ -43,7 +43,7 @@ struct HomeView: View {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Text(model.router.activeCleanupEngineLabel())
+                    Text(model.router.activeSpeechEngineLabel())
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -285,7 +285,11 @@ struct HomeView: View {
                 duration: result.duration,
                 engine: processed.engine
             )
-            status = "Inserted cleaned dictation."
+            if let note = model.router.lastSpeechFallbackNote() {
+                status = note
+            } else {
+                status = "Inserted cleaned dictation."
+            }
         } catch {
             model.lastError = error.localizedDescription
             status = "Dictation failed."

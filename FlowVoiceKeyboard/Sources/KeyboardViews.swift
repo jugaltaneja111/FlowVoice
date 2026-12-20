@@ -1,140 +1,148 @@
 import UIKit
 import FlowVoiceCore
 
-enum KeyboardPalette {
-    static let background = UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1)
-    static let key = UIColor(red: 0.27, green: 0.27, blue: 0.29, alpha: 1)
-    static let keyAlt = UIColor(red: 0.20, green: 0.20, blue: 0.22, alpha: 1)
-    static let menu = UIColor(red: 0.17, green: 0.17, blue: 0.18, alpha: 1)
-    static let text = UIColor.white
-    static let secondary = UIColor(white: 0.72, alpha: 1)
-}
+final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
+    var enableInputClicksWhenVisible: Bool { true }
 
-final class KeyboardIdleView: UIView {
     var onInsert: ((String) -> Void)?
     var onDelete: (() -> Void)?
+    var onDeleteWord: (() -> Void)?
     var onReturn: (() -> Void)?
-    var onGlobe: (() -> Void)?
     var onDictate: (() -> Void)?
-    var onUndo: (() -> Void)?
+    var onReplaceCurrentWord: ((String) -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
     var onMenuChanged: (() -> Void)?
-    var needsGlobe = true {
-        didSet { globeButton.isHidden = !needsGlobe }
-    }
+    var onOpenSettings: (() -> Void)?
+    var documentContext: (() -> String?)?
+    var drawerStatus: (() -> (summary: String, status: String))?
     private(set) var isMenuVisible = false
 
     private var settings = FlowVoiceSettings.default
+    private var theme = KeyboardTheme.dark
     private var isShifted = false
     private var capsLock = false
     private var lastShiftTap: Date?
     private var page: KeyboardPage = .letters
     private var deleteTimer: Timer?
+    private var deleteHoldStarted: Date?
+    private let checker = UITextChecker()
+    private let haptics = UIImpactFeedbackGenerator(style: .light)
 
     private let menuButton = UIButton(type: .system)
     private let micButton = UIButton(type: .system)
-    private let menuPanel = KeyboardMenuPanel()
+    private let suggestionBar = KeyboardSuggestionBar()
+    private let drawer = KeyboardQuickDrawer()
     private let keysStack = UIStackView()
-    private let globeButton = UIButton(type: .system)
-    private let languageList = UIScrollView()
-    private let languageStack = UIStackView()
-    private var letterButtons: [UIButton] = []
+    private var letterButtons: [KeyboardKeyButton] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = KeyboardPalette.background
         configureHeader()
         configureKeys()
-        configureMenu()
-        configureGlobe()
+        configureDrawer()
+        apply(theme: .dark)
+        refreshSuggestions()
+        refreshAutoShift()
     }
 
     required init?(coder: NSCoder) { nil }
 
     func apply(settings: FlowVoiceSettings) {
         self.settings = settings
-        menuPanel.apply(settings: settings)
+        refreshDrawer()
+    }
+
+    func apply(theme: KeyboardTheme) {
+        self.theme = theme
+        backgroundColor = isMenuVisible ? theme.drawer : theme.background
+        menuButton.setTitleColor(theme.text, for: .normal)
+        micButton.backgroundColor = theme.micFill
+        micButton.tintColor = theme.micTint
+        suggestionBar.apply(theme: theme)
+        rebuildKeys()
+        refreshDrawer()
+    }
+
+    func refreshFromDocument() {
+        refreshAutoShift()
+        refreshLetterCase()
+        refreshSuggestions()
     }
 
     private func configureHeader() {
         menuButton.translatesAutoresizingMaskIntoConstraints = false
         micButton.translatesAutoresizingMaskIntoConstraints = false
+        suggestionBar.translatesAutoresizingMaskIntoConstraints = false
+
         menuButton.setTitle("≡", for: .normal)
         menuButton.titleLabel?.font = .systemFont(ofSize: 26, weight: .medium)
-        menuButton.setTitleColor(.white, for: .normal)
         menuButton.addTarget(self, action: #selector(toggleMenu), for: .touchUpInside)
 
-        micButton.backgroundColor = .white
-        micButton.tintColor = .black
         micButton.setImage(UIImage(systemName: "mic.fill"), for: .normal)
-        micButton.layer.cornerRadius = 22
+        micButton.layer.cornerRadius = 20
         micButton.addTarget(self, action: #selector(dictate), for: .touchUpInside)
 
+        suggestionBar.onSelect = { [weak self] suggestion in
+            self?.applySuggestion(suggestion)
+        }
+
         addSubview(menuButton)
+        addSubview(suggestionBar)
         addSubview(micButton)
         NSLayoutConstraint.activate([
-            menuButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            menuButton.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            menuButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            menuButton.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             menuButton.widthAnchor.constraint(equalToConstant: 36),
-            menuButton.heightAnchor.constraint(equalToConstant: 36),
-            micButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            micButton.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            micButton.widthAnchor.constraint(equalToConstant: 44),
-            micButton.heightAnchor.constraint(equalToConstant: 44)
+            menuButton.heightAnchor.constraint(equalToConstant: 40),
+            micButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            micButton.centerYAnchor.constraint(equalTo: menuButton.centerYAnchor),
+            micButton.widthAnchor.constraint(equalToConstant: 40),
+            micButton.heightAnchor.constraint(equalToConstant: 40),
+            suggestionBar.leadingAnchor.constraint(equalTo: menuButton.trailingAnchor, constant: 4),
+            suggestionBar.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8),
+            suggestionBar.centerYAnchor.constraint(equalTo: menuButton.centerYAnchor),
+            suggestionBar.heightAnchor.constraint(equalToConstant: 36)
         ])
     }
 
-    private func configureMenu() {
-        menuPanel.translatesAutoresizingMaskIntoConstraints = false
-        menuPanel.isHidden = true
-        menuPanel.onLanguage = { [weak self] in self?.showLanguageList() }
-        menuPanel.onTone = { [weak self] tone in
+    private func configureDrawer() {
+        drawer.translatesAutoresizingMaskIntoConstraints = false
+        drawer.isHidden = true
+        drawer.onClose = { [weak self] in self?.setMenuVisible(false) }
+        drawer.onTone = { [weak self] tone in
             guard let self else { return }
             self.settings.defaultTone = tone
             self.onSettingsChanged?(self.settings)
-            self.menuPanel.apply(settings: self.settings)
+            self.refreshDrawer()
         }
-        menuPanel.onQuiet = { [weak self] in
+        drawer.onEngine = { [weak self] engine in
             guard let self else { return }
-            self.settings.quietModeDefault.toggle()
+            self.settings.speechEngine = engine
             self.onSettingsChanged?(self.settings)
-            self.menuPanel.apply(settings: self.settings)
+            self.refreshDrawer()
         }
-        menuPanel.onUndo = { [weak self] in self?.onUndo?() }
-        addSubview(menuPanel)
+        drawer.onSettings = { [weak self] in self?.onOpenSettings?() }
+        addSubview(drawer)
         NSLayoutConstraint.activate([
-            menuPanel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            menuPanel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            menuPanel.topAnchor.constraint(equalTo: menuButton.bottomAnchor, constant: 6)
+            drawer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            drawer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            drawer.topAnchor.constraint(equalTo: topAnchor),
+            drawer.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
 
     private func configureKeys() {
         keysStack.axis = .vertical
-        keysStack.spacing = 8
+        keysStack.spacing = KeyboardMetrics.rowSpacing
         keysStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(keysStack)
         NSLayoutConstraint.activate([
-            keysStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
-            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            keysStack.topAnchor.constraint(equalTo: micButton.bottomAnchor, constant: 10),
-            keysStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -36)
+            keysStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KeyboardMetrics.sideInset),
+            keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KeyboardMetrics.sideInset),
+            keysStack.topAnchor.constraint(equalTo: topAnchor, constant: KeyboardMetrics.headerHeight + 4),
+            keysStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -KeyboardMetrics.bottomPadding)
         ])
         rebuildKeys()
-    }
-
-    private func configureGlobe() {
-        globeButton.translatesAutoresizingMaskIntoConstraints = false
-        globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
-        globeButton.tintColor = .white
-        globeButton.addTarget(self, action: #selector(globeTapped), for: .touchUpInside)
-        addSubview(globeButton)
-        NSLayoutConstraint.activate([
-            globeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            globeButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
-            globeButton.widthAnchor.constraint(equalToConstant: 32),
-            globeButton.heightAnchor.constraint(equalToConstant: 28)
-        ])
     }
 
     private func rebuildKeys() {
@@ -146,7 +154,7 @@ final class KeyboardIdleView: UIView {
         switch page {
         case .letters:
             keysStack.addArrangedSubview(letterRow(["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"]))
-            keysStack.addArrangedSubview(letterRow(["A", "S", "D", "F", "G", "H", "J", "K", "L"], inset: 16))
+            keysStack.addArrangedSubview(letterRow(["A", "S", "D", "F", "G", "H", "J", "K", "L"], inset: 18))
             keysStack.addArrangedSubview(shiftRow())
             keysStack.addArrangedSubview(bottomRow(toggleTitle: "123"))
         case .numbers:
@@ -166,16 +174,17 @@ final class KeyboardIdleView: UIView {
     private func letterRow(_ titles: [String], inset: CGFloat = 0, letters: Bool = true) -> UIView {
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 5
+        row.spacing = KeyboardMetrics.keySpacing
         row.distribution = .fillEqually
         for title in titles {
-            let button = makeKey(title: displayTitle(title, letters: letters))
+            let button = makeKey(title: displayTitle(title, letters: letters), popup: true)
             button.addAction(UIAction { [weak self] _ in
                 self?.insertKey(title, letters: letters)
             }, for: .touchUpInside)
             if letters { letterButtons.append(button) }
             row.addArrangedSubview(button)
         }
+        row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         if inset == 0 { return row }
         let wrap = UIView()
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -184,8 +193,7 @@ final class KeyboardIdleView: UIView {
             row.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: inset),
             row.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -inset),
             row.topAnchor.constraint(equalTo: wrap.topAnchor),
-            row.bottomAnchor.constraint(equalTo: wrap.bottomAnchor),
-            wrap.heightAnchor.constraint(equalToConstant: 42)
+            row.bottomAnchor.constraint(equalTo: wrap.bottomAnchor)
         ])
         return wrap
     }
@@ -193,21 +201,20 @@ final class KeyboardIdleView: UIView {
     private func shiftRow() -> UIView {
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 5
+        row.spacing = KeyboardMetrics.keySpacing
         row.distribution = .fill
-        let shift = makeKey(title: "", alt: true)
-        shift.setImage(UIImage(systemName: capsLock ? "capslock.fill" : "shift.fill"), for: .normal)
-        shift.tintColor = .white
+        let shift = makeKey(title: "", alt: true, popup: false)
+        shift.setImage(UIImage(systemName: capsLock ? "capslock.fill" : (isShifted ? "shift.fill" : "shift")), for: .normal)
         shift.addTarget(self, action: #selector(shiftTapped), for: .touchUpInside)
         shift.widthAnchor.constraint(equalToConstant: 44).isActive = true
         row.addArrangedSubview(shift)
 
         let letters = UIStackView()
         letters.axis = .horizontal
-        letters.spacing = 5
+        letters.spacing = KeyboardMetrics.keySpacing
         letters.distribution = .fillEqually
         for title in ["Z", "X", "C", "V", "B", "N", "M"] {
-            let button = makeKey(title: displayTitle(title, letters: true))
+            let button = makeKey(title: displayTitle(title, letters: true), popup: true)
             button.addAction(UIAction { [weak self] _ in
                 self?.insertKey(title, letters: true)
             }, for: .touchUpInside)
@@ -216,15 +223,16 @@ final class KeyboardIdleView: UIView {
         }
         row.addArrangedSubview(letters)
         row.addArrangedSubview(makeDeleteKey())
-        row.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         return row
     }
 
     private func symbolShiftRow(_ titles: [String]) -> UIView {
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 5
-        let more = makeKey(title: page == .numbers ? "#+=" : "123", alt: true)
+        row.spacing = KeyboardMetrics.keySpacing
+        let more = makeKey(title: page == .numbers ? "#+=" : "123", alt: true, popup: false)
+        more.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         more.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             self.page = self.page == .numbers ? .symbols : .numbers
@@ -234,74 +242,76 @@ final class KeyboardIdleView: UIView {
         row.addArrangedSubview(more)
         let symbols = UIStackView()
         symbols.axis = .horizontal
-        symbols.spacing = 5
+        symbols.spacing = KeyboardMetrics.keySpacing
         symbols.distribution = .fillEqually
         for title in titles {
-            let button = makeKey(title: title)
+            let button = makeKey(title: title, popup: true)
             button.addAction(UIAction { [weak self] _ in
-                self?.onInsert?(title)
+                self?.insertPlain(title)
             }, for: .touchUpInside)
             symbols.addArrangedSubview(button)
         }
         row.addArrangedSubview(symbols)
         row.addArrangedSubview(makeDeleteKey())
-        row.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         return row
     }
 
     private func bottomRow(toggleTitle: String) -> UIView {
         let row = UIStackView()
         row.axis = .horizontal
-        row.spacing = 5
-        let toggle = makeKey(title: toggleTitle, alt: true)
+        row.spacing = KeyboardMetrics.keySpacing
+        let toggle = makeKey(title: toggleTitle, alt: true, popup: false)
+        toggle.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         toggle.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             self.page = toggleTitle == "123" ? .numbers : .letters
             self.rebuildKeys()
         }, for: .touchUpInside)
-        toggle.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        toggle.widthAnchor.constraint(equalToConstant: 88).isActive = true
 
-        let space = makeKey(title: "FlowVoice", alt: true)
+        let space = makeKey(title: "FlowVoice", alt: false, popup: false)
+        space.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
         space.addAction(UIAction { [weak self] _ in
-            self?.onInsert?(" ")
+            self?.insertSpace()
         }, for: .touchUpInside)
 
-        let ret = makeKey(title: "", alt: true)
+        let ret = makeKey(title: "", alt: true, popup: false)
         ret.setImage(UIImage(systemName: "return"), for: .normal)
-        ret.tintColor = .white
         ret.addAction(UIAction { [weak self] _ in
+            self?.feedback()
             self?.onReturn?()
+            self?.refreshFromDocument()
         }, for: .touchUpInside)
-        ret.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        ret.widthAnchor.constraint(equalToConstant: 88).isActive = true
 
         row.addArrangedSubview(toggle)
         row.addArrangedSubview(space)
         row.addArrangedSubview(ret)
-        row.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         return row
     }
 
-    private func makeDeleteKey() -> UIButton {
-        let delete = makeKey(title: "", alt: true)
+    private func makeDeleteKey() -> KeyboardKeyButton {
+        let delete = makeKey(title: "", alt: true, popup: false)
         delete.setImage(UIImage(systemName: "delete.left"), for: .normal)
-        delete.tintColor = .white
         delete.widthAnchor.constraint(equalToConstant: 44).isActive = true
         delete.addTarget(self, action: #selector(deleteDown), for: .touchDown)
         delete.addTarget(self, action: #selector(deleteUp), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         return delete
     }
 
-    private func makeKey(title: String, alt: Bool = false) -> UIButton {
-        let button = UIButton(type: .system)
+    private func makeKey(title: String, alt: Bool = false, popup: Bool) -> KeyboardKeyButton {
+        let button = KeyboardKeyButton()
+        button.isAlt = alt
+        button.popupEnabled = popup
+        button.theme = theme
         button.setTitle(title, for: .normal)
-        button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: alt ? 16 : 20, weight: .regular)
-        button.titleLabel?.adjustsFontSizeToFitWidth = true
-        button.titleLabel?.minimumScaleFactor = 0.7
-        button.titleLabel?.lineBreakMode = .byClipping
-        button.backgroundColor = alt ? KeyboardPalette.keyAlt : KeyboardPalette.key
-        button.layer.cornerRadius = 6
-        button.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        if alt {
+            button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
+        }
+        button.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
+        button.addTarget(self, action: #selector(keyTouchDown), for: .touchDown)
         return button
     }
 
@@ -311,103 +321,132 @@ final class KeyboardIdleView: UIView {
     }
 
     private func refreshLetterCase() {
-        // Titles are applied at rebuild; rebuild after shift changes.
+        guard page == .letters else { return }
+        let titles = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M"]
+        for (button, title) in zip(letterButtons, titles) {
+            button.setTitle(displayTitle(title, letters: true), for: .normal)
+        }
     }
 
     private func insertKey(_ title: String, letters: Bool) {
-        let value = displayTitle(title, letters: letters)
-        onInsert?(value)
+        feedback()
+        onInsert?(displayTitle(title, letters: letters))
         if letters, isShifted, !capsLock {
             isShifted = false
-            rebuildKeys()
+        }
+        refreshFromDocument()
+    }
+
+    private func insertPlain(_ title: String) {
+        feedback()
+        onInsert?(title)
+        refreshFromDocument()
+    }
+
+    private func insertSpace() {
+        feedback()
+        let before = documentContext?()
+        if KeyboardTypingHelpers.shouldInsertDoubleSpacePeriod(before: before) {
+            onDelete?()
+            onInsert?(". ")
+        } else {
+            onInsert?(" ")
+        }
+        refreshFromDocument()
+    }
+
+    private func applySuggestion(_ suggestion: String) {
+        guard !suggestion.isEmpty else { return }
+        feedback()
+        onReplaceCurrentWord?(suggestion)
+        refreshFromDocument()
+    }
+
+    private func refreshSuggestions() {
+        let before = documentContext?() ?? ""
+        let word = KeyboardTypingHelpers.currentWord(before: before)
+        var guesses: [String] = []
+        if !word.isEmpty {
+            let range = NSRange(location: 0, length: (word as NSString).length)
+            guesses.append(contentsOf: checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? [])
+            guesses.append(contentsOf: checker.guesses(forWordRange: range, in: word, language: "en_US") ?? [])
+        } else {
+            guesses = ["I", "The", "I'm"]
+        }
+        suggestionBar.setSlots(KeyboardTypingHelpers.paddedSuggestions(guesses, currentWord: word))
+    }
+
+    private func refreshAutoShift() {
+        guard !capsLock, page == .letters else { return }
+        let shouldShift = KeyboardTypingHelpers.shouldAutoCapitalize(before: documentContext?())
+        if shouldShift != isShifted {
+            isShifted = shouldShift
         }
     }
 
-    @objc private func toggleMenu() {
-        isMenuVisible.toggle()
-        menuPanel.isHidden = !isMenuVisible
-        languageList.isHidden = true
-        keysStack.alpha = isMenuVisible ? 0.15 : 1
-        keysStack.isUserInteractionEnabled = !isMenuVisible
+    private func refreshDrawer() {
+        let info = drawerStatus?() ?? (settings.speechEngine == .elevenLabs
+            ? "ElevenLabs · \(settings.elevenLabs.resolvedRealtimeModelID)"
+            : "On-device Apple Speech", "Keyboard ready")
+        drawer.apply(settings: settings, theme: theme, status: info.status, engineSummary: info.summary)
+    }
+
+    private func setMenuVisible(_ visible: Bool) {
+        isMenuVisible = visible
+        drawer.isHidden = !visible
+        keysStack.isHidden = visible
+        menuButton.isHidden = visible
+        suggestionBar.isHidden = visible
+        micButton.isHidden = visible
+        backgroundColor = visible ? theme.drawer : theme.background
+        if visible { refreshDrawer() }
         onMenuChanged?()
     }
 
-    private func showLanguageList() {
-        if languageList.superview == nil {
-            languageList.translatesAutoresizingMaskIntoConstraints = false
-            languageStack.axis = .vertical
-            languageStack.spacing = 4
-            languageStack.translatesAutoresizingMaskIntoConstraints = false
-            languageList.addSubview(languageStack)
-            addSubview(languageList)
-            NSLayoutConstraint.activate([
-                languageList.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-                languageList.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-                languageList.topAnchor.constraint(equalTo: menuButton.bottomAnchor, constant: 6),
-                languageList.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-                languageStack.leadingAnchor.constraint(equalTo: languageList.contentLayoutGuide.leadingAnchor),
-                languageStack.trailingAnchor.constraint(equalTo: languageList.contentLayoutGuide.trailingAnchor),
-                languageStack.topAnchor.constraint(equalTo: languageList.contentLayoutGuide.topAnchor),
-                languageStack.bottomAnchor.constraint(equalTo: languageList.contentLayoutGuide.bottomAnchor),
-                languageStack.widthAnchor.constraint(equalTo: languageList.frameLayoutGuide.widthAnchor)
-            ])
-        }
-        languageStack.arrangedSubviews.forEach {
-            languageStack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        for language in LanguageCatalog.all {
-            let button = UIButton(type: .system)
-            button.setTitle(language.name, for: .normal)
-            button.setTitleColor(.white, for: .normal)
-            button.titleLabel?.font = .systemFont(ofSize: 15, weight: language.code == settings.languageCode ? .semibold : .regular)
-            button.titleLabel?.lineBreakMode = .byClipping
-            button.contentHorizontalAlignment = .left
-            button.backgroundColor = KeyboardPalette.keyAlt
-            button.layer.cornerRadius = 8
-            button.heightAnchor.constraint(equalToConstant: 34).isActive = true
-            button.addAction(UIAction { [weak self] _ in
-                guard let self else { return }
-                self.settings.languageCode = language.code
-                self.onSettingsChanged?(self.settings)
-                self.languageList.isHidden = true
-                self.menuPanel.isHidden = false
-                self.menuPanel.apply(settings: self.settings)
-            }, for: .touchUpInside)
-            languageStack.addArrangedSubview(button)
-        }
-        menuPanel.isHidden = true
-        languageList.isHidden = false
-        languageList.backgroundColor = KeyboardPalette.menu
-        languageList.layer.cornerRadius = 12
+    private func feedback() {
+        haptics.impactOccurred()
+        UIDevice.current.playInputClick()
     }
 
+    @objc private func keyTouchDown() {
+        haptics.prepare()
+    }
+
+    @objc private func toggleMenu() { setMenuVisible(!isMenuVisible) }
     @objc private func dictate() { onDictate?() }
-    @objc private func globeTapped() { onGlobe?() }
 
     @objc private func shiftTapped() {
+        feedback()
         let now = Date()
         if let lastShiftTap, now.timeIntervalSince(lastShiftTap) < 0.35 {
             capsLock.toggle()
             isShifted = capsLock
+        } else if capsLock {
+            capsLock = false
+            isShifted = false
         } else {
-            if capsLock {
-                capsLock = false
-                isShifted = false
-            } else {
-                isShifted.toggle()
-            }
+            isShifted.toggle()
         }
         lastShiftTap = now
         rebuildKeys()
     }
 
     @objc private func deleteDown() {
+        feedback()
         onDelete?()
+        refreshFromDocument()
+        deleteHoldStarted = Date()
         deleteTimer?.invalidate()
         deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
             self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
-                self?.onDelete?()
+                guard let self else { return }
+                let held = Date().timeIntervalSince(self.deleteHoldStarted ?? Date())
+                if KeyboardTypingHelpers.shouldAccelerateWordDelete(holdDuration: held) {
+                    self.onDeleteWord?()
+                } else {
+                    self.onDelete?()
+                }
+                self.refreshFromDocument()
             }
         }
     }
@@ -415,96 +454,77 @@ final class KeyboardIdleView: UIView {
     @objc private func deleteUp() {
         deleteTimer?.invalidate()
         deleteTimer = nil
+        deleteHoldStarted = nil
     }
-
 }
 
-final class KeyboardMenuPanel: UIView {
-    var onLanguage: (() -> Void)?
-    var onTone: ((ToneStyle) -> Void)?
-    var onQuiet: (() -> Void)?
-    var onUndo: (() -> Void)?
-
-    private let languageButton = UIButton(type: .system)
-    private let toneControl = UISegmentedControl(items: ToneStyle.allCases.map(\.displayName))
-    private let quietButton = UIButton(type: .system)
-    private let undoButton = UIButton(type: .system)
+final class KeyboardSuggestionBar: UIView {
+    var onSelect: ((String) -> Void)?
+    private var buttons: [UIButton] = []
+    private var dividers: [UIView] = []
+    private var theme = KeyboardTheme.dark
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = KeyboardPalette.menu
-        layer.cornerRadius = 12
         let stack = UIStackView()
-        stack.axis = .vertical
-        stack.spacing = 8
+        stack.axis = .horizontal
+        stack.alignment = .fill
+        stack.distribution = .fill
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-
-        configureRow(languageButton, title: "Language")
-        languageButton.addTarget(self, action: #selector(languageTapped), for: .touchUpInside)
-        toneControl.selectedSegmentTintColor = KeyboardPalette.key
-        toneControl.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 12, weight: .medium)], for: .normal)
-        toneControl.addTarget(self, action: #selector(toneChanged), for: .valueChanged)
-        configureRow(quietButton, title: "Quiet Mode")
-        quietButton.addTarget(self, action: #selector(quietTapped), for: .touchUpInside)
-        configureRow(undoButton, title: "Undo")
-        undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
-
-        [languageButton, toneControl, quietButton, undoButton].forEach { stack.addArrangedSubview($0) }
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 10),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
-            languageButton.heightAnchor.constraint(equalToConstant: 32),
-            quietButton.heightAnchor.constraint(equalToConstant: 32),
-            undoButton.heightAnchor.constraint(equalToConstant: 32)
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+        for index in 0..<3 {
+            if index > 0 {
+                let divider = UIView()
+                divider.translatesAutoresizingMaskIntoConstraints = false
+                divider.widthAnchor.constraint(equalToConstant: 1).isActive = true
+                stack.addArrangedSubview(divider)
+                dividers.append(divider)
+            }
+            let button = UIButton(type: .system)
+            button.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
+            button.titleLabel?.adjustsFontSizeToFitWidth = true
+            button.titleLabel?.minimumScaleFactor = 0.7
+            button.addAction(UIAction { [weak self] _ in
+                guard let title = button.title(for: .normal), !title.isEmpty else { return }
+                self?.onSelect?(title)
+            }, for: .touchUpInside)
+            stack.addArrangedSubview(button)
+            buttons.append(button)
+        }
+        if buttons.count == 3 {
+            buttons[1].widthAnchor.constraint(equalTo: buttons[0].widthAnchor).isActive = true
+            buttons[2].widthAnchor.constraint(equalTo: buttons[0].widthAnchor).isActive = true
+        }
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func apply(settings: FlowVoiceSettings) {
-        let language = LanguageCatalog.language(for: settings.languageCode)
-        languageButton.setTitle("Language  ·  \(language.name)", for: .normal)
-        if let index = ToneStyle.allCases.firstIndex(of: settings.defaultTone) {
-            toneControl.selectedSegmentIndex = index
+    func apply(theme: KeyboardTheme) {
+        self.theme = theme
+        buttons.forEach { $0.setTitleColor(theme.text, for: .normal) }
+        dividers.forEach { $0.backgroundColor = theme.divider }
+    }
+
+    func setSlots(_ slots: [String]) {
+        for (index, button) in buttons.enumerated() {
+            let title = index < slots.count ? slots[index] : ""
+            button.setTitle(title, for: .normal)
+            button.isEnabled = !title.isEmpty
         }
-        quietButton.setTitle(settings.quietModeDefault ? "Quiet Mode  ·  On" : "Quiet Mode  ·  Off", for: .normal)
-        undoButton.setTitle("Undo last dictation", for: .normal)
-    }
-
-    private func configureRow(_ button: UIButton, title: String) {
-        button.setTitle(title, for: .normal)
-        button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
-        button.titleLabel?.lineBreakMode = .byClipping
-        button.titleLabel?.adjustsFontSizeToFitWidth = true
-        button.contentHorizontalAlignment = .left
-        button.backgroundColor = KeyboardPalette.keyAlt
-        button.layer.cornerRadius = 8
-        button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
-    }
-
-    @objc private func languageTapped() { onLanguage?() }
-    @objc private func quietTapped() { onQuiet?() }
-    @objc private func undoTapped() { onUndo?() }
-    @objc private func toneChanged() {
-        let index = toneControl.selectedSegmentIndex
-        guard ToneStyle.allCases.indices.contains(index) else { return }
-        onTone?(ToneStyle.allCases[index])
     }
 }
 
 final class KeyboardListeningView: UIView {
     var onCancel: (() -> Void)?
     var onFinish: (() -> Void)?
-    var onGlobe: (() -> Void)?
     var onOpenApp: (() -> Void)?
     var onRetry: (() -> Void)?
-    var needsGlobe = true {
-        didSet { globeButton.isHidden = !needsGlobe }
-    }
 
     private let cancelButton = UIButton(type: .system)
     private let doneButton = UIButton(type: .system)
@@ -514,18 +534,31 @@ final class KeyboardListeningView: UIView {
     private let previewLabel = UILabel()
     private let actionButton = UIButton(type: .system)
     private let retryButton = UIButton(type: .system)
-    private let globeButton = UIButton(type: .system)
     private let actionRow = UIStackView()
     private var statusTopToWaveform: NSLayoutConstraint?
     private var statusTopToChrome: NSLayoutConstraint?
+    private var theme = KeyboardTheme.dark
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = KeyboardPalette.background
         configure()
+        apply(theme: .dark)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func apply(theme: KeyboardTheme) {
+        self.theme = theme
+        backgroundColor = theme.background
+        styleCircle(cancelButton, fill: theme.closeFill, icon: "xmark", tint: theme.text)
+        styleCircle(doneButton, fill: theme.micFill, icon: "checkmark", tint: theme.micTint)
+        statusLabel.textColor = theme.text
+        routeLabel.textColor = theme.secondary
+        previewLabel.textColor = theme.text
+        waveform.dotColor = theme.text
+        retryButton.backgroundColor = theme.closeFill
+        retryButton.setTitleColor(theme.text, for: .normal)
+    }
 
     func apply(snapshot: DictationSessionSnapshot) {
         waveform.level = CGFloat(snapshot.audioLevel)
@@ -570,37 +603,22 @@ final class KeyboardListeningView: UIView {
     }
 
     private func configure() {
-        cancelButton.translatesAutoresizingMaskIntoConstraints = false
-        doneButton.translatesAutoresizingMaskIntoConstraints = false
-        waveform.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        routeLabel.translatesAutoresizingMaskIntoConstraints = false
-        previewLabel.translatesAutoresizingMaskIntoConstraints = false
-        actionButton.translatesAutoresizingMaskIntoConstraints = false
-        retryButton.translatesAutoresizingMaskIntoConstraints = false
-        globeButton.translatesAutoresizingMaskIntoConstraints = false
-        actionRow.translatesAutoresizingMaskIntoConstraints = false
-
-        styleCircle(cancelButton, fill: UIColor(white: 0.28, alpha: 1), icon: "xmark", tint: .white)
-        styleCircle(doneButton, fill: .white, icon: "checkmark", tint: .black)
+        [cancelButton, doneButton, waveform, statusLabel, routeLabel, previewLabel, actionRow].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            addSubview($0)
+        }
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
 
         statusLabel.font = .systemFont(ofSize: 20, weight: .semibold)
-        statusLabel.textColor = .white
         statusLabel.textAlignment = .center
         statusLabel.numberOfLines = 2
         routeLabel.font = .systemFont(ofSize: 14, weight: .regular)
-        routeLabel.textColor = KeyboardPalette.secondary
         routeLabel.textAlignment = .center
         routeLabel.numberOfLines = 4
-        routeLabel.adjustsFontSizeToFitWidth = true
-        routeLabel.minimumScaleFactor = 0.85
-
         previewLabel.font = .systemFont(ofSize: 15, weight: .medium)
-        previewLabel.textColor = .white
         previewLabel.textAlignment = .center
-        previewLabel.numberOfLines = 2
+        previewLabel.numberOfLines = 3
         previewLabel.isHidden = true
 
         actionButton.setTitle("Open FlowVoice", for: .normal)
@@ -610,8 +628,6 @@ final class KeyboardListeningView: UIView {
         actionButton.addTarget(self, action: #selector(openTapped), for: .touchUpInside)
 
         retryButton.setTitle("Retry", for: .normal)
-        retryButton.setTitleColor(.white, for: .normal)
-        retryButton.backgroundColor = UIColor(white: 0.28, alpha: 1)
         retryButton.layer.cornerRadius = 16
         retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
 
@@ -622,11 +638,6 @@ final class KeyboardListeningView: UIView {
         actionRow.addArrangedSubview(actionButton)
         actionRow.isHidden = true
 
-        globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
-        globeButton.tintColor = .white
-        globeButton.addTarget(self, action: #selector(globeTapped), for: .touchUpInside)
-
-        [cancelButton, doneButton, waveform, statusLabel, routeLabel, previewLabel, actionRow, globeButton].forEach(addSubview)
         NSLayoutConstraint.activate([
             cancelButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             cancelButton.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -648,13 +659,9 @@ final class KeyboardListeningView: UIView {
             previewLabel.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 8),
             previewLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             previewLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
-            globeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
-            globeButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
-            globeButton.widthAnchor.constraint(equalToConstant: 32),
-            globeButton.heightAnchor.constraint(equalToConstant: 28),
             actionRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
             actionRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            actionRow.bottomAnchor.constraint(equalTo: globeButton.topAnchor, constant: -10),
+            actionRow.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -16),
             actionRow.heightAnchor.constraint(equalToConstant: 36),
             retryButton.heightAnchor.constraint(equalToConstant: 36),
             actionButton.heightAnchor.constraint(equalToConstant: 36),
@@ -676,7 +683,6 @@ final class KeyboardListeningView: UIView {
 
     @objc private func cancelTapped() { onCancel?() }
     @objc private func doneTapped() { onFinish?() }
-    @objc private func globeTapped() { onGlobe?() }
     @objc private func openTapped() { onOpenApp?() }
     @objc private func retryTapped() { onRetry?() }
 }
@@ -687,6 +693,9 @@ final class DotWaveformView: UIView {
     }
     var isAnimating = false {
         didSet { updateAnimation() }
+    }
+    var dotColor: UIColor = .white {
+        didSet { dots.forEach { $0.backgroundColor = dotColor } }
     }
 
     private var dots: [UIView] = []

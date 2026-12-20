@@ -1,0 +1,102 @@
+import XCTest
+@testable import FlowVoiceCore
+
+final class ElevenLabsSettingsTests: XCTestCase {
+    func testCustomRealtimeModelOverridesPreset() {
+        var settings = ElevenLabsSettings(
+            realtimeModelID: "scribe_v3_live",
+            customRealtimeModelID: "scribe_v4_live"
+        )
+        XCTAssertEqual(settings.resolvedRealtimeModelID, "scribe_v4_live")
+        settings.customRealtimeModelID = "  "
+        XCTAssertEqual(settings.resolvedRealtimeModelID, "scribe_v3_live")
+    }
+
+    func testCustomBatchModelOverridesPreset() {
+        let settings = ElevenLabsSettings(
+            batchModelID: "scribe_v3",
+            customBatchModelID: "scribe_v4"
+        )
+        XCTAssertEqual(settings.resolvedBatchModelID, "scribe_v4")
+    }
+
+    func testResolutionNeverHardcodesASingleModel() {
+        let first = ElevenLabsModelCatalog.resolvedModelID(
+            custom: "",
+            selected: "scribe_v2_realtime",
+            fallback: ElevenLabsModelCatalog.defaultRealtimeModel
+        )
+        let second = ElevenLabsModelCatalog.resolvedModelID(
+            custom: "future_scribe_live",
+            selected: "scribe_v3_live",
+            fallback: ElevenLabsModelCatalog.defaultRealtimeModel
+        )
+        XCTAssertEqual(first, "scribe_v2_realtime")
+        XCTAssertEqual(second, "future_scribe_live")
+        XCTAssertNotEqual(first, second)
+    }
+
+    func testDiscoveredScribeModelsJoinPresets() {
+        let discovered = ElevenLabsModelCatalog.discoveredSpeechToTextIDs(from: [
+            ElevenLabsDiscoveredModel(modelID: "eleven_multilingual_v2", canDoTextToSpeech: true),
+            ElevenLabsDiscoveredModel(modelID: "scribe_v4_live", canDoSpeechToText: true),
+            ElevenLabsDiscoveredModel(modelID: "scribe_v4", canDoSpeechToText: true)
+        ])
+        XCTAssertEqual(discovered, ["scribe_v4_live", "scribe_v4"])
+        XCTAssertTrue(ElevenLabsModelCatalog.realtimeChoices(discovered: discovered).contains("scribe_v4_live"))
+        XCTAssertTrue(ElevenLabsModelCatalog.batchChoices(discovered: discovered).contains("scribe_v4"))
+        XCTAssertFalse(ElevenLabsModelCatalog.batchChoices(discovered: discovered).contains("scribe_v4_live"))
+    }
+
+    func testSpeechEngineFallsBackWithoutKeyOrNetwork() {
+        var settings = FlowVoiceSettings(speechEngine: .elevenLabs)
+        let missingKey = SpeechEngineResolver.resolve(settings: settings, apiKey: "", isOnline: true, forKeyboard: true)
+        XCTAssertFalse(missingKey.useElevenLabs)
+        XCTAssertNotNil(missingKey.fallbackNote)
+
+        let offline = SpeechEngineResolver.resolve(settings: settings, apiKey: "xi-test", isOnline: false, forKeyboard: true)
+        XCTAssertFalse(offline.useElevenLabs)
+
+        settings.privacyMode = true
+        let privacy = SpeechEngineResolver.resolve(settings: settings, apiKey: "xi-test", isOnline: true, forKeyboard: false)
+        XCTAssertFalse(privacy.useElevenLabs)
+    }
+
+    func testKeyboardRealtimeResolutionUsesRealtimeModel() {
+        let settings = FlowVoiceSettings(
+            speechEngine: .elevenLabs,
+            elevenLabs: ElevenLabsSettings(
+                keyboardMode: .realtime,
+                realtimeModelID: "scribe_v2_realtime",
+                batchModelID: "scribe_v2"
+            )
+        )
+        let resolution = SpeechEngineResolver.resolve(
+            settings: settings,
+            apiKey: "xi-test",
+            isOnline: true,
+            forKeyboard: true
+        )
+        XCTAssertTrue(resolution.useElevenLabs)
+        XCTAssertEqual(resolution.modelID, "scribe_v2_realtime")
+        XCTAssertEqual(resolution.summaryLabel, "ElevenLabs · scribe_v2_realtime")
+    }
+
+    func testLegacySettingsDecodeWithoutElevenLabsFields() throws {
+        let json = """
+        {"hybridMode":"auto","privacyMode":false,"cloudProvider":"openai","openAI":{"baseURL":"https://api.openai.com/v1","transcriptionModel":"gpt-4o-transcribe","chatModel":"gpt-4o-mini"},"groq":{"baseURL":"https://api.groq.com/openai/v1","transcriptionModel":"whisper-large-v3-turbo","chatModel":"llama-3.3-70b-versatile"},"languageCode":"en-US","defaultTone":"casual","defaultContext":"none","quietModeDefault":false,"holdToDictate":false}
+        """.data(using: .utf8)!
+        let settings = try JSONDecoder().decode(FlowVoiceSettings.self, from: json)
+        XCTAssertEqual(settings.speechEngine, .onDevice)
+        XCTAssertEqual(settings.elevenLabs.resolvedRealtimeModelID, "scribe_v3_live")
+    }
+
+    func testSharedSecretStoreFallsBackToAppGroup() throws {
+        let defaults = UserDefaults(suiteName: "flowvoice.tests.secrets.\(UUID().uuidString)")!
+        let store = SharedSecretStore(keychain: MemorySecretStore(), defaults: defaults)
+        try store.set("xi-keyboard", account: KeychainAccount.elevenLabsAPIKey)
+        XCTAssertEqual(try store.get(account: KeychainAccount.elevenLabsAPIKey), "xi-keyboard")
+        try store.delete(account: KeychainAccount.elevenLabsAPIKey)
+        XCTAssertNil(try store.get(account: KeychainAccount.elevenLabsAPIKey))
+    }
+}
