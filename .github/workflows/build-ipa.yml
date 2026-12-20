@@ -1,0 +1,116 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flowvoice-ipa-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 26
+        run: |
+          if [ -d "${DEVELOPER_DIR}" ]; then
+            echo "Using ${DEVELOPER_DIR}"
+          else
+            selected="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -z "${selected}" ] || [ ! -d "${selected}/Contents/Developer" ]; then
+              echo "::error::Xcode 26 is not installed on this runner."
+              ls -d /Applications/Xcode*.app || true
+              exit 1
+            fi
+            echo "DEVELOPER_DIR=${selected}/Contents/Developer" >> "${GITHUB_ENV}"
+            echo "Using ${selected}/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcode-select -p || true
+
+      # The release tag and title come from project.yml, so raising MARKETING_VERSION there
+      # is the only edit a new release needs. Pull requests run this too, to catch a bad value.
+      - name: Read the version from project.yml
+        id: version
+        run: |
+          version="$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9][0-9.]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
+          build="$(sed -n 's/^ *CURRENT_PROJECT_VERSION: *"\{0,1\}\([0-9][0-9]*\)"\{0,1\} *$/\1/p' project.yml | head -n 1)"
+          if [ -z "${version}" ] || [ -z "${build}" ]; then
+            echo "::error file=project.yml::Couldn't read MARKETING_VERSION and CURRENT_PROJECT_VERSION from project.yml."
+            exit 1
+          fi
+          echo "FlowVoice ${version} (Build ${build})"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          echo "build=${build}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          binary="$(find generator -type f -name xcodegen -print -quit)"
+          test -x "$binary"
+          echo "$RUNNER_TEMP/$(dirname "$binary")" >> "$GITHUB_PATH"
+
+      - name: Test, build, and package the IPA
+        run: bash scripts/build-ipa.sh
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FlowVoice-ipa
+          path: FlowVoice.ipa
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FlowVoice-ipa
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v${VERSION}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "Release ${tag} already exists, so nothing new is published."
+            echo "To publish a new release, raise MARKETING_VERSION in project.yml and update .github/release-notes.md."
+            exit 0
+          fi
+          notes="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "# FlowVoice ${VERSION}"
+            echo
+            cat .github/release-notes.md
+          } > "${notes}"
+          gh release create "${tag}" FlowVoice.ipa \
+            --target "${GITHUB_SHA}" \
+            --title "FlowVoice ${VERSION}" \
+            --notes-file "${notes}"

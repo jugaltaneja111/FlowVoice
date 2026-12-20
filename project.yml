@@ -4,14 +4,19 @@ options:
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
-  xcodeVersion: "15.0"
+  developmentLanguage: en
+  xcodeVersion: "16.0"
 settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: 1
-    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.0.0"
+    CODE_SIGNING_REQUIRED: NO
+    CODE_SIGN_IDENTITY: ""
+    DEVELOPMENT_TEAM: ""
+    SWIFT_EMIT_LOC_STRINGS: YES
 packages:
   FlowVoiceCore:
     path: Packages/FlowVoiceCore
@@ -28,7 +33,7 @@ targets:
       - package: FlowVoiceCore
       - target: FlowVoiceKeyboard
         embed: true
-        codeSign: true
+        codeSign: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jugaltaneja.flowvoice
@@ -38,8 +43,8 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: false
-    info:
-      path: FlowVoice/Supporting/Info.plist
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
   FlowVoiceKeyboard:
     type: app-extension
     platform: iOS
@@ -60,9 +65,8 @@ targets:
         GENERATE_INFOPLIST_FILE: false
         SKIP_INSTALL: true
         APPLICATION_EXTENSION_API_ONLY: true
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
-    info:
-      path: FlowVoiceKeyboard/Supporting/Info.plist
 schemes:
   FlowVoice:
     build:
@@ -71,6 +75,7 @@ schemes:
         FlowVoiceKeyboard: all
     run:
       config: Debug
+    archive:
+      config: Release
     test:
       config: Debug
-      gatherCoverageData: true

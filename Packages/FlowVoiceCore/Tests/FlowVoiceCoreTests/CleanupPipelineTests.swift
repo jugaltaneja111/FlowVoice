@@ -40,7 +40,7 @@ final class CleanupPipelineTests: XCTestCase {
     }
 
     func testFormatsNumberedLists() {
-        let formatter = ListFormatter()
+        let formatter = SpokenListFormatter()
         let formatted = formatter.format("first buy milk second call Sam third send the deck")
         XCTAssertTrue(formatted.contains("1. buy milk"))
         XCTAssertTrue(formatted.contains("2. call Sam"))

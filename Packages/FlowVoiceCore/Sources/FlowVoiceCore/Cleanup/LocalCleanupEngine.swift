@@ -5,7 +5,7 @@ public struct LocalCleanupEngine: Sendable {
     private let corrections = SelfCorrectionResolver()
     private let stutters = StutterRemover()
     private let spokenPunctuation = SpokenPunctuationFormatter()
-    private let lists = ListFormatter()
+    private let lists = SpokenListFormatter()
     private let punctuator = SentencePunctuator()
     private let toneStyler = ToneStyler()
     private let dictionary = DictionaryCorrector()

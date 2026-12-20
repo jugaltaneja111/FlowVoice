@@ -4,6 +4,25 @@ FlowVoice is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and qui
 
 This repository is an Xcode project. It is not a web app.
 
+## Download the app
+
+1. Open the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).
+2. Open the latest release at the top of the list.
+3. Under **Assets**, download **FlowVoice.ipa**.
+
+That file is not signed with a paid Apple certificate. Sideloadly, Feather, ESign, or Flarestore signs it when you install it. Keep the keyboard extension; do not strip PlugIns.
+
+You can also download the same file from a green GitHub Actions run: open the **Actions** tab, open **Build unsigned IPA**, open a successful run, and download the **FlowVoice-ipa** artifact.
+
+GitHub Actions (`.github/workflows/build-ipa.yml`) runs on a Mac for pushes to `main`, pull requests, and manual runs. It generates the Xcode project from `project.yml`, runs the `FlowVoiceCore` tests, builds Release with signing disabled, ad-hoc signs the keyboard and the app so Flarestore can preserve `group.com.jugaltaneja.flowvoice`, then zips `Payload/` into `FlowVoice.ipa`. A successful main build publishes a release tagged `v` plus `MARKETING_VERSION`. If that release already exists, nothing new is published, so raise the version and update `.github/release-notes.md` to ship a new IPA.
+
+On a Mac:
+
+```bash
+brew install xcodegen
+bash scripts/build-ipa.sh
+```
+
 ## Targets
 
 | Target | Role |
@@ -96,7 +115,8 @@ project.yml
 FlowVoice/                  # SwiftUI app, SwiftData models, App Intents
 FlowVoiceKeyboard/          # Custom keyboard extension
 Packages/FlowVoiceCore/     # Shared package + unit tests
-Scripts/generate_xcodeproj.py
+scripts/generate_xcodeproj.py
+scripts/build-ipa.sh
 ```
 
 ## Notes for sideloading
