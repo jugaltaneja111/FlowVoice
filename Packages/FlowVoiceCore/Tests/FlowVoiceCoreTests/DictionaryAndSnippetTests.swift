@@ -13,6 +13,14 @@ final class DictionaryAndSnippetTests: XCTestCase {
         XCTAssertTrue(output.contains("FlowVoice"))
     }
 
+    func testDictionaryDTOCopiesSpokenFormsByValue() {
+        let dto = DictionaryEntryDTO(term: "FlowVoice", spokenForms: ["flow voice"])
+        var copied = dto.spokenForms
+        copied.append("flo voice")
+        XCTAssertEqual(dto.spokenForms, ["flow voice"])
+        XCTAssertEqual(dto.allForms.contains("FlowVoice"), true)
+    }
+
     func testDictionaryHintsIncludeCanonicalAndSpokenForms() {
         let entries = [DictionaryEntryDTO(term: "SCIM", spokenForms: ["skim"])]
         let hints = DictionaryCorrector().hints(from: entries)

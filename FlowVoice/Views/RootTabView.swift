@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import FlowVoiceCore
 
 struct RootTabView: View {
     @EnvironmentObject private var model: AppModel
@@ -26,6 +27,7 @@ struct RootTabView: View {
         .tint(Color.accentColor)
         .onAppear {
             model.attach(context: modelContext)
+            model.settings.languageCode = LanguageCatalog.sanitizedLanguageCode(model.settings.languageCode)
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { model.lastError != nil },

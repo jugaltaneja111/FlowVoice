@@ -59,7 +59,7 @@ The project intentionally avoids paid-only entitlements such as CloudKit and Pus
    - Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice
    - Open FlowVoice in the keyboard list and enable **Allow Full Access** so the extension can read the shared App Group
 3. In any text field, tap the globe key and switch to FlowVoice.
-4. Tap **Dictate**. iOS keyboard extensions cannot use the microphone, so the first tap opens `flowvoice://dictate`. FlowVoice starts a background `playAndRecord` session and stays ready. Return to the previous app and dictate again; later utterances reuse the warm session.
+4. Tap the microphone. iOS keyboard extensions cannot use the microphone, so the first tap opens `flowvoice://dictate`. FlowVoice starts a background `playAndRecord` session and stays ready. Return to the previous app, speak, then tap ✓ to insert cleaned text. Later utterances reuse the warm session.
 5. Optional cloud setup: Settings → paste an OpenAI or Groq key. Keys are stored in the Keychain. You can override base URL and model names.
 
 ## Hybrid AI

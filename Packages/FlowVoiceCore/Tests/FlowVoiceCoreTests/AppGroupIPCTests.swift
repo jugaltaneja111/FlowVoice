@@ -39,6 +39,74 @@ final class AppGroupIPCTests: XCTestCase {
         XCTAssertEqual(decoded.partialText, "hello")
         XCTAssertEqual(decoded.engine, .cloud)
         XCTAssertTrue(decoded.audioSessionActive)
+        XCTAssertEqual(decoded.inputRouteName, "iPhone Microphone")
+    }
+
+    func testLegacySnapshotDecodesWithoutMeterFields() throws {
+        let json = """
+        {"audioSessionActive":true,"finalText":"","languageCode":"en-US","partialText":"Listening","phase":"recording","quietMode":false,"sessionID":"00000000-0000-0000-0000-000000000001","tone":"casual","updatedAt":"2026-01-01T00:00:00Z"}
+        """
+        let decoded = try DictationIPCCodec.decodeFromString(DictationSessionSnapshot.self, from: json)
+        XCTAssertEqual(decoded.phase, .recording)
+        XCTAssertEqual(decoded.audioLevel, 0)
+        XCTAssertEqual(decoded.inputRouteName, "iPhone Microphone")
+    }
+
+    func testIPCStateTransitionsForKeyboardHandoff() {
+        var idle = DictationSessionSnapshot(phase: .idle, audioSessionActive: false)
+        let coldStart = DictationFlow.keyboardMicTapped(
+            snapshot: idle,
+            languageCode: "en-US",
+            tone: .casual,
+            context: .none,
+            quietMode: false
+        )
+        XCTAssertTrue(coldStart.shouldOpenContainerApp)
+        XCTAssertEqual(coldStart.snapshot.phase, .launching)
+        XCTAssertEqual(coldStart.command?.kind, .start)
+
+        idle.audioSessionActive = true
+        idle.lastHeartbeat = Date()
+        let warmStart = DictationFlow.keyboardMicTapped(
+            snapshot: idle,
+            languageCode: "en-US",
+            tone: .formal,
+            context: .email,
+            quietMode: true
+        )
+        XCTAssertFalse(warmStart.shouldOpenContainerApp)
+        XCTAssertEqual(warmStart.snapshot.phase, .recording)
+        XCTAssertEqual(warmStart.command?.kind, .start)
+
+        let recording = DictationFlow.recording(snapshot: warmStart.snapshot, routeName: "iPhone Microphone", level: 0.6)
+        XCTAssertEqual(recording.phase, .recording)
+        XCTAssertEqual(recording.inputRouteName, "iPhone Microphone")
+        XCTAssertEqual(recording.audioLevel, 0.6)
+
+        let finished = DictationFlow.finish(snapshot: recording)
+        XCTAssertEqual(finished.0.phase, .processing)
+        XCTAssertEqual(finished.0.partialText, "Cleaning up...")
+        XCTAssertEqual(finished.1.kind, .stop)
+
+        let cancelled = DictationFlow.cancel(snapshot: recording)
+        XCTAssertEqual(cancelled.0.phase, .cancelled)
+        XCTAssertEqual(cancelled.1.kind, .cancel)
+
+        let timedOut = DictationFlow.launchTimedOut(snapshot: coldStart.snapshot)
+        XCTAssertEqual(timedOut.phase, .failed)
+        XCTAssertNotNil(timedOut.errorMessage)
+    }
+
+    func testMeterRoundTripInMemoryDefaults() {
+        let suite = "flowvoice.meter.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let store = AppGroupStore(defaults: defaults)
+        store.publishMeter(level: 0.42, routeName: "iPhone Microphone")
+        let meter = store.loadMeter()
+        XCTAssertEqual(meter.level, 0.42, accuracy: 0.001)
+        XCTAssertEqual(meter.routeName, "iPhone Microphone")
+        defaults.removePersistentDomain(forName: suite)
     }
 
     func testAppGroupStorePersistsSnapshotAndCommandInMemoryDefaults() {

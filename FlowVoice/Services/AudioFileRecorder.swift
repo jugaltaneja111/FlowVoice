@@ -94,7 +94,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
         if quietMode, session.isInputGainSettable {
             try session.setInputGain(1.0)
         }
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
+        try session.setActive(true)
     }
 
     private func startMetering() {

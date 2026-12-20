@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import AVFoundation
 import FlowVoiceCore
 
 @MainActor
@@ -22,8 +23,10 @@ final class AppModel: ObservableObject {
 
     private var commandObserver: DarwinNotificationObserver?
     private var heartbeatObserver: DarwinNotificationObserver?
+    private var modelContainer: ModelContainer?
     private var modelContext: ModelContext?
     private var lastProcessedCommandID: UUID?
+    private var meterTimer: Timer?
 
     init() {
         let defaults = AppGroupConstants.sharedDefaults
@@ -47,32 +50,61 @@ final class AppModel: ObservableObject {
         startIPCObservers()
     }
 
+    func attach(container: ModelContainer) {
+        modelContainer = container
+        attach(context: container.mainContext)
+    }
+
     func attach(context: ModelContext) {
         modelContext = context
         seedIfNeeded(context: context)
     }
 
     func saveSettings() {
+        settings.languageCode = LanguageCatalog.sanitizedLanguageCode(settings.languageCode)
         settingsStore.save(settings)
         router.updateSettings(settings)
     }
 
     func dictionaryEntries() -> [DictionaryEntryDTO] {
-        guard let modelContext else { return [] }
-        let descriptor = FetchDescriptor<DictionaryEntry>(sortBy: [SortDescriptor(\.term)])
-        return ((try? modelContext.fetch(descriptor)) ?? []).map(\.dto)
+        fetchModels(FetchDescriptor<DictionaryEntry>(sortBy: [SortDescriptor(\.term)])).map { entry in
+            DictionaryEntryDTO(
+                id: entry.id,
+                term: entry.term,
+                spokenForms: Array(entry.spokenForms),
+                notes: entry.notes,
+                createdAt: entry.createdAt
+            )
+        }
     }
 
     func snippets() -> [VoiceSnippetDTO] {
-        guard let modelContext else { return [] }
-        let descriptor = FetchDescriptor<VoiceSnippet>(sortBy: [SortDescriptor(\.triggerPhrase)])
-        return ((try? modelContext.fetch(descriptor)) ?? []).map(\.dto)
+        fetchModels(FetchDescriptor<VoiceSnippet>(sortBy: [SortDescriptor(\.triggerPhrase)])).map { snippet in
+            VoiceSnippetDTO(
+                id: snippet.id,
+                triggerPhrase: snippet.triggerPhrase,
+                templateText: snippet.templateText,
+                createdAt: snippet.createdAt
+            )
+        }
     }
 
     func meetings() -> [MeetingDTO] {
-        guard let modelContext else { return [] }
-        let descriptor = FetchDescriptor<Meeting>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
-        return ((try? modelContext.fetch(descriptor)) ?? []).map(\.dto)
+        fetchModels(FetchDescriptor<Meeting>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])).map { meeting in
+            MeetingDTO(
+                id: meeting.id,
+                title: meeting.title,
+                createdAt: meeting.createdAt,
+                durationSeconds: meeting.durationSeconds,
+                summary: meeting.summary,
+                takeaways: Array(meeting.takeaways),
+                segments: meeting.segments
+                    .sorted { $0.startTime < $1.startTime }
+                    .map(\.dto),
+                actionItems: meeting.actionItems.map(\.dto),
+                highlights: meeting.highlights.map(\.dto)
+            )
+        }
     }
 
     func persistDictation(
@@ -116,11 +148,10 @@ final class AppModel: ObservableObject {
         do {
             try audioSession.activate(quietMode: settings.quietModeDefault)
             var snapshot = ipcStore.loadSnapshot()
-            snapshot.phase = .ready
-            snapshot.audioSessionActive = true
-            snapshot.lastHeartbeat = Date()
-            snapshot.errorMessage = nil
-            snapshot.updatedAt = Date()
+            snapshot = DictationFlow.containerReady(
+                snapshot: snapshot,
+                routeName: audioSession.currentInputRouteName()
+            )
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.state)
             await processKeyboardCommandIfNeeded()
@@ -139,8 +170,17 @@ final class AppModel: ObservableObject {
         case .stop:
             await finishKeyboardDictation()
         case .cancel:
+            stopMeterPublishing()
             recorder.cancel()
-            publishPhase(.cancelled)
+            var snapshot = ipcStore.loadSnapshot()
+            snapshot.phase = .cancelled
+            snapshot.partialText = ""
+            snapshot.finalText = ""
+            snapshot.audioLevel = 0
+            snapshot.updatedAt = Date()
+            ipcStore.saveSnapshot(snapshot)
+            ipcStore.publishMeter(level: 0, routeName: audioSession.currentInputRouteName())
+            DarwinNotifier.post(DarwinNotificationName.state)
         case .undo, .ping:
             break
         }
@@ -152,14 +192,16 @@ final class AppModel: ObservableObject {
             _ = try recorder.start(quietMode: command.quietMode)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.sessionID = command.id
-            snapshot.phase = .recording
-            snapshot.partialText = "Listening…"
             snapshot.languageCode = command.languageCode
             snapshot.tone = command.tone
             snapshot.quietMode = command.quietMode
-            snapshot.errorMessage = nil
-            snapshot.updatedAt = Date()
+            snapshot = DictationFlow.recording(
+                snapshot: snapshot,
+                routeName: audioSession.currentInputRouteName(),
+                level: recorder.level
+            )
             ipcStore.saveSnapshot(snapshot)
+            startMeterPublishing()
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
             publishFailure(error.localizedDescription)
@@ -167,11 +209,12 @@ final class AppModel: ObservableObject {
     }
 
     private func finishKeyboardDictation() async {
+        stopMeterPublishing()
         guard let result = recorder.stop() else {
             publishFailure("No audio was captured.")
             return
         }
-        publishPhase(.processing, partial: "Polishing…")
+        publishPhase(.processing, partial: "Cleaning up...")
         do {
             let processed = try await transcribeAndClean(
                 fileURL: result.url,
@@ -191,6 +234,7 @@ final class AppModel: ObservableObject {
             snapshot.finalText = processed.cleaned
             snapshot.partialText = processed.cleaned
             snapshot.engine = processed.engine
+            snapshot.audioLevel = 0
             snapshot.updatedAt = Date()
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.result)
@@ -207,11 +251,12 @@ final class AppModel: ObservableObject {
         tone: ToneStyle,
         context: ContextPreset
     ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult]) {
+        let languageCode = LanguageCatalog.sanitizedLanguageCode(language)
         let hints = router.dictionaryHints(from: dictionaryEntries())
         let transcription = try await router.transcribe(
             TranscriptionRequest(
                 audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: duration),
-                languageCode: language,
+                languageCode: languageCode,
                 dictionaryHints: hints,
                 quietMode: settings.quietModeDefault
             )
@@ -223,7 +268,7 @@ final class AppModel: ObservableObject {
                 context: context,
                 dictionary: dictionaryEntries(),
                 snippets: snippets(),
-                languageCode: language
+                languageCode: languageCode
             )
         )
         return (transcription.text, cleanup.text, cleanup.engine, transcription.segments)
@@ -240,6 +285,33 @@ final class AppModel: ObservableObject {
                 self?.keyboardSeen = self?.ipcStore.keyboardHasBeenSeen() ?? false
             }
         }
+    }
+
+    private func startMeterPublishing() {
+        meterTimer?.invalidate()
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.publishMeter()
+            }
+        }
+    }
+
+    private func stopMeterPublishing() {
+        meterTimer?.invalidate()
+        meterTimer = nil
+        ipcStore.publishMeter(level: 0, routeName: audioSession.currentInputRouteName())
+    }
+
+    private func publishMeter() {
+        let route = audioSession.currentInputRouteName()
+        ipcStore.publishMeter(level: recorder.level, routeName: route)
+        var snapshot = ipcStore.loadSnapshot()
+        guard snapshot.phase == .recording else { return }
+        snapshot.audioLevel = recorder.level
+        snapshot.inputRouteName = route
+        snapshot.lastHeartbeat = Date()
+        snapshot.updatedAt = Date()
+        ipcStore.saveSnapshot(snapshot)
     }
 
     private func publishPhase(_ phase: DictationPhase, partial: String = "") {
@@ -261,6 +333,14 @@ final class AppModel: ObservableObject {
         snapshot.updatedAt = Date()
         ipcStore.saveSnapshot(snapshot)
         DarwinNotifier.post(DarwinNotificationName.state)
+    }
+
+    private func fetchModels<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) -> [T] {
+        if modelContext == nil, let modelContainer {
+            modelContext = modelContainer.mainContext
+        }
+        guard let modelContext else { return [] }
+        return (try? modelContext.fetch(descriptor)) ?? []
     }
 
     private func seedIfNeeded(context: ModelContext) {

@@ -98,7 +98,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
-            .onAppear(perform: loadKeys)
+            .onAppear {
+                loadKeys()
+                model.settings.languageCode = LanguageCatalog.sanitizedLanguageCode(model.settings.languageCode)
+            }
             .onChange(of: model.settings) { _, _ in
                 model.saveSettings()
             }

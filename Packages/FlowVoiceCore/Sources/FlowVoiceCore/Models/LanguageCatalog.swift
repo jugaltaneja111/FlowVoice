@@ -18,6 +18,56 @@ public struct SpokenLanguage: Codable, Hashable, Identifiable, Sendable {
 public enum LanguageCatalog {
     public static let defaultLanguageCode = "en-US"
 
+    /// Picks the device language when FlowVoice supports it, otherwise English (US).
+    /// Never falls back to the first alphabetical catalog entry such as `ca-ES`.
+    public static func resolvedDefaultLanguageCode(
+        preferredLanguages: [String] = Locale.preferredLanguages,
+        current: Locale = .current
+    ) -> String {
+        var candidates = preferredLanguages
+        candidates.append(current.identifier)
+        if let languageCode = current.language.languageCode?.identifier {
+            candidates.append(languageCode)
+            if let region = current.region?.identifier {
+                candidates.append("\(languageCode)-\(region)")
+            }
+        }
+        for candidate in candidates {
+            if let match = supportedMatch(for: candidate) {
+                return match
+            }
+        }
+        return defaultLanguageCode
+    }
+
+    public static func supportedMatch(for rawCode: String) -> String? {
+        let normalized = rawCode
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "_", with: "-")
+        guard !normalized.isEmpty else { return nil }
+        if let exact = all.first(where: { $0.code.caseInsensitiveCompare(normalized) == .orderedSame }) {
+            return exact.code
+        }
+        let prefix = normalized.split(separator: "-").first.map(String.init) ?? normalized
+        if prefix.caseInsensitiveCompare("en") == .orderedSame {
+            return defaultLanguageCode
+        }
+        if let regional = all.first(where: { $0.code.lowercased().hasPrefix(prefix.lowercased() + "-") }) {
+            return regional.code
+        }
+        if let whisper = all.first(where: { $0.whisperCode.caseInsensitiveCompare(prefix) == .orderedSame }) {
+            return whisper.code
+        }
+        return nil
+    }
+
+    public static func sanitizedLanguageCode(_ code: String?) -> String {
+        guard let code, let match = supportedMatch(for: code) else {
+            return resolvedDefaultLanguageCode()
+        }
+        return match
+    }
+
     public static let all: [SpokenLanguage] = [
         .init(code: "en-US", whisperCode: "en", name: "English (US)", nativeName: "English"),
         .init(code: "en-GB", whisperCode: "en", name: "English (UK)", nativeName: "English"),
@@ -149,7 +199,7 @@ public enum LanguageCatalog {
         if let match = all.first(where: { $0.whisperCode.caseInsensitiveCompare(prefix) == .orderedSame }) {
             return match
         }
-        return all[0]
+        return all.first(where: { $0.code == defaultLanguageCode }) ?? all[0]
     }
 
     public static func whisperCode(for code: String) -> String {

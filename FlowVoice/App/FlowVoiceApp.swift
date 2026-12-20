@@ -4,8 +4,17 @@ import FlowVoiceCore
 
 @main
 struct FlowVoiceApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    private let container: ModelContainer
+
+    init() {
+        let container = Self.makeContainer()
+        let model = AppModel()
+        model.attach(container: container)
+        _model = StateObject(wrappedValue: model)
+        self.container = container
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -21,10 +30,11 @@ struct FlowVoiceApp: App {
                     if phase == .active {
                         consumeIntentFlags()
                         model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()
+                        Task { await model.processKeyboardCommandIfNeeded() }
                     }
                 }
         }
-        .modelContainer(Self.makeContainer())
+        .modelContainer(container)
     }
 
     private func consumeIntentFlags() {
@@ -40,7 +50,7 @@ struct FlowVoiceApp: App {
         }
     }
 
-    private static func makeContainer() -> ModelContainer {
+    static func makeContainer() -> ModelContainer {
         let schema = Schema([
             Meeting.self,
             TranscriptSegment.self,
@@ -51,17 +61,24 @@ struct FlowVoiceApp: App {
             VoiceSnippet.self,
             DictationRecord.self
         ])
-        let configuration: ModelConfiguration
+
+        var configurations: [ModelConfiguration] = []
         if let containerURL = AppGroupConstants.containerURL {
+            try? FileManager.default.createDirectory(at: containerURL, withIntermediateDirectories: true)
             let storeURL = containerURL.appendingPathComponent("FlowVoice.store")
-            configuration = ModelConfiguration(schema: schema, url: storeURL)
-        } else {
-            configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+            configurations.append(ModelConfiguration(schema: schema, url: storeURL))
         }
-        do {
-            return try ModelContainer(for: schema, configurations: [configuration])
-        } catch {
-            return try! ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        configurations.append(ModelConfiguration(schema: schema, isStoredInMemoryOnly: false))
+        configurations.append(ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
+
+        for configuration in configurations {
+            if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
+                return container
+            }
         }
+        return try! ModelContainer(
+            for: schema,
+            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        )
     }
 }
