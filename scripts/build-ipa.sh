@@ -14,6 +14,19 @@ fi
 mkdir -p "$ROOT/build"
 echo "==> Generate the Xcode project"
 xcodegen generate --spec project.yml
+# XcodeGen rewrites Info.plist files when targets declare `info:`. Keep the
+# hand-written keyboard keys, especially NSExtension, after generation.
+python3 - << 'PY'
+import pathlib, plistlib, sys
+keyboard = plistlib.loads(pathlib.Path("FlowVoiceKeyboard/Supporting/Info.plist").read_bytes())
+extension = keyboard.get("NSExtension") or {}
+if extension.get("NSExtensionPointIdentifier") != "com.apple.keyboard-service":
+    sys.exit("FlowVoiceKeyboard Info.plist lost NSExtension after xcodegen generate")
+app = plistlib.loads(pathlib.Path("FlowVoice/Supporting/Info.plist").read_bytes())
+if "flowvoice" not in str(app.get("CFBundleURLTypes")):
+    sys.exit("FlowVoice Info.plist lost the flowvoice URL scheme after xcodegen generate")
+print("Info.plists still contain the keyboard extension point and URL scheme.")
+PY
 
 echo "==> Toolchain"
 xcodebuild -version

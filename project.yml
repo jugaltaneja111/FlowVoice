@@ -45,8 +45,6 @@ targets:
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: false
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
-    info:
-      path: FlowVoice/Supporting/Info.plist
   FlowVoiceKeyboard:
     type: app-extension
     platform: iOS
@@ -69,8 +67,6 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: true
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
-    info:
-      path: FlowVoiceKeyboard/Supporting/Info.plist
 schemes:
   FlowVoice:
     build:
