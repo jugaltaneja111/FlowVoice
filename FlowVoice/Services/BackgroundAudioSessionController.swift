@@ -31,6 +31,14 @@ final class BackgroundAudioSessionController: ObservableObject {
         startHeartbeat()
     }
 
+    func currentInputRouteName() -> String {
+        let route = AVAudioSession.sharedInstance().currentRoute
+        if let name = route.inputs.first?.portName, !name.isEmpty {
+            return name
+        }
+        return "iPhone Microphone"
+    }
+
     func deactivate() {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil

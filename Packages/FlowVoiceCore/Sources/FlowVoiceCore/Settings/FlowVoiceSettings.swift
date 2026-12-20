@@ -74,8 +74,14 @@ public final class SettingsStore: @unchecked Sendable {
     public func load() -> FlowVoiceSettings {
         lock.lock()
         defer { lock.unlock() }
-        guard let data = defaults.data(forKey: key) else { return .default }
-        return (try? JSONDecoder().decode(FlowVoiceSettings.self, from: data)) ?? .default
+        guard let data = defaults.data(forKey: key) else {
+            var settings = FlowVoiceSettings.default
+            settings.languageCode = LanguageCatalog.resolvedDefaultLanguageCode()
+            return settings
+        }
+        var settings = (try? JSONDecoder().decode(FlowVoiceSettings.self, from: data)) ?? .default
+        settings.languageCode = LanguageCatalog.sanitizedLanguageCode(settings.languageCode)
+        return settings
     }
 
     public func save(_ settings: FlowVoiceSettings) {

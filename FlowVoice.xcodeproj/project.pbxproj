@@ -23,6 +23,7 @@
 		93395745414D30B603D724A4 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		8331534E54AF4053F1437546 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViews.swift; sourceTree = "<group>"; };
 		A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		954F8460FA48DDEF418742D7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B3D7858D26EC627B1842B486 /* FlowVoice.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlowVoice.entitlements; sourceTree = "<group>"; };
@@ -64,6 +65,7 @@
 		AD1303CD87F465DD543F91D3 /* RootTabView.swift in build */ = {isa = PBXBuildFile; fileRef = 93395745414D30B603D724A4 /* RootTabView.swift */; };
 		E809CAC5742CA74A7CD620DF /* SettingsView.swift in build */ = {isa = PBXBuildFile; fileRef = 8331534E54AF4053F1437546 /* SettingsView.swift */; };
 		AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in build */ = {isa = PBXBuildFile; fileRef = 97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */; };
+		BB0B94286A237360FB678B4D /* KeyboardViews.swift in build */ = {isa = PBXBuildFile; fileRef = 1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */; };
 		7FAB983EC404298A3F6FD461 /* Assets.xcassets in build */ = {isa = PBXBuildFile; fileRef = A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */; };
 		5BF2CE0D15F56ACFF1808B36 /* FlowVoice:App:App */ = {
 			isa = PBXGroup;
@@ -191,6 +193,7 @@
 			isa = PBXGroup;
 			children = (
 				97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */,
+				1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -294,6 +297,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in Sources */,
+				BB0B94286A237360FB678B4D /* KeyboardViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -374,11 +378,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -394,11 +398,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -413,11 +417,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;
@@ -434,11 +438,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;

@@ -7,23 +7,17 @@ final class KeyboardViewController: UIInputViewController {
     private let settingsStore = SettingsStore.appGroupStore()
     private var snapshot = DictationSessionSnapshot()
     private var settings = FlowVoiceSettings.default
-    private var isHolding = false
     private var pollTimer: Timer?
+    private var launchStartedAt: Date?
+    private var lastInsertedSession: UUID?
 
     private var stateObserver: DarwinNotificationObserver?
     private var resultObserver: DarwinNotificationObserver?
     private var heartbeatObserver: DarwinNotificationObserver?
 
-    private let statusLabel = UILabel()
-    private let dictateButton = UIButton(type: .system)
-    private let languageButton = UIButton(type: .system)
-    private let toneButton = UIButton(type: .system)
-    private let quietButton = UIButton(type: .system)
-    private let undoButton = UIButton(type: .system)
-    private let backspaceButton = UIButton(type: .system)
-    private let spaceButton = UIButton(type: .system)
-    private let returnButton = UIButton(type: .system)
-    private let globeButton = UIButton(type: .system)
+    private let idleView = KeyboardIdleView()
+    private let listeningView = KeyboardListeningView()
+    private var heightConstraint: NSLayoutConstraint?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -40,6 +34,15 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillAppear(animated)
         settings = settingsStore.load()
         snapshot = store.loadSnapshot()
+        idleView.needsGlobe = needsInputModeSwitchKey
+        listeningView.needsGlobe = needsInputModeSwitchKey
+        refreshUI()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        idleView.needsGlobe = needsInputModeSwitchKey
+        listeningView.needsGlobe = needsInputModeSwitchKey
         refreshUI()
     }
 
@@ -48,85 +51,73 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func configureChrome() {
-        view.backgroundColor = UIColor.secondarySystemBackground
+        view.backgroundColor = KeyboardPalette.background
+        idleView.translatesAutoresizingMaskIntoConstraints = false
+        listeningView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(idleView)
+        view.addSubview(listeningView)
 
-        statusLabel.font = .preferredFont(forTextStyle: .footnote)
-        statusLabel.textColor = .secondaryLabel
-        statusLabel.numberOfLines = 2
-        statusLabel.textAlignment = .center
-
-        configure(dictateButton, title: "Dictate", image: "mic.fill", prominent: true)
-        dictateButton.addTarget(self, action: #selector(dictateTapped), for: .touchUpInside)
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(dictateHeld(_:)))
-        hold.minimumPressDuration = 0.25
-        dictateButton.addGestureRecognizer(hold)
-
-        configure(languageButton, title: shortLanguage(), image: "globe")
-        languageButton.addTarget(self, action: #selector(cycleLanguage), for: .touchUpInside)
-        languageButton.showsMenuAsPrimaryAction = true
-        languageButton.menu = languageMenu()
-
-        configure(toneButton, title: settings.defaultTone.displayName, image: "textformat")
-        toneButton.showsMenuAsPrimaryAction = true
-        toneButton.menu = toneMenu()
-
-        configure(quietButton, title: settings.quietModeDefault ? "Quiet On" : "Quiet", image: "ear")
-        quietButton.addTarget(self, action: #selector(toggleQuiet), for: .touchUpInside)
-
-        configure(undoButton, title: "Undo", image: "arrow.uturn.backward")
-        undoButton.addTarget(self, action: #selector(undoTapped), for: .touchUpInside)
-
-        configure(backspaceButton, title: "", image: "delete.left")
-        backspaceButton.addTarget(self, action: #selector(backspaceTapped), for: .touchUpInside)
-
-        configure(spaceButton, title: "space", image: nil)
-        spaceButton.addTarget(self, action: #selector(spaceTapped), for: .touchUpInside)
-
-        configure(returnButton, title: "return", image: nil)
-        returnButton.addTarget(self, action: #selector(returnTapped), for: .touchUpInside)
-
-        configure(globeButton, title: "", image: "globe")
-        globeButton.addTarget(self, action: #selector(nextKeyboard), for: .touchUpInside)
-
-        let top = UIStackView(arrangedSubviews: [languageButton, toneButton, quietButton, undoButton])
-        top.axis = .horizontal
-        top.spacing = 6
-        top.distribution = .fillEqually
-
-        let bottom = UIStackView(arrangedSubviews: [globeButton, backspaceButton, spaceButton, returnButton])
-        bottom.axis = .horizontal
-        bottom.spacing = 6
-        bottom.distribution = .fill
-
-        globeButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        backspaceButton.widthAnchor.constraint(equalToConstant: 52).isActive = true
-        returnButton.widthAnchor.constraint(equalToConstant: 72).isActive = true
-
-        let stack = UIStackView(arrangedSubviews: [statusLabel, dictateButton, top, bottom])
-        stack.axis = .vertical
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
+        let height = view.heightAnchor.constraint(equalToConstant: 336)
+        height.priority = .defaultHigh
+        heightConstraint = height
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -8),
-            dictateButton.heightAnchor.constraint(equalToConstant: 48),
-            view.heightAnchor.constraint(greaterThanOrEqualToConstant: 216)
+            idleView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            idleView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            idleView.topAnchor.constraint(equalTo: view.topAnchor),
+            idleView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            listeningView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            listeningView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            listeningView.topAnchor.constraint(equalTo: view.topAnchor),
+            listeningView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            height
         ])
-    }
 
-    private func configure(_ button: UIButton, title: String, image: String?, prominent: Bool = false) {
-        var config = prominent ? UIButton.Configuration.filled() : UIButton.Configuration.gray()
-        config.title = title
-        if let image {
-            config.image = UIImage(systemName: image)
-            config.imagePadding = 6
+        idleView.onInsert = { [weak self] text in
+            self?.textDocumentProxy.insertText(text)
         }
-        config.cornerStyle = .medium
-        button.configuration = config
+        idleView.onDelete = { [weak self] in
+            self?.textDocumentProxy.deleteBackward()
+        }
+        idleView.onReturn = { [weak self] in
+            self?.textDocumentProxy.insertText("\n")
+        }
+        idleView.onGlobe = { [weak self] in
+            self?.advanceToNextInputMode()
+        }
+        idleView.onDictate = { [weak self] in
+            self?.beginDictation()
+        }
+        idleView.onUndo = { [weak self] in
+            self?.undoTapped()
+        }
+        idleView.onSettingsChanged = { [weak self] settings in
+            guard let self else { return }
+            self.settings = settings
+            self.settingsStore.save(settings)
+        }
+        idleView.onMenuChanged = { [weak self] in
+            self?.refreshUI()
+        }
+        idleView.apply(settings: settings)
+
+        listeningView.onCancel = { [weak self] in
+            self?.cancelDictation()
+        }
+        listeningView.onFinish = { [weak self] in
+            guard let self else { return }
+            if self.snapshot.phase == .failed || self.snapshot.phase == .launching {
+                self.beginDictation()
+            } else if self.snapshot.phase == .recording {
+                self.finishDictation()
+            }
+        }
+        listeningView.onGlobe = { [weak self] in
+            self?.advanceToNextInputMode()
+        }
+        listeningView.onOpenApp = { [weak self] in
+            self?.openContainerApp()
+        }
     }
 
     private func observeIPC() {
@@ -142,13 +133,35 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func startPolling() {
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             self?.reloadSnapshot()
         }
     }
 
     private func reloadSnapshot() {
         snapshot = store.loadSnapshot()
+        let meter = store.loadMeter()
+        snapshot.audioLevel = meter.level
+        if !meter.routeName.isEmpty {
+            snapshot.inputRouteName = meter.routeName
+        }
+        if snapshot.phase == .launching,
+           let launchStartedAt,
+           Date().timeIntervalSince(launchStartedAt) > AppGroupConstants.launchTimeout,
+           !snapshot.isContainerReady {
+            snapshot = DictationFlow.launchTimedOut(snapshot: snapshot)
+            store.saveSnapshot(snapshot)
+        }
+        if snapshot.phase == .launching, snapshot.isContainerReady {
+            // The container app consumes the pending start command after the URL handoff.
+            refreshUI()
+            return
+        }
+        if snapshot.phase == .ready, snapshot.isContainerReady, launchStartedAt != nil {
+            send(.start)
+            launchStartedAt = nil
+            return
+        }
         refreshUI()
         if snapshot.phase == .completed {
             insertCompletedTextIfNeeded()
@@ -156,80 +169,77 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshUI() {
-        languageButton.configuration?.title = shortLanguage()
-        toneButton.configuration?.title = settings.defaultTone.displayName
-        quietButton.configuration?.title = settings.quietModeDefault ? "Quiet On" : "Quiet"
-
-        switch snapshot.phase {
-        case .idle, .cancelled:
-            statusLabel.text = snapshot.isContainerReady ? "Ready to dictate" : "Tap Dictate to start the FlowVoice session"
-            dictateButton.configuration?.title = "Dictate"
-            dictateButton.configuration?.image = UIImage(systemName: "mic.fill")
-        case .launching:
-            statusLabel.text = "Opening FlowVoice to start background audio…"
-        case .ready:
-            statusLabel.text = "Session ready. Tap Dictate and speak."
-            dictateButton.configuration?.title = "Dictate"
-        case .recording:
-            statusLabel.text = snapshot.partialText.isEmpty ? "Listening…" : snapshot.partialText
-            dictateButton.configuration?.title = "Stop"
-            dictateButton.configuration?.image = UIImage(systemName: "stop.fill")
-        case .processing:
-            statusLabel.text = "Polishing dictation…"
-            dictateButton.configuration?.title = "Working"
-        case .completed:
-            statusLabel.text = "Inserted cleaned text"
-        case .failed:
-            statusLabel.text = snapshot.errorMessage ?? "Dictation failed"
-            dictateButton.configuration?.title = "Dictate"
-        }
-    }
-
-    @objc private func dictateTapped() {
-        if settings.holdToDictate { return }
-        if snapshot.phase == .recording {
-            send(.stop)
-            return
-        }
-        beginDictation()
-    }
-
-    @objc private func dictateHeld(_ gesture: UILongPressGestureRecognizer) {
-        guard settings.holdToDictate else { return }
-        switch gesture.state {
-        case .began:
-            isHolding = true
-            beginDictation()
-        case .ended, .cancelled, .failed:
-            if isHolding {
-                isHolding = false
-                send(.stop)
-            }
-        default:
-            break
-        }
+        let listening = snapshot.phase == .recording
+            || snapshot.phase == .processing
+            || snapshot.phase == .launching
+            || snapshot.phase == .ready
+            || snapshot.phase == .failed
+        idleView.isHidden = listening
+        listeningView.isHidden = !listening
+        idleView.apply(settings: settings)
+        listeningView.apply(snapshot: snapshot)
+        heightConstraint?.constant = idleView.isMenuVisible && !listening ? 392 : 336
     }
 
     private func beginDictation() {
         snapshot = store.loadSnapshot()
-        if snapshot.isContainerReady {
-            send(.start)
-        } else {
-            let command = DictationCommand(
-                kind: .start,
-                languageCode: settings.languageCode,
-                tone: settings.defaultTone,
-                context: settings.defaultContext,
-                quietMode: settings.quietModeDefault
-            )
+        let result = DictationFlow.keyboardMicTapped(
+            snapshot: snapshot,
+            languageCode: settings.languageCode,
+            tone: settings.defaultTone,
+            context: settings.defaultContext,
+            quietMode: settings.quietModeDefault
+        )
+        if let command = result.command {
             store.saveCommand(command)
-            var launching = snapshot
-            launching.phase = .launching
-            launching.updatedAt = Date()
-            store.saveSnapshot(launching)
+            DarwinNotifier.post(DarwinNotificationName.command)
+        }
+        store.saveSnapshot(result.snapshot)
+        snapshot = result.snapshot
+        if result.shouldOpenContainerApp {
+            launchStartedAt = Date()
             refreshUI()
             openContainerApp()
+        } else {
+            launchStartedAt = nil
+            refreshUI()
         }
+    }
+
+    private func finishDictation() {
+        snapshot = store.loadSnapshot()
+        let transition = DictationFlow.finish(snapshot: snapshot)
+        store.saveCommand(transition.1)
+        store.saveSnapshot(transition.0)
+        DarwinNotifier.post(DarwinNotificationName.command)
+        snapshot = transition.0
+        refreshUI()
+    }
+
+    private func cancelDictation() {
+        snapshot = store.loadSnapshot()
+        if snapshot.phase == .launching || snapshot.phase == .failed {
+            var idle = snapshot
+            idle.phase = .idle
+            idle.partialText = ""
+            idle.errorMessage = nil
+            store.saveSnapshot(idle)
+            launchStartedAt = nil
+            snapshot = idle
+            refreshUI()
+            return
+        }
+        let transition = DictationFlow.cancel(snapshot: snapshot)
+        store.saveCommand(transition.1)
+        store.saveSnapshot(transition.0)
+        DarwinNotifier.post(DarwinNotificationName.command)
+        launchStartedAt = nil
+        snapshot = transition.0
+        var idle = snapshot
+        idle.phase = .idle
+        store.saveSnapshot(idle)
+        snapshot = idle
+        refreshUI()
     }
 
     private func send(_ kind: DictationCommandKind) {
@@ -245,7 +255,7 @@ final class KeyboardViewController: UIInputViewController {
         if kind == .start {
             var next = store.loadSnapshot()
             next.phase = .recording
-            next.partialText = "Listening…"
+            next.partialText = "Listening"
             store.saveSnapshot(next)
         }
         reloadSnapshot()
@@ -255,9 +265,8 @@ final class KeyboardViewController: UIInputViewController {
         snapshot = store.loadSnapshot()
         let text = snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard snapshot.phase == .completed, !text.isEmpty else { return }
-        if store.loadLastInsertedText() == text, snapshot.updatedAt.timeIntervalSinceNow > -1.5 {
-            // Avoid double insertion from poll + Darwin notification.
-        }
+        if lastInsertedSession == snapshot.sessionID { return }
+        lastInsertedSession = snapshot.sessionID
         let insertion = needsLeadingSpace() ? " \(text)" : text
         textDocumentProxy.insertText(insertion)
         store.saveLastInsertedText(text)
@@ -265,7 +274,9 @@ final class KeyboardViewController: UIInputViewController {
         next.phase = .idle
         next.partialText = ""
         next.finalText = ""
+        next.audioLevel = 0
         store.saveSnapshot(next)
+        snapshot = next
         refreshUI()
     }
 
@@ -276,17 +287,7 @@ final class KeyboardViewController: UIInputViewController {
         return !last.isWhitespace && !last.isNewline
     }
 
-    @objc private func cycleLanguage() {
-        languageButton.menu = languageMenu()
-    }
-
-    @objc private func toggleQuiet() {
-        settings.quietModeDefault.toggle()
-        settingsStore.save(settings)
-        refreshUI()
-    }
-
-    @objc private func undoTapped() {
+    private func undoTapped() {
         let last = store.loadLastInsertedText()
         guard !last.isEmpty else { return }
         for _ in 0..<last.count {
@@ -298,70 +299,47 @@ final class KeyboardViewController: UIInputViewController {
         store.saveLastInsertedText("")
     }
 
-    @objc private func nextKeyboard() {
-        advanceToNextInputMode()
-    }
-
-    @objc private func backspaceTapped() {
-        textDocumentProxy.deleteBackward()
-    }
-
-    @objc private func spaceTapped() {
-        textDocumentProxy.insertText(" ")
-    }
-
-    @objc private func returnTapped() {
-        textDocumentProxy.insertText("\n")
-    }
-
-    private func languageMenu() -> UIMenu {
-        let grouped = Dictionary(grouping: LanguageCatalog.all) { language in
-            String(language.name.prefix(1)).uppercased()
+    private func openContainerApp() {
+        let url = AppGroupConstants.dictateURL
+        if openURLViaResponderChain(url) {
+            return
         }
-        let sections = grouped.keys.sorted().map { letter -> UIMenu in
-            let actions = (grouped[letter] ?? []).map { language in
-                UIAction(
-                    title: language.name,
-                    state: language.code == settings.languageCode ? .on : .off
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    self.settings.languageCode = language.code
-                    self.settingsStore.save(self.settings)
-                    self.refreshUI()
-                }
-            }
-            return UIMenu(title: letter, options: .displayInline, children: actions)
-        }
-        return UIMenu(title: "Language", children: sections)
-    }
-
-    private func toneMenu() -> UIMenu {
-        let actions = ToneStyle.allCases.map { tone in
-            UIAction(title: tone.displayName, state: tone == settings.defaultTone ? .on : .off) { [weak self] _ in
+        extensionContext?.open(url) { [weak self] success in
+            guard !success else { return }
+            DispatchQueue.main.async {
                 guard let self else { return }
-                self.settings.defaultTone = tone
-                self.settingsStore.save(self.settings)
+                var failed = self.store.loadSnapshot()
+                failed.phase = .failed
+                failed.errorMessage = "Open FlowVoice to start background audio, then return to this keyboard."
+                self.store.saveSnapshot(failed)
+                self.snapshot = failed
                 self.refreshUI()
             }
         }
-        return UIMenu(title: "Tone", children: actions)
     }
 
-    private func shortLanguage() -> String {
-        LanguageCatalog.language(for: settings.languageCode).code
-    }
-
-    private func openContainerApp() {
-        let url = AppGroupConstants.dictateURL
+    /// Keyboard extensions cannot call UIApplication.shared. Walk the responder
+    /// chain and invoke the modern openURL:options:completionHandler: selector.
+    @discardableResult
+    private func openURLViaResponderChain(_ url: URL) -> Bool {
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
-        let selector = NSSelectorFromString("openURL:")
         while let current = responder {
-            if current.responds(to: selector) {
-                current.perform(selector, with: url)
-                return
+            if current !== self, current.responds(to: selector) {
+                typealias OpenURLFunction = @convention(c) (
+                    AnyObject,
+                    Selector,
+                    NSURL,
+                    NSDictionary,
+                    (@convention(block) (Bool) -> Void)?
+                ) -> Void
+                let implementation = current.method(for: selector)
+                let function = unsafeBitCast(implementation, to: OpenURLFunction.self)
+                function(current, selector, url as NSURL, NSDictionary(), nil)
+                return true
             }
             responder = current.next
         }
-        extensionContext?.open(url, completionHandler: nil)
+        return false
     }
 }

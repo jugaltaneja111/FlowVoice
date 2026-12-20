@@ -5,6 +5,7 @@ public enum AppGroupConstants {
     public static let urlScheme = "flowvoice"
     public static let dictateURL = URL(string: "flowvoice://dictate")!
     public static let heartbeatTimeout: TimeInterval = 8
+    public static let launchTimeout: TimeInterval = 8
 
     public static var sharedDefaults: UserDefaults {
         UserDefaults(suiteName: suiteName) ?? .standard
@@ -85,7 +86,15 @@ public struct DictationSessionSnapshot: Codable, Hashable, Sendable {
     public var tone: ToneStyle
     public var quietMode: Bool
     public var engine: AIEngineKind?
+    public var audioLevel: Float
+    public var inputRouteName: String
     public var updatedAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionID, phase, partialText, finalText, errorMessage
+        case audioSessionActive, lastHeartbeat, languageCode, tone, quietMode
+        case engine, audioLevel, inputRouteName, updatedAt
+    }
 
     public init(
         sessionID: UUID = UUID(),
@@ -99,6 +108,8 @@ public struct DictationSessionSnapshot: Codable, Hashable, Sendable {
         tone: ToneStyle = .casual,
         quietMode: Bool = false,
         engine: AIEngineKind? = nil,
+        audioLevel: Float = 0,
+        inputRouteName: String = "iPhone Microphone",
         updatedAt: Date = Date()
     ) {
         self.sessionID = sessionID
@@ -112,7 +123,27 @@ public struct DictationSessionSnapshot: Codable, Hashable, Sendable {
         self.tone = tone
         self.quietMode = quietMode
         self.engine = engine
+        self.audioLevel = audioLevel
+        self.inputRouteName = inputRouteName
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try container.decodeIfPresent(UUID.self, forKey: .sessionID) ?? UUID()
+        phase = try container.decodeIfPresent(DictationPhase.self, forKey: .phase) ?? .idle
+        partialText = try container.decodeIfPresent(String.self, forKey: .partialText) ?? ""
+        finalText = try container.decodeIfPresent(String.self, forKey: .finalText) ?? ""
+        errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        audioSessionActive = try container.decodeIfPresent(Bool.self, forKey: .audioSessionActive) ?? false
+        lastHeartbeat = try container.decodeIfPresent(Date.self, forKey: .lastHeartbeat)
+        languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? LanguageCatalog.defaultLanguageCode
+        tone = try container.decodeIfPresent(ToneStyle.self, forKey: .tone) ?? .casual
+        quietMode = try container.decodeIfPresent(Bool.self, forKey: .quietMode) ?? false
+        engine = try container.decodeIfPresent(AIEngineKind.self, forKey: .engine)
+        audioLevel = try container.decodeIfPresent(Float.self, forKey: .audioLevel) ?? 0
+        inputRouteName = try container.decodeIfPresent(String.self, forKey: .inputRouteName) ?? "iPhone Microphone"
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
     public var isContainerReady: Bool {
@@ -165,6 +196,8 @@ public final class AppGroupStore: @unchecked Sendable {
         public static let command = "ipc.dictation.command"
         public static let lastInsertedText = "ipc.dictation.lastInsertedText"
         public static let keyboardInstalledHint = "ipc.keyboard.seen"
+        public static let audioLevel = "ipc.dictation.audioLevel"
+        public static let inputRouteName = "ipc.dictation.inputRouteName"
     }
 
     private let defaults: UserDefaults
@@ -191,11 +224,48 @@ public final class AppGroupStore: @unchecked Sendable {
         return DictationSessionSnapshot()
     }
 
+    public func publishMeter(level: Float, routeName: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        defaults.set(Double(level), forKey: Key.audioLevel)
+        defaults.set(routeName, forKey: Key.inputRouteName)
+        if let url = meterFileURL() {
+            let payload = MeterPayload(level: level, routeName: routeName, updatedAt: Date())
+            if let data = try? DictationIPCCodec.encode(payload) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    public func loadMeter() -> (level: Float, routeName: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let url = meterFileURL(),
+           let data = try? Data(contentsOf: url),
+           let payload = try? DictationIPCCodec.decode(MeterPayload.self, from: data) {
+            return (payload.level, payload.routeName)
+        }
+        let stored = defaults.object(forKey: Key.audioLevel)
+        let level: Float
+        if let value = stored as? Float {
+            level = value
+        } else if let value = stored as? Double {
+            level = Float(value)
+        } else if let value = stored as? NSNumber {
+            level = value.floatValue
+        } else {
+            level = 0
+        }
+        let route = defaults.string(forKey: Key.inputRouteName) ?? "iPhone Microphone"
+        return (level, route)
+    }
+
     public func saveSnapshot(_ snapshot: DictationSessionSnapshot) {
         lock.lock()
         defer { lock.unlock() }
         guard let data = try? DictationIPCCodec.encode(snapshot) else { return }
         defaults.set(data, forKey: Key.snapshot)
+        defaults.synchronize()
         if let url = snapshotFileURL() {
             try? data.write(to: url, options: .atomic)
         }
@@ -204,8 +274,16 @@ public final class AppGroupStore: @unchecked Sendable {
     public func loadCommand() -> DictationCommand? {
         lock.lock()
         defer { lock.unlock() }
-        guard let data = defaults.data(forKey: Key.command) else { return nil }
-        return try? DictationIPCCodec.decode(DictationCommand.self, from: data)
+        if let data = defaults.data(forKey: Key.command),
+           let command = try? DictationIPCCodec.decode(DictationCommand.self, from: data) {
+            return command
+        }
+        if let url = commandFileURL(),
+           let data = try? Data(contentsOf: url),
+           let command = try? DictationIPCCodec.decode(DictationCommand.self, from: data) {
+            return command
+        }
+        return nil
     }
 
     public func saveCommand(_ command: DictationCommand) {
@@ -213,6 +291,10 @@ public final class AppGroupStore: @unchecked Sendable {
         defer { lock.unlock() }
         if let data = try? DictationIPCCodec.encode(command) {
             defaults.set(data, forKey: Key.command)
+            defaults.synchronize()
+            if let url = commandFileURL() {
+                try? data.write(to: url, options: .atomic)
+            }
         }
     }
 
@@ -234,6 +316,133 @@ public final class AppGroupStore: @unchecked Sendable {
 
     private func snapshotFileURL() -> URL? {
         AppGroupConstants.containerURL?.appendingPathComponent("dictation-snapshot.json")
+    }
+
+    private func commandFileURL() -> URL? {
+        AppGroupConstants.containerURL?.appendingPathComponent("dictation-command.json")
+    }
+
+    private func meterFileURL() -> URL? {
+        AppGroupConstants.containerURL?.appendingPathComponent("dictation-meter.json")
+    }
+}
+
+private struct MeterPayload: Codable {
+    var level: Float
+    var routeName: String
+    var updatedAt: Date
+}
+
+/// Shared keyboard ↔ container transitions so both processes agree on the handoff lifecycle.
+public enum DictationFlow {
+    public struct KeyboardMicResult: Equatable, Sendable {
+        public var snapshot: DictationSessionSnapshot
+        public var command: DictationCommand?
+        public var shouldOpenContainerApp: Bool
+
+        public init(snapshot: DictationSessionSnapshot, command: DictationCommand?, shouldOpenContainerApp: Bool) {
+            self.snapshot = snapshot
+            self.command = command
+            self.shouldOpenContainerApp = shouldOpenContainerApp
+        }
+    }
+
+    public static func keyboardMicTapped(
+        snapshot: DictationSessionSnapshot,
+        languageCode: String,
+        tone: ToneStyle,
+        context: ContextPreset,
+        quietMode: Bool
+    ) -> KeyboardMicResult {
+        if snapshot.phase == .recording {
+            let command = DictationCommand(
+                kind: .stop,
+                languageCode: languageCode,
+                tone: tone,
+                context: context,
+                quietMode: quietMode
+            )
+            var next = snapshot
+            next.phase = .processing
+            next.partialText = "Cleaning up..."
+            next.updatedAt = Date()
+            return KeyboardMicResult(snapshot: next, command: command, shouldOpenContainerApp: false)
+        }
+
+        let command = DictationCommand(
+            kind: .start,
+            languageCode: languageCode,
+            tone: tone,
+            context: context,
+            quietMode: quietMode
+        )
+        var next = snapshot
+        next.languageCode = languageCode
+        next.tone = tone
+        next.quietMode = quietMode
+        next.errorMessage = nil
+        next.updatedAt = Date()
+        if snapshot.isContainerReady {
+            next.phase = .recording
+            next.partialText = "Listening"
+            return KeyboardMicResult(snapshot: next, command: command, shouldOpenContainerApp: false)
+        }
+        next.phase = .launching
+        next.partialText = "Opening FlowVoice to start background audio..."
+        return KeyboardMicResult(snapshot: next, command: command, shouldOpenContainerApp: true)
+    }
+
+    public static func cancel(snapshot: DictationSessionSnapshot) -> (DictationSessionSnapshot, DictationCommand) {
+        var next = snapshot
+        next.phase = .cancelled
+        next.partialText = ""
+        next.finalText = ""
+        next.audioLevel = 0
+        next.errorMessage = nil
+        next.updatedAt = Date()
+        let command = DictationCommand(kind: .cancel, languageCode: snapshot.languageCode, tone: snapshot.tone, quietMode: snapshot.quietMode)
+        return (next, command)
+    }
+
+    public static func finish(snapshot: DictationSessionSnapshot) -> (DictationSessionSnapshot, DictationCommand) {
+        var next = snapshot
+        next.phase = .processing
+        next.partialText = "Cleaning up..."
+        next.updatedAt = Date()
+        let command = DictationCommand(kind: .stop, languageCode: snapshot.languageCode, tone: snapshot.tone, quietMode: snapshot.quietMode)
+        return (next, command)
+    }
+
+    public static func containerReady(snapshot: DictationSessionSnapshot, routeName: String) -> DictationSessionSnapshot {
+        var next = snapshot
+        next.phase = snapshot.phase == .launching || snapshot.phase == .idle || snapshot.phase == .cancelled ? .ready : snapshot.phase
+        next.audioSessionActive = true
+        next.lastHeartbeat = Date()
+        next.inputRouteName = routeName
+        next.errorMessage = nil
+        next.updatedAt = Date()
+        return next
+    }
+
+    public static func recording(snapshot: DictationSessionSnapshot, routeName: String, level: Float) -> DictationSessionSnapshot {
+        var next = snapshot
+        next.phase = .recording
+        next.partialText = "Listening"
+        next.inputRouteName = routeName
+        next.audioLevel = level
+        next.audioSessionActive = true
+        next.lastHeartbeat = Date()
+        next.errorMessage = nil
+        next.updatedAt = Date()
+        return next
+    }
+
+    public static func launchTimedOut(snapshot: DictationSessionSnapshot) -> DictationSessionSnapshot {
+        var next = snapshot
+        next.phase = .failed
+        next.errorMessage = "Open FlowVoice, allow microphone access, then return and tap the microphone again."
+        next.updatedAt = Date()
+        return next
     }
 }
 
