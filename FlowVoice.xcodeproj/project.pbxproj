@@ -15,6 +15,7 @@
 		B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundAudioSessionController.swift; sourceTree = "<group>"; };
 		5FEF6B3EA64BCFA5746092C8 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		40973B03E42AF4058A5E1D69 /* PermissionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionService.swift; sourceTree = "<group>"; };
+		11DEBEFA00931FB625E1160C /* FlowTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowTheme.swift; sourceTree = "<group>"; };
 		F4EB50704BEEA89F5E2A6E79 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		40407B2EC69DF21AC7B67C9A /* MeetingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDetailView.swift; sourceTree = "<group>"; };
 		1985097B84D880B7E3420FA7 /* MeetingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingsView.swift; sourceTree = "<group>"; };
@@ -22,8 +23,12 @@
 		38E278F698288B1F26022BDF /* PersonalizeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizeView.swift; sourceTree = "<group>"; };
 		93395745414D30B603D724A4 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		8331534E54AF4053F1437546 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		22D788C622D3D51A56436087 /* KeyboardDirectDictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardDirectDictation.swift; sourceTree = "<group>"; };
+		80F09E6F1C05FB5E9669F537 /* KeyboardSpeechTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardSpeechTranscriber.swift; sourceTree = "<group>"; };
+		A20EA6B1771CBC459DDFD42B /* KeyboardURLOpener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardURLOpener.swift; sourceTree = "<group>"; };
 		97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
 		1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViews.swift; sourceTree = "<group>"; };
+		BB6A2F8B6259082F28C5DB9F /* WebAudioCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebAudioCapture.swift; sourceTree = "<group>"; };
 		A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		954F8460FA48DDEF418742D7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B3D7858D26EC627B1842B486 /* FlowVoice.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlowVoice.entitlements; sourceTree = "<group>"; };
@@ -57,6 +62,7 @@
 		160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in build */ = {isa = PBXBuildFile; fileRef = B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */; };
 		6FC55A3D48556D234358250B /* NetworkMonitor.swift in build */ = {isa = PBXBuildFile; fileRef = 5FEF6B3EA64BCFA5746092C8 /* NetworkMonitor.swift */; };
 		E207DB5B88979A40E3AF0D3C /* PermissionService.swift in build */ = {isa = PBXBuildFile; fileRef = 40973B03E42AF4058A5E1D69 /* PermissionService.swift */; };
+		8C5326E14A470FF9A30FFF57 /* FlowTheme.swift in build */ = {isa = PBXBuildFile; fileRef = 11DEBEFA00931FB625E1160C /* FlowTheme.swift */; };
 		80BFB0DE7E6B5D108B1808E2 /* HomeView.swift in build */ = {isa = PBXBuildFile; fileRef = F4EB50704BEEA89F5E2A6E79 /* HomeView.swift */; };
 		956253A23AD3D99C939A61A4 /* MeetingDetailView.swift in build */ = {isa = PBXBuildFile; fileRef = 40407B2EC69DF21AC7B67C9A /* MeetingDetailView.swift */; };
 		D0171398C8D7DC74EBCEA692 /* MeetingsView.swift in build */ = {isa = PBXBuildFile; fileRef = 1985097B84D880B7E3420FA7 /* MeetingsView.swift */; };
@@ -64,8 +70,12 @@
 		972229CA5E981D1B2194A174 /* PersonalizeView.swift in build */ = {isa = PBXBuildFile; fileRef = 38E278F698288B1F26022BDF /* PersonalizeView.swift */; };
 		AD1303CD87F465DD543F91D3 /* RootTabView.swift in build */ = {isa = PBXBuildFile; fileRef = 93395745414D30B603D724A4 /* RootTabView.swift */; };
 		E809CAC5742CA74A7CD620DF /* SettingsView.swift in build */ = {isa = PBXBuildFile; fileRef = 8331534E54AF4053F1437546 /* SettingsView.swift */; };
+		DBEB34537BD62AA1D0F45B63 /* KeyboardDirectDictation.swift in build */ = {isa = PBXBuildFile; fileRef = 22D788C622D3D51A56436087 /* KeyboardDirectDictation.swift */; };
+		D0EEBF9664F6A0E2055C9AD3 /* KeyboardSpeechTranscriber.swift in build */ = {isa = PBXBuildFile; fileRef = 80F09E6F1C05FB5E9669F537 /* KeyboardSpeechTranscriber.swift */; };
+		4FD1240481B8F5AF786534AD /* KeyboardURLOpener.swift in build */ = {isa = PBXBuildFile; fileRef = A20EA6B1771CBC459DDFD42B /* KeyboardURLOpener.swift */; };
 		AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in build */ = {isa = PBXBuildFile; fileRef = 97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */; };
 		BB0B94286A237360FB678B4D /* KeyboardViews.swift in build */ = {isa = PBXBuildFile; fileRef = 1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */; };
+		A93E7309EA0CBC26D5222F52 /* WebAudioCapture.swift in build */ = {isa = PBXBuildFile; fileRef = BB6A2F8B6259082F28C5DB9F /* WebAudioCapture.swift */; };
 		7FAB983EC404298A3F6FD461 /* Assets.xcassets in build */ = {isa = PBXBuildFile; fileRef = A84AD71A7E3DC8F4A45F8191 /* Assets.xcassets */; };
 		5BF2CE0D15F56ACFF1808B36 /* FlowVoice:App:App */ = {
 			isa = PBXGroup;
@@ -119,6 +129,14 @@
 				B3D7858D26EC627B1842B486 /* FlowVoice.entitlements */,
 			);
 			path = Supporting;
+			sourceTree = "<group>";
+		};
+		18B7932BB6141A2EA8CC604B /* FlowVoice:Theme:Theme */ = {
+			isa = PBXGroup;
+			children = (
+				11DEBEFA00931FB625E1160C /* FlowTheme.swift */,
+			);
+			path = Theme;
 			sourceTree = "<group>";
 		};
 		72929FAA879D522F05FAC154 /* FlowVoice:Home:Home */ = {
@@ -184,6 +202,7 @@
 				7D6DC1FA1252409BFBA69F28,
 				B06D3A5B46AE7DE532A40B10,
 				EEBE4D9780E54132E9140A9A,
+				18B7932BB6141A2EA8CC604B,
 				21BD7ABF6E4EAEABF06D6E8B,
 			);
 			path = FlowVoice;
@@ -192,8 +211,12 @@
 		CE0F0A132FA12018AEAE4004 /* FlowVoiceKeyboard:Sources:Sources */ = {
 			isa = PBXGroup;
 			children = (
+				22D788C622D3D51A56436087 /* KeyboardDirectDictation.swift */,
+				80F09E6F1C05FB5E9669F537 /* KeyboardSpeechTranscriber.swift */,
+				A20EA6B1771CBC459DDFD42B /* KeyboardURLOpener.swift */,
 				97F3221CA34044BE7DA619EC /* KeyboardViewController.swift */,
 				1F0DDB67E2FB3937E42E9EA2 /* KeyboardViews.swift */,
+				BB6A2F8B6259082F28C5DB9F /* WebAudioCapture.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -255,6 +278,7 @@
 				160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in Sources */,
 				6FC55A3D48556D234358250B /* NetworkMonitor.swift in Sources */,
 				E207DB5B88979A40E3AF0D3C /* PermissionService.swift in Sources */,
+				8C5326E14A470FF9A30FFF57 /* FlowTheme.swift in Sources */,
 				80BFB0DE7E6B5D108B1808E2 /* HomeView.swift in Sources */,
 				956253A23AD3D99C939A61A4 /* MeetingDetailView.swift in Sources */,
 				D0171398C8D7DC74EBCEA692 /* MeetingsView.swift in Sources */,
@@ -296,8 +320,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DBEB34537BD62AA1D0F45B63 /* KeyboardDirectDictation.swift in Sources */,
+				D0EEBF9664F6A0E2055C9AD3 /* KeyboardSpeechTranscriber.swift in Sources */,
+				4FD1240481B8F5AF786534AD /* KeyboardURLOpener.swift in Sources */,
 				AC4B81F6BD223F5DD1C24F1D /* KeyboardViewController.swift in Sources */,
 				BB0B94286A237360FB678B4D /* KeyboardViews.swift in Sources */,
+				A93E7309EA0CBC26D5222F52 /* WebAudioCapture.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -378,11 +406,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -398,11 +426,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -417,11 +445,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;
@@ -438,11 +466,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;

@@ -20,6 +20,7 @@ struct FlowVoiceApp: App {
         WindowGroup {
             RootTabView()
                 .environmentObject(model)
+                .preferredColorScheme(.light)
                 .onOpenURL { url in
                     model.handleOpenURL(url)
                 }
@@ -42,7 +43,7 @@ struct FlowVoiceApp: App {
         if defaults.bool(forKey: IntentLaunchFlag.quickNote) {
             defaults.set(false, forKey: IntentLaunchFlag.quickNote)
             model.pendingQuickNote = true
-            model.selectedTab = .notes
+            model.selectedTab = .scratchpad
         }
         if defaults.bool(forKey: IntentLaunchFlag.dictation) {
             defaults.set(false, forKey: IntentLaunchFlag.dictation)

@@ -8,8 +8,9 @@ final class KeyboardViewController: UIInputViewController {
     private var snapshot = DictationSessionSnapshot()
     private var settings = FlowVoiceSettings.default
     private var pollTimer: Timer?
-    private var launchStartedAt: Date?
     private var lastInsertedSession: UUID?
+    private var lastURLOpenSucceeded: Bool?
+    private var usingDirectCapture = false
 
     private var stateObserver: DarwinNotificationObserver?
     private var resultObserver: DarwinNotificationObserver?
@@ -18,25 +19,38 @@ final class KeyboardViewController: UIInputViewController {
     private let idleView = KeyboardIdleView()
     private let listeningView = KeyboardListeningView()
     private var heightConstraint: NSLayoutConstraint?
+    private let urlOpener = KeyboardURLOpener()
+    private let directDictation = KeyboardDirectDictation()
 
     override func viewDidLoad() {
         super.viewDidLoad()
         store.markKeyboardSeen()
+        store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
         snapshot = store.loadSnapshot()
         configureChrome()
         observeIPC()
+        urlOpener.install(on: self, url: AppGroupConstants.dictateURL)
+        directDictation.attach(to: view)
+        directDictation.onLevel = { [weak self] level in
+            guard let self, self.usingDirectCapture else { return }
+            self.snapshot.audioLevel = min(1, max(0, level * 8))
+            self.listeningView.apply(snapshot: self.snapshot)
+        }
         refreshUI()
         startPolling()
+        recoverStuckLaunchIfNeeded()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
         snapshot = store.loadSnapshot()
         idleView.needsGlobe = needsInputModeSwitchKey
         listeningView.needsGlobe = needsInputModeSwitchKey
         refreshUI()
+        recoverStuckLaunchIfNeeded()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -118,6 +132,9 @@ final class KeyboardViewController: UIInputViewController {
         listeningView.onOpenApp = { [weak self] in
             self?.openContainerApp()
         }
+        listeningView.onRetry = { [weak self] in
+            self?.beginDictation()
+        }
     }
 
     private func observeIPC() {
@@ -138,28 +155,31 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func recoverStuckLaunchIfNeeded() {
+        snapshot = store.loadSnapshot()
+        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
+            failLaunch()
+        }
+    }
+
     private func reloadSnapshot() {
+        if usingDirectCapture { return }
         snapshot = store.loadSnapshot()
         let meter = store.loadMeter()
         snapshot.audioLevel = meter.level
         if !meter.routeName.isEmpty {
             snapshot.inputRouteName = meter.routeName
         }
-        if snapshot.phase == .launching,
-           let launchStartedAt,
-           Date().timeIntervalSince(launchStartedAt) > AppGroupConstants.launchTimeout,
-           !snapshot.isContainerReady {
-            snapshot = DictationFlow.launchTimedOut(snapshot: snapshot)
-            store.saveSnapshot(snapshot)
+        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
+            failLaunch()
+            return
         }
         if snapshot.phase == .launching, snapshot.isContainerReady {
-            // The container app consumes the pending start command after the URL handoff.
             refreshUI()
             return
         }
-        if snapshot.phase == .ready, snapshot.isContainerReady, launchStartedAt != nil {
+        if snapshot.phase == .ready, snapshot.isContainerReady {
             send(.start)
-            launchStartedAt = nil
             return
         }
         refreshUI()
@@ -183,6 +203,131 @@ final class KeyboardViewController: UIInputViewController {
 
     private func beginDictation() {
         snapshot = store.loadSnapshot()
+        lastURLOpenSucceeded = nil
+
+        if snapshot.phase == .recording, usingDirectCapture {
+            finishDictation()
+            return
+        }
+
+        if !hasFullAccess {
+            failImmediately(KeyboardLaunchDiagnostics(hasFullAccess: false, appGroupAvailable: AppGroupConstants.isAppGroupAvailable).timeoutMessage)
+            return
+        }
+
+        if snapshot.isContainerReady {
+            usingDirectCapture = false
+            let result = DictationFlow.keyboardMicTapped(
+                snapshot: snapshot,
+                languageCode: settings.languageCode,
+                tone: settings.defaultTone,
+                context: settings.defaultContext,
+                quietMode: settings.quietModeDefault
+            )
+            if let command = result.command {
+                store.saveCommand(command)
+                DarwinNotifier.post(DarwinNotificationName.command)
+            }
+            store.saveSnapshot(result.snapshot)
+            snapshot = result.snapshot
+            refreshUI()
+            return
+        }
+
+        startDirectDictation()
+    }
+
+    private func startDirectDictation() {
+        usingDirectCapture = true
+        snapshot.phase = .recording
+        snapshot.partialText = "Listening"
+        snapshot.inputRouteName = "iPhone Microphone"
+        snapshot.errorMessage = nil
+        snapshot.updatedAt = Date()
+        store.saveSnapshot(snapshot)
+        refreshUI()
+        directDictation.start()
+    }
+
+    private func finishDictation() {
+        if usingDirectCapture {
+            Task { await finishDirectDictation() }
+            return
+        }
+        snapshot = store.loadSnapshot()
+        let transition = DictationFlow.finish(snapshot: snapshot)
+        store.saveCommand(transition.1)
+        store.saveSnapshot(transition.0)
+        DarwinNotifier.post(DarwinNotificationName.command)
+        snapshot = transition.0
+        refreshUI()
+    }
+
+    private func finishDirectDictation() async {
+        snapshot.phase = .processing
+        snapshot.partialText = "Cleaning up..."
+        snapshot.updatedAt = Date()
+        store.saveSnapshot(snapshot)
+        refreshUI()
+        do {
+            let captured = try await directDictation.finish()
+            usingDirectCapture = false
+            let personalization = store.loadPersonalization()
+            let hints = DictionaryCorrector().hints(from: personalization.dictionary)
+            do {
+                let raw = try await KeyboardSpeechTranscriber.transcribe(
+                    fileURL: captured.url,
+                    languageCode: settings.languageCode,
+                    hints: hints
+                )
+                let cleaned = await cleanKeyboardTranscript(raw, personalization: personalization)
+                insertDirectResult(cleaned)
+            } catch {
+                store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
+                fallbackToContainerHandoff()
+            }
+        } catch {
+            usingDirectCapture = false
+            fallbackToContainerHandoff()
+        }
+    }
+
+    private func cleanKeyboardTranscript(
+        _ raw: String,
+        personalization: (dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO])
+    ) async -> String {
+        let request = CleanupRequest(
+            rawText: raw,
+            tone: settings.defaultTone,
+            context: settings.defaultContext,
+            dictionary: personalization.dictionary,
+            snippets: personalization.snippets,
+            languageCode: settings.languageCode
+        )
+        if AppleFoundationCleanup.isAvailable {
+            if let result = try? await AppleFoundationCleanupProvider().cleanup(request) {
+                return result.text
+            }
+        }
+        return LocalCleanupEngine().cleanup(request).text
+    }
+
+    private func insertDirectResult(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            failImmediately("No speech was recognized. Tap Retry and speak again.")
+            return
+        }
+        snapshot.phase = .completed
+        snapshot.finalText = trimmed
+        snapshot.sessionID = UUID()
+        store.saveSnapshot(snapshot)
+        insertCompletedTextIfNeeded()
+    }
+
+    private func fallbackToContainerHandoff() {
+        usingDirectCapture = false
+        snapshot = store.loadSnapshot()
         let result = DictationFlow.keyboardMicTapped(
             snapshot: snapshot,
             languageCode: settings.languageCode,
@@ -194,48 +339,41 @@ final class KeyboardViewController: UIInputViewController {
             store.saveCommand(command)
             DarwinNotifier.post(DarwinNotificationName.command)
         }
-        store.saveSnapshot(result.snapshot)
-        snapshot = result.snapshot
-        if result.shouldOpenContainerApp {
-            launchStartedAt = Date()
-            refreshUI()
-            openContainerApp()
-        } else {
-            launchStartedAt = nil
-            refreshUI()
-        }
-    }
-
-    private func finishDictation() {
-        snapshot = store.loadSnapshot()
-        let transition = DictationFlow.finish(snapshot: snapshot)
-        store.saveCommand(transition.1)
-        store.saveSnapshot(transition.0)
-        DarwinNotifier.post(DarwinNotificationName.command)
-        snapshot = transition.0
+        var launching = result.snapshot
+        launching.phase = .launching
+        launching.updatedAt = Date()
+        store.saveSnapshot(launching)
+        snapshot = launching
         refreshUI()
+        openContainerApp()
     }
 
     private func cancelDictation() {
+        if usingDirectCapture {
+            directDictation.cancel()
+            usingDirectCapture = false
+        }
         snapshot = store.loadSnapshot()
-        if snapshot.phase == .launching || snapshot.phase == .failed {
+        if snapshot.phase == .launching || snapshot.phase == .failed || snapshot.phase == .recording {
             var idle = snapshot
             idle.phase = .idle
             idle.partialText = ""
             idle.errorMessage = nil
             store.saveSnapshot(idle)
-            launchStartedAt = nil
             snapshot = idle
             refreshUI()
+            if snapshot.phase == .idle {
+                let transition = DictationFlow.cancel(snapshot: snapshot)
+                store.saveCommand(transition.1)
+                DarwinNotifier.post(DarwinNotificationName.command)
+            }
             return
         }
         let transition = DictationFlow.cancel(snapshot: snapshot)
         store.saveCommand(transition.1)
         store.saveSnapshot(transition.0)
         DarwinNotifier.post(DarwinNotificationName.command)
-        launchStartedAt = nil
-        snapshot = transition.0
-        var idle = snapshot
+        var idle = transition.0
         idle.phase = .idle
         store.saveSnapshot(idle)
         snapshot = idle
@@ -299,47 +437,41 @@ final class KeyboardViewController: UIInputViewController {
         store.saveLastInsertedText("")
     }
 
-    private func openContainerApp() {
-        let url = AppGroupConstants.dictateURL
-        if openURLViaResponderChain(url) {
-            return
-        }
-        extensionContext?.open(url) { [weak self] success in
-            guard !success else { return }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                var failed = self.store.loadSnapshot()
-                failed.phase = .failed
-                failed.errorMessage = "Open FlowVoice to start background audio, then return to this keyboard."
-                self.store.saveSnapshot(failed)
-                self.snapshot = failed
-                self.refreshUI()
-            }
-        }
+    private func failLaunch() {
+        let diagnostics = KeyboardLaunchDiagnostics(
+            hasFullAccess: hasFullAccess,
+            appGroupAvailable: AppGroupConstants.isAppGroupAvailable,
+            urlOpenAttempted: true,
+            urlOpenSucceeded: lastURLOpenSucceeded
+        )
+        snapshot = DictationFlow.launchTimedOut(snapshot: store.loadSnapshot(), diagnostics: diagnostics)
+        store.saveSnapshot(snapshot)
+        refreshUI()
     }
 
-    /// Keyboard extensions cannot call UIApplication.shared. Walk the responder
-    /// chain and invoke the modern openURL:options:completionHandler: selector.
-    @discardableResult
-    private func openURLViaResponderChain(_ url: URL) -> Bool {
-        let selector = NSSelectorFromString("openURL:options:completionHandler:")
-        var responder: UIResponder? = self
-        while let current = responder {
-            if current !== self, current.responds(to: selector) {
-                typealias OpenURLFunction = @convention(c) (
-                    AnyObject,
-                    Selector,
-                    NSURL,
-                    NSDictionary,
-                    (@convention(block) (Bool) -> Void)?
-                ) -> Void
-                let implementation = current.method(for: selector)
-                let function = unsafeBitCast(implementation, to: OpenURLFunction.self)
-                function(current, selector, url as NSURL, NSDictionary(), nil)
-                return true
+    private func failImmediately(_ message: String) {
+        var failed = store.loadSnapshot()
+        failed.phase = .failed
+        failed.errorMessage = message
+        failed.updatedAt = Date()
+        store.saveSnapshot(failed)
+        snapshot = failed
+        refreshUI()
+    }
+
+    private func openContainerApp() {
+        let url = AppGroupConstants.dictateURL
+        urlOpener.open(url, extensionContext: extensionContext) { [weak self] success in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.lastURLOpenSucceeded = success || KeyboardURLOpener.openViaResponderChain(url, from: self)
+                if self.lastURLOpenSucceeded == false {
+                    self.failLaunch()
+                }
             }
-            responder = current.next
         }
-        return false
+        if !KeyboardURLOpener.openViaResponderChain(url, from: self) {
+            // The SwiftUI opener is asynchronous; timeout handles a silent failure.
+        }
     }
 }

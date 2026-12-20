@@ -7,27 +7,32 @@ struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
-        TabView(selection: $model.selectedTab) {
-            HomeView()
-                .tabItem { Label("Dictate", systemImage: "waveform") }
-                .tag(AppTab.home)
-            MeetingsView()
-                .tabItem { Label("Meetings", systemImage: "person.3") }
-                .tag(AppTab.meetings)
-            NotesView()
-                .tabItem { Label("Notes", systemImage: "note.text") }
-                .tag(AppTab.notes)
-            PersonalizeView()
-                .tabItem { Label("Personalize", systemImage: "text.book.closed") }
-                .tag(AppTab.personalize)
-            SettingsView()
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(AppTab.settings)
+        ZStack(alignment: .bottom) {
+            FlowScreenBackground()
+            Group {
+                switch model.selectedTab {
+                case .notetaker:
+                    NavigationStack { MeetingsView() }
+                case .dictation:
+                    HomeView()
+                case .myVoice:
+                    PersonalizeView()
+                case .scratchpad:
+                    NavigationStack { NotesView() }
+                }
+            }
+            .padding(.bottom, 78)
+
+            FlowTabBar(selection: $model.selectedTab)
         }
-        .tint(Color.accentColor)
+        .sheet(isPresented: $model.showSettings) {
+            SettingsView()
+                .environmentObject(model)
+        }
         .onAppear {
             model.attach(context: modelContext)
             model.settings.languageCode = LanguageCatalog.sanitizedLanguageCode(model.settings.languageCode)
+            model.publishPersonalizationCache()
         }
         .alert("Something went wrong", isPresented: Binding(
             get: { model.lastError != nil },

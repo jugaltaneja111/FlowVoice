@@ -8,10 +8,13 @@ struct MeetingsView: View {
     @Query(sort: \Meeting.createdAt, order: .reverse) private var meetings: [Meeting]
 
     @State private var search = ""
+    @State private var showSearch = false
     @State private var isRecording = false
     @State private var activeMeeting: Meeting?
+    @State private var libraryTab = 0
     @State private var askAllQuery = ""
     @State private var askAllResult: AskAIResult?
+    @State private var showAsk = false
 
     private var filtered: [Meeting] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -24,107 +27,160 @@ struct MeetingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    recorderCard
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-
-                Section("Ask across meetings") {
-                    HStack {
-                        TextField("What did we decide about launch?", text: $askAllQuery)
-                        Button("Ask") {
-                            Task { await askAll() }
-                        }
-                        .disabled(askAllQuery.trimmingCharacters(in: .whitespaces).isEmpty)
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                HStack {
+                    Button { model.showSettings = true } label: {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(FlowTheme.ink)
+                            .frame(width: 36, height: 36)
+                            .background(.white, in: Circle())
                     }
-                    if let askAllResult {
-                        Text(askAllResult.answer)
-                        ForEach(askAllResult.citations) { citation in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(citation.meetingTitle).font(.caption.weight(.semibold))
-                                Text(citation.excerpt).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Text("Notetaker")
+                        .font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    HStack(spacing: 8) {
+                        circleButton("magnifyingglass") { showSearch.toggle() }
+                        circleButton("sparkle") { showAsk = true }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if showSearch {
+                            TextField("Search notes", text: $search)
+                                .padding(12)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("COMING UP")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(FlowTheme.secondary)
+                                Spacer()
+                            }
+                            FlowCard {
+                                Label("All set for the day", systemImage: "checkmark.circle")
+                                    .font(.headline)
+                            }
+                        }
+
+                        Picker("Library", selection: $libraryTab) {
+                            Text("Past").tag(0)
+                            Text("Shared with me").tag(1)
+                        }
+                        .pickerStyle(.segmented)
+
+                        if libraryTab == 1 {
+                            emptyState("Nothing shared yet", "Notes shared with you will appear here.")
+                        } else if filtered.isEmpty {
+                            emptyState("No past notes yet", "Your past notes will appear here.")
+                        } else {
+                            ForEach(filtered) { meeting in
+                                NavigationLink {
+                                    MeetingDetailView(meeting: meeting)
+                                } label: {
+                                    FlowCard {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Text(meeting.title)
+                                                .font(.headline)
+                                                .foregroundStyle(FlowTheme.ink)
+                                            Text(meeting.summary.isEmpty ? meeting.processingState : meeting.summary)
+                                                .font(.subheadline)
+                                                .foregroundStyle(FlowTheme.secondary)
+                                                .lineLimit(3)
+                                            Text(meeting.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                                .font(.caption)
+                                                .foregroundStyle(FlowTheme.secondary)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
-                }
-
-                Section("Library") {
-                    if filtered.isEmpty {
-                        Text("Record an in-person meeting to build a private library.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(filtered) { meeting in
-                        NavigationLink {
-                            MeetingDetailView(meeting: meeting)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(meeting.title).font(.headline)
-                                Text("\(meeting.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(formatDuration(meeting.durationSeconds)) · \(meeting.processingState)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .onDelete(perform: delete)
+                    .padding(16)
+                    .padding(.bottom, 88)
                 }
             }
-            .searchable(text: $search, prompt: "Search meetings")
-            .navigationTitle("Meetings")
+
+            Button {
+                Task {
+                    if isRecording {
+                        await stopMeeting()
+                    } else {
+                        await startMeeting()
+                    }
+                }
+            } label: {
+                Image(systemName: isRecording ? "stop.fill" : "record.circle")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 68, height: 68)
+                    .background(isRecording ? Color.red : Color.black, in: Circle())
+                    .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+            }
+            .padding(.bottom, 18)
+        }
+        .sheet(isPresented: $showAsk) {
+            askSheet
         }
     }
 
-    private var recorderCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text(isRecording ? "Recording meeting" : "Bot-free notetaker")
-                        .font(.headline)
-                    Text(isRecording ? formatDuration(model.recorder.elapsed) : "Capture the room from this iPhone. No meeting bot required.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                WaveformMeter(level: model.recorder.level, active: isRecording)
-                    .frame(width: 72, height: 28)
-            }
+    private func circleButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(FlowTheme.ink)
+                .frame(width: 36, height: 36)
+                .background(.white, in: Circle())
+        }
+    }
 
-            if isRecording {
-                HStack {
-                    Button(model.recorder.isPaused ? "Resume" : "Pause") {
-                        if model.recorder.isPaused {
-                            model.recorder.resume()
-                        } else {
-                            model.recorder.pause()
+    private func emptyState(_ title: String, _ subtitle: String) -> some View {
+        VStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 28, weight: .regular, design: .serif))
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(FlowTheme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 48)
+    }
+
+    private var askSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Ask across meetings", text: $askAllQuery)
+                    .textFieldStyle(.roundedBorder)
+                Button("Ask") { Task { await askAll() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(FlowTheme.lavender)
+                if let askAllResult {
+                    Text(askAllResult.answer)
+                    ForEach(askAllResult.citations) { citation in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(citation.meetingTitle).font(.caption.weight(.semibold))
+                            Text(citation.excerpt).font(.caption).foregroundStyle(.secondary)
                         }
                     }
-                    .buttonStyle(.bordered)
-                    Button("Highlight") {
-                        addHighlight()
-                    }
-                    .buttonStyle(.bordered)
-                    Spacer()
-                    Button("Stop") {
-                        Task { await stopMeeting() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
                 }
-            } else {
-                Button {
-                    Task { await startMeeting() }
-                } label: {
-                    Label("Record meeting", systemImage: "record.circle")
-                        .frame(maxWidth: .infinity)
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Ask AI")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { showAsk = false }
                 }
-                .buttonStyle(.borderedProminent)
             }
         }
-        .padding()
-        .background(.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.vertical, 8)
     }
 
     private func startMeeting() async {
@@ -148,14 +204,6 @@ struct MeetingsView: View {
         } catch {
             model.lastError = error.localizedDescription
         }
-    }
-
-    private func addHighlight() {
-        guard let activeMeeting else { return }
-        let highlight = MeetingHighlight(timestamp: model.recorder.elapsed, note: "Highlight")
-        highlight.meeting = activeMeeting
-        activeMeeting.highlights.append(highlight)
-        try? modelContext.save()
     }
 
     private func stopMeeting() async {
@@ -251,34 +299,5 @@ struct MeetingsView: View {
         } catch {
             model.lastError = error.localizedDescription
         }
-    }
-
-    private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(filtered[index])
-        }
-        try? modelContext.save()
-    }
-
-    private func formatDuration(_ time: TimeInterval) -> String {
-        let total = Int(time)
-        return String(format: "%02d:%02d", total / 60, total % 60)
-    }
-}
-
-struct WaveformMeter: View {
-    var level: Float
-    var active: Bool
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 3) {
-            ForEach(0..<8, id: \.self) { index in
-                let threshold = Float(index) / 8
-                Capsule()
-                    .fill(active && level > threshold ? Color.red : Color.secondary.opacity(0.3))
-                    .frame(width: 4, height: active ? CGFloat(8 + Int(level * Float(12 + index * 2))) : 8)
-            }
-        }
-        .animation(.easeOut(duration: 0.08), value: level)
     }
 }

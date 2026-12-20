@@ -501,6 +501,7 @@ final class KeyboardListeningView: UIView {
     var onFinish: (() -> Void)?
     var onGlobe: (() -> Void)?
     var onOpenApp: (() -> Void)?
+    var onRetry: (() -> Void)?
     var needsGlobe = true {
         didSet { globeButton.isHidden = !needsGlobe }
     }
@@ -511,6 +512,7 @@ final class KeyboardListeningView: UIView {
     private let statusLabel = UILabel()
     private let routeLabel = UILabel()
     private let actionButton = UIButton(type: .system)
+    private let retryButton = UIButton(type: .system)
     private let globeButton = UIButton(type: .system)
 
     override init(frame: CGRect) {
@@ -525,6 +527,7 @@ final class KeyboardListeningView: UIView {
         waveform.level = CGFloat(snapshot.audioLevel)
         waveform.isAnimating = snapshot.phase == .recording
         actionButton.isHidden = true
+        retryButton.isHidden = true
         switch snapshot.phase {
         case .recording:
             statusLabel.text = "Listening"
@@ -538,9 +541,10 @@ final class KeyboardListeningView: UIView {
             statusLabel.text = "Opening FlowVoice"
             routeLabel.text = "Starting background audio…"
         case .failed:
-            statusLabel.text = "Dictation needs FlowVoice"
+            statusLabel.text = "Dictation needs attention"
             routeLabel.text = snapshot.errorMessage ?? "Open FlowVoice, then return to this keyboard."
             actionButton.isHidden = false
+            retryButton.isHidden = false
         default:
             statusLabel.text = "Listening"
             routeLabel.text = "iPhone Microphone"
@@ -554,6 +558,7 @@ final class KeyboardListeningView: UIView {
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         routeLabel.translatesAutoresizingMaskIntoConstraints = false
         actionButton.translatesAutoresizingMaskIntoConstraints = false
+        retryButton.translatesAutoresizingMaskIntoConstraints = false
         globeButton.translatesAutoresizingMaskIntoConstraints = false
 
         styleCircle(cancelButton, fill: UIColor(white: 0.28, alpha: 1), icon: "xmark", tint: .white)
@@ -567,7 +572,7 @@ final class KeyboardListeningView: UIView {
         routeLabel.font = .systemFont(ofSize: 15, weight: .regular)
         routeLabel.textColor = KeyboardPalette.secondary
         routeLabel.textAlignment = .center
-        routeLabel.numberOfLines = 2
+        routeLabel.numberOfLines = 4
 
         actionButton.setTitle("Open FlowVoice", for: .normal)
         actionButton.setTitleColor(.black, for: .normal)
@@ -575,11 +580,17 @@ final class KeyboardListeningView: UIView {
         actionButton.layer.cornerRadius = 16
         actionButton.addTarget(self, action: #selector(openTapped), for: .touchUpInside)
 
+        retryButton.setTitle("Retry", for: .normal)
+        retryButton.setTitleColor(.white, for: .normal)
+        retryButton.backgroundColor = UIColor(white: 0.28, alpha: 1)
+        retryButton.layer.cornerRadius = 16
+        retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
+
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.tintColor = .white
         globeButton.addTarget(self, action: #selector(globeTapped), for: .touchUpInside)
 
-        [cancelButton, doneButton, waveform, statusLabel, routeLabel, actionButton, globeButton].forEach(addSubview)
+        [cancelButton, doneButton, waveform, statusLabel, routeLabel, actionButton, retryButton, globeButton].forEach(addSubview)
         NSLayoutConstraint.activate([
             cancelButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             cancelButton.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -599,9 +610,13 @@ final class KeyboardListeningView: UIView {
             routeLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 4),
             routeLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
             routeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
+            retryButton.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 12),
+            retryButton.trailingAnchor.constraint(equalTo: centerXAnchor, constant: -6),
+            retryButton.widthAnchor.constraint(equalToConstant: 110),
+            retryButton.heightAnchor.constraint(equalToConstant: 32),
             actionButton.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 12),
-            actionButton.centerXAnchor.constraint(equalTo: centerXAnchor),
-            actionButton.widthAnchor.constraint(equalToConstant: 160),
+            actionButton.leadingAnchor.constraint(equalTo: centerXAnchor, constant: 6),
+            actionButton.widthAnchor.constraint(equalToConstant: 140),
             actionButton.heightAnchor.constraint(equalToConstant: 32),
             globeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             globeButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
@@ -621,6 +636,7 @@ final class KeyboardListeningView: UIView {
     @objc private func doneTapped() { onFinish?() }
     @objc private func globeTapped() { onGlobe?() }
     @objc private func openTapped() { onOpenApp?() }
+    @objc private func retryTapped() { onRetry?() }
 }
 
 final class DotWaveformView: UIView {

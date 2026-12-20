@@ -21,6 +21,7 @@ public final class HybridAIRouter: @unchecked Sendable {
     private let onDeviceSpeech: OnDeviceSpeechEngine
     private let session: URLSession
     private let localCleanup = LocalCleanupProvider()
+    private let appleCleanup = AppleFoundationCleanupProvider()
     private let localMeetings = LocalMeetingAnalysisProvider()
 
     public init(
@@ -100,10 +101,27 @@ public final class HybridAIRouter: @unchecked Sendable {
             do {
                 return try await cloudCleanupProvider().cleanup(request)
             } catch {
+                if AppleFoundationCleanup.isAvailable {
+                    return try await appleCleanup.cleanup(request)
+                }
                 return try await localCleanup.cleanup(request)
             }
         }
+        if AppleFoundationCleanup.isAvailable {
+            return try await appleCleanup.cleanup(request)
+        }
         return try await localCleanup.cleanup(request)
+    }
+
+    public func activeCleanupEngineLabel() -> String {
+        let decision = routingDecision()
+        if decision.useCloud {
+            return "Cloud · \(currentSettings().cloudProvider.displayName)"
+        }
+        if AppleFoundationCleanup.isAvailable {
+            return "On-device · Apple AI"
+        }
+        return "On-device · Local cleanup"
     }
 
     public func analyzeMeeting(_ request: MeetingAnalysisRequest) async throws -> MeetingAnalysisResult {

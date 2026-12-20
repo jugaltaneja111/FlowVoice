@@ -3,104 +3,93 @@ import FlowVoiceCore
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     @State private var openAIKey = ""
     @State private var groqKey = ""
-    @State private var languageQuery = ""
     @State private var showLanguagePicker = false
     @State private var keyStatus = ""
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Hybrid AI") {
-                    Picker("Mode", selection: $model.settings.hybridMode) {
-                        ForEach(HybridMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    settingsGroup("NOTETAKER") {
+                        settingsRow("Calendar", subtitle: "Connect a calendar later")
+                        settingsRow("Maximum recording length", subtitle: "2 hours")
+                        settingsRow("Notetaker transcript retention", subtitle: "Forever")
                     }
-                    Toggle("Offline / Privacy Mode", isOn: $model.settings.privacyMode)
-                    Text(model.router.routingDecision().reason)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("Auto uses the selected cloud provider when the device is online and a key is stored. Otherwise FlowVoice stays fully on-device.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
 
-                Section("Cloud provider") {
-                    Picker("Provider", selection: $model.settings.cloudProvider) {
-                        ForEach(CloudProviderKind.allCases) { provider in
-                            Text(provider.displayName).tag(provider)
+                    settingsGroup("GENERAL") {
+                        Button {
+                            showLanguagePicker = true
+                        } label: {
+                            settingsRow("Set language", subtitle: LanguageCatalog.language(for: model.settings.languageCode).name)
+                        }
+                        Toggle(isOn: $model.settings.quietModeDefault) {
+                            settingsLabel("Quiet / whisper mode", subtitle: "Use quieter capture by default")
+                        }
+                        Toggle(isOn: $model.settings.holdToDictate) {
+                            settingsLabel("Hold to dictate", subtitle: "Keyboard records while the mic is held")
+                        }
+                        Toggle(isOn: $model.settings.privacyMode) {
+                            settingsLabel("Privacy Mode", subtitle: "Keep transcription and cleanup on device")
                         }
                     }
-                    if model.settings.cloudProvider == .openai {
-                        endpointFields(
-                            title: "OpenAI",
-                            config: $model.settings.openAI,
-                            key: $openAIKey,
-                            account: KeychainAccount.openAIAPIKey
-                        )
-                    } else {
-                        endpointFields(
-                            title: "Groq",
-                            config: $model.settings.groq,
-                            key: $groqKey,
-                            account: KeychainAccount.groqAPIKey
-                        )
-                    }
-                    if !keyStatus.isEmpty {
-                        Text(keyStatus).font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
 
-                Section("Dictation") {
-                    Button {
-                        showLanguagePicker = true
-                    } label: {
-                        HStack {
-                            Text("Language")
-                            Spacer()
-                            Text(LanguageCatalog.language(for: model.settings.languageCode).name)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Toggle("Quiet / Whisper mode by default", isOn: $model.settings.quietModeDefault)
-                    Toggle("Hold to dictate on keyboard", isOn: $model.settings.holdToDictate)
-                    Toggle("Keep background audio session warm", isOn: Binding(
-                        get: { model.audioSession.isActive },
-                        set: { enabled in
-                            Task {
-                                if enabled {
-                                    try? model.audioSession.activate(quietMode: model.settings.quietModeDefault)
-                                } else {
-                                    model.audioSession.deactivate()
-                                }
+                    settingsGroup("AI ENGINE & KEYS") {
+                        Picker("Mode", selection: $model.settings.hybridMode) {
+                            ForEach(HybridMode.allCases) { mode in
+                                Text(mode.displayName).tag(mode)
                             }
                         }
-                    ))
-                }
+                        Picker("Provider", selection: $model.settings.cloudProvider) {
+                            ForEach(CloudProviderKind.allCases) { provider in
+                                Text(provider.displayName).tag(provider)
+                            }
+                        }
+                        if model.settings.cloudProvider == .openai {
+                            endpointFields(title: "OpenAI", config: $model.settings.openAI, key: $openAIKey, account: KeychainAccount.openAIAPIKey)
+                        } else {
+                            endpointFields(title: "Groq", config: $model.settings.groq, key: $groqKey, account: KeychainAccount.groqAPIKey)
+                        }
+                        if !keyStatus.isEmpty {
+                            Text(keyStatus).font(.footnote).foregroundStyle(FlowTheme.secondary)
+                        }
+                        Text(model.router.routingDecision().reason)
+                            .font(.footnote)
+                            .foregroundStyle(FlowTheme.secondary)
+                    }
 
-                Section("Keyboard installation") {
-                    walkthroughStep(1, "Open the iOS Settings app.")
-                    walkthroughStep(2, "Go to General → Keyboard → Keyboards → Add New Keyboard.")
-                    walkthroughStep(3, "Choose FlowVoice and allow Full Access so the keyboard can read the shared App Group.")
-                    walkthroughStep(4, "In any text field, tap the globe key and switch to FlowVoice.")
-                    walkthroughStep(5, "Tap Dictate. If the container session is idle, iOS opens FlowVoice once to start background audio, then you can return to the previous app.")
-                    Text("Keyboard extensions cannot use the microphone directly. FlowVoice records in the container app and returns polished text through the App Group.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                    settingsGroup("DIAGNOSTICS") {
+                        diagnostic("Full Access", model.ipcStore.keyboardHasFullAccess() ? "Enabled" : "Not reported yet")
+                        diagnostic("App Group container", AppGroupConstants.isAppGroupAvailable ? "Available" : "Unavailable")
+                        diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
+                        diagnostic("Microphone", PermissionService.microphoneStatusLabel)
+                        diagnostic("Speech Recognition", PermissionService.speechStatusLabel)
+                        diagnostic("Apple Intelligence", AppleFoundationCleanup.statusLabel)
+                        diagnostic("Active engine", model.router.activeCleanupEngineLabel())
+                        diagnostic("Keyboard seen", model.keyboardSeen ? "Yes" : "Not yet")
+                    }
 
-                Section("Shortcuts") {
-                    Text("Use the Record Quick Note and Start Dictation Session shortcuts from the Shortcuts app, Lock Screen, or Action Button.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    settingsGroup("KEYBOARD") {
+                        Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone. FlowVoice records in the keyboard when it can, and only opens the app if that path is unavailable.")
+                            .font(.footnote)
+                            .foregroundStyle(FlowTheme.secondary)
+                    }
+                }
+                .padding(16)
+            }
+            .background(FlowScreenBackground())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
                 }
             }
-            .navigationTitle("Settings")
             .onAppear {
                 loadKeys()
-                model.settings.languageCode = LanguageCatalog.sanitizedLanguageCode(model.settings.languageCode)
+                model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()
             }
             .onChange(of: model.settings) { _, _ in
                 model.saveSettings()
@@ -109,6 +98,47 @@ struct SettingsView: View {
                 LanguagePickerView(selection: $model.settings.languageCode)
             }
         }
+    }
+
+    private func settingsGroup(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(FlowTheme.secondary)
+                .padding(.horizontal, 4)
+            FlowCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    content()
+                }
+            }
+        }
+    }
+
+    private func settingsRow(_ title: String, subtitle: String) -> some View {
+        HStack {
+            settingsLabel(title, subtitle: subtitle)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .foregroundStyle(FlowTheme.secondary)
+        }
+    }
+
+    private func settingsLabel(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).foregroundStyle(FlowTheme.ink)
+            Text(subtitle).font(.caption).foregroundStyle(FlowTheme.secondary)
+        }
+    }
+
+    private func diagnostic(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value)
+                .foregroundStyle(FlowTheme.secondary)
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
     }
 
     @ViewBuilder
@@ -135,16 +165,6 @@ struct SettingsView: View {
             try? model.secrets.delete(account: account)
             key.wrappedValue = ""
             keyStatus = "\(title) key removed."
-        }
-    }
-
-    private func walkthroughStep(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text("\(number)")
-                .font(.caption.weight(.bold))
-                .frame(width: 22, height: 22)
-                .background(Color.accentColor.opacity(0.15), in: Circle())
-            Text(text)
         }
     }
 

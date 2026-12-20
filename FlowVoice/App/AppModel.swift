@@ -7,7 +7,8 @@ import FlowVoiceCore
 @MainActor
 final class AppModel: ObservableObject {
     @Published var settings: FlowVoiceSettings
-    @Published var selectedTab: AppTab = .home
+    @Published var selectedTab: AppTab = .dictation
+    @Published var showSettings = false
     @Published var pendingQuickNote = false
     @Published var pendingDictationSession = false
     @Published var lastError: String?
@@ -47,6 +48,7 @@ final class AppModel: ObservableObject {
             onDeviceSpeech: AppleSpeechEngine()
         )
         self.keyboardSeen = ipcStore.keyboardHasBeenSeen()
+        ipcStore.publishAppGroupProbe("flowvoice-app-ready")
         startIPCObservers()
     }
 
@@ -134,12 +136,12 @@ final class AppModel: ObservableObject {
             Task { await beginDictationSessionFromKeyboard() }
         } else if url.host == "note" {
             pendingQuickNote = true
-            selectedTab = .notes
+            selectedTab = .scratchpad
         }
     }
 
     func beginDictationSessionFromKeyboard() async {
-        selectedTab = .home
+        selectedTab = .dictation
         let granted = await PermissionService.requestAll()
         guard granted else {
             publishFailure("Microphone or speech permission is required.")
@@ -154,7 +156,43 @@ final class AppModel: ObservableObject {
             )
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.state)
+            if let fileName = ipcStore.loadPendingKeyboardAudio(),
+               let container = AppGroupConstants.containerURL {
+                await transcribePendingKeyboardAudio(container.appendingPathComponent(fileName))
+                return
+            }
             await processKeyboardCommandIfNeeded()
+        } catch {
+            publishFailure(error.localizedDescription)
+        }
+    }
+
+    private func transcribePendingKeyboardAudio(_ fileURL: URL) async {
+        publishPhase(.processing, partial: "Cleaning up...")
+        do {
+            let processed = try await transcribeAndClean(
+                fileURL: fileURL,
+                duration: 1,
+                language: ipcStore.loadSnapshot().languageCode,
+                tone: ipcStore.loadSnapshot().tone,
+                context: ipcStore.loadCommand()?.context ?? settings.defaultContext
+            )
+            persistDictation(
+                raw: processed.raw,
+                cleaned: processed.cleaned,
+                duration: 1,
+                engine: processed.engine
+            )
+            var snapshot = ipcStore.loadSnapshot()
+            snapshot.phase = .completed
+            snapshot.finalText = processed.cleaned
+            snapshot.partialText = processed.cleaned
+            snapshot.engine = processed.engine
+            snapshot.updatedAt = Date()
+            ipcStore.saveSnapshot(snapshot)
+            ipcStore.clearPendingKeyboardAudio()
+            DarwinNotifier.post(DarwinNotificationName.result)
+            DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
             publishFailure(error.localizedDescription)
         }
@@ -353,15 +391,20 @@ final class AppModel: ObservableObject {
             context.insert(VoiceSnippet(triggerPhrase: "my email", templateText: "hello@example.com"))
         }
         try? context.save()
+        publishPersonalizationCache()
+    }
+
+    func publishPersonalizationCache() {
+        ipcStore.savePersonalization(dictionary: dictionaryEntries(), snippets: snippets())
+        ipcStore.publishAppGroupProbe("flowvoice-app-ready")
     }
 }
 
 enum AppTab: Hashable {
-    case home
-    case meetings
-    case notes
-    case personalize
-    case settings
+    case notetaker
+    case dictation
+    case myVoice
+    case scratchpad
 }
 
 enum IntentLaunchFlag {

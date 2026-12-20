@@ -5,18 +5,83 @@ public enum AppGroupConstants {
     public static let urlScheme = "flowvoice"
     public static let dictateURL = URL(string: "flowvoice://dictate")!
     public static let heartbeatTimeout: TimeInterval = 8
-    public static let launchTimeout: TimeInterval = 8
+    public static let launchTimeout: TimeInterval = 5
+
+    /// Candidate App Group IDs. Sideloaders such as Flarestore sometimes rewrite
+    /// the bundle ID, so we also try `group.<containing app bundle>`.
+    public static func candidateSuiteNames(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> [String] {
+        var names = [suiteName]
+        if let bundleIdentifier, !bundleIdentifier.isEmpty {
+            let appID = bundleIdentifier.hasSuffix(".keyboard")
+                ? String(bundleIdentifier.dropLast(".keyboard".count))
+                : bundleIdentifier
+            let derived = "group.\(appID)"
+            if !names.contains(derived) {
+                names.append(derived)
+            }
+        }
+        return names
+    }
+
+    public static var resolvedSuiteName: String {
+        for name in candidateSuiteNames() {
+            if containerURL(for: name) != nil {
+                return name
+            }
+        }
+        return suiteName
+    }
+
+    public static var isAppGroupAvailable: Bool {
+        containerURL != nil
+    }
 
     public static var sharedDefaults: UserDefaults {
-        UserDefaults(suiteName: suiteName) ?? .standard
+        UserDefaults(suiteName: resolvedSuiteName) ?? .standard
     }
 
     public static var containerURL: URL? {
+        containerURL(for: resolvedSuiteName)
+    }
+
+    public static func containerURL(for suite: String) -> URL? {
         #if canImport(Darwin)
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suiteName)
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suite)
         #else
         nil
         #endif
+    }
+}
+
+public struct KeyboardLaunchDiagnostics: Equatable, Sendable {
+    public var hasFullAccess: Bool
+    public var appGroupAvailable: Bool
+    public var urlOpenAttempted: Bool
+    public var urlOpenSucceeded: Bool?
+
+    public init(
+        hasFullAccess: Bool,
+        appGroupAvailable: Bool,
+        urlOpenAttempted: Bool = false,
+        urlOpenSucceeded: Bool? = nil
+    ) {
+        self.hasFullAccess = hasFullAccess
+        self.appGroupAvailable = appGroupAvailable
+        self.urlOpenAttempted = urlOpenAttempted
+        self.urlOpenSucceeded = urlOpenSucceeded
+    }
+
+    public var timeoutMessage: String {
+        if !hasFullAccess {
+            return "Allow Full Access for the FlowVoice keyboard in Settings → General → Keyboard → Keyboards → FlowVoice, then tap Retry."
+        }
+        if !appGroupAvailable {
+            return "The shared App Group is unavailable. Reinstall FlowVoice with the keyboard extension kept, then tap Retry. Sideloaders must not strip PlugIns or rewrite only one App Group."
+        }
+        if urlOpenAttempted, urlOpenSucceeded == false {
+            return "iOS blocked opening FlowVoice. Tap Open FlowVoice, allow the microphone, then return here and tap Retry."
+        }
+        return "FlowVoice did not start background audio. Tap Open FlowVoice, allow the microphone, then return and tap Retry."
     }
 }
 
@@ -198,6 +263,10 @@ public final class AppGroupStore: @unchecked Sendable {
         public static let keyboardInstalledHint = "ipc.keyboard.seen"
         public static let audioLevel = "ipc.dictation.audioLevel"
         public static let inputRouteName = "ipc.dictation.inputRouteName"
+        public static let appGroupProbe = "ipc.appGroup.probe"
+        public static let personalization = "ipc.personalization.cache"
+        public static let pendingKeyboardAudio = "ipc.keyboard.pendingAudio"
+        public static let keyboardFullAccess = "ipc.keyboard.fullAccess"
     }
 
     private let defaults: UserDefaults
@@ -314,6 +383,70 @@ public final class AppGroupStore: @unchecked Sendable {
         defaults.bool(forKey: Key.keyboardInstalledHint)
     }
 
+    public func publishAppGroupProbe(_ value: String = UUID().uuidString) {
+        defaults.set(value, forKey: Key.appGroupProbe)
+        defaults.synchronize()
+        if let url = AppGroupConstants.containerURL?.appendingPathComponent("app-group-probe.txt") {
+            try? value.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    public func loadAppGroupProbe() -> String? {
+        if let value = defaults.string(forKey: Key.appGroupProbe), !value.isEmpty {
+            return value
+        }
+        if let url = AppGroupConstants.containerURL?.appendingPathComponent("app-group-probe.txt"),
+           let value = try? String(contentsOf: url, encoding: .utf8),
+           !value.isEmpty {
+            return value
+        }
+        return nil
+    }
+
+    public func saveKeyboardFullAccess(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Key.keyboardFullAccess)
+    }
+
+    public func keyboardHasFullAccess() -> Bool {
+        defaults.bool(forKey: Key.keyboardFullAccess)
+    }
+
+    public func savePersonalization(dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO]) {
+        let cache = PersonalizationCache(dictionary: dictionary, snippets: snippets)
+        if let data = try? DictationIPCCodec.encode(cache) {
+            defaults.set(data, forKey: Key.personalization)
+            if let url = AppGroupConstants.containerURL?.appendingPathComponent("personalization.json") {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    public func loadPersonalization() -> (dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO]) {
+        if let data = defaults.data(forKey: Key.personalization),
+           let cache = try? DictationIPCCodec.decode(PersonalizationCache.self, from: data) {
+            return (cache.dictionary, cache.snippets)
+        }
+        if let url = AppGroupConstants.containerURL?.appendingPathComponent("personalization.json"),
+           let data = try? Data(contentsOf: url),
+           let cache = try? DictationIPCCodec.decode(PersonalizationCache.self, from: data) {
+            return (cache.dictionary, cache.snippets)
+        }
+        return ([], [])
+    }
+
+    public func savePendingKeyboardAudio(fileName: String) {
+        defaults.set(fileName, forKey: Key.pendingKeyboardAudio)
+        defaults.synchronize()
+    }
+
+    public func loadPendingKeyboardAudio() -> String? {
+        defaults.string(forKey: Key.pendingKeyboardAudio)
+    }
+
+    public func clearPendingKeyboardAudio() {
+        defaults.removeObject(forKey: Key.pendingKeyboardAudio)
+    }
+
     private func snapshotFileURL() -> URL? {
         AppGroupConstants.containerURL?.appendingPathComponent("dictation-snapshot.json")
     }
@@ -331,6 +464,11 @@ private struct MeterPayload: Codable {
     var level: Float
     var routeName: String
     var updatedAt: Date
+}
+
+private struct PersonalizationCache: Codable {
+    var dictionary: [DictionaryEntryDTO]
+    var snippets: [VoiceSnippetDTO]
 }
 
 /// Shared keyboard ↔ container transitions so both processes agree on the handoff lifecycle.
@@ -389,7 +527,17 @@ public enum DictationFlow {
         }
         next.phase = .launching
         next.partialText = "Opening FlowVoice to start background audio..."
+        next.updatedAt = Date()
         return KeyboardMicResult(snapshot: next, command: command, shouldOpenContainerApp: true)
+    }
+
+    public static func shouldTimeoutLaunch(
+        snapshot: DictationSessionSnapshot,
+        now: Date = Date(),
+        timeout: TimeInterval = AppGroupConstants.launchTimeout
+    ) -> Bool {
+        guard snapshot.phase == .launching, !snapshot.isContainerReady else { return false }
+        return now.timeIntervalSince(snapshot.updatedAt) > timeout
     }
 
     public static func cancel(snapshot: DictationSessionSnapshot) -> (DictationSessionSnapshot, DictationCommand) {
@@ -437,10 +585,13 @@ public enum DictationFlow {
         return next
     }
 
-    public static func launchTimedOut(snapshot: DictationSessionSnapshot) -> DictationSessionSnapshot {
+    public static func launchTimedOut(
+        snapshot: DictationSessionSnapshot,
+        diagnostics: KeyboardLaunchDiagnostics = KeyboardLaunchDiagnostics(hasFullAccess: true, appGroupAvailable: true)
+    ) -> DictationSessionSnapshot {
         var next = snapshot
         next.phase = .failed
-        next.errorMessage = "Open FlowVoice, allow microphone access, then return and tap the microphone again."
+        next.errorMessage = diagnostics.timeoutMessage
         next.updatedAt = Date()
         return next
     }
