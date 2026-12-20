@@ -7,24 +7,21 @@ struct RootTabView: View {
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            FlowScreenBackground()
-            Group {
-                switch model.selectedTab {
-                case .notetaker:
-                    NavigationStack { MeetingsView() }
-                case .dictation:
-                    HomeView()
-                case .myVoice:
-                    PersonalizeView()
-                case .scratchpad:
-                    NavigationStack { NotesView() }
-                }
-            }
-            .padding(.bottom, 78)
-
-            FlowTabBar(selection: $model.selectedTab)
+        TabView(selection: $model.selectedTab) {
+            MeetingsView()
+                .tabItem { Label("Notetaker", systemImage: "pencil") }
+                .tag(AppTab.notetaker)
+            HomeView()
+                .tabItem { Label("Dictation", systemImage: "mic") }
+                .tag(AppTab.dictation)
+            PersonalizeView()
+                .tabItem { Label("My Voice", systemImage: "person.text.rectangle") }
+                .tag(AppTab.myVoice)
+            NotesView()
+                .tabItem { Label("Scratchpad", systemImage: "doc.plaintext") }
+                .tag(AppTab.scratchpad)
         }
+        .tint(FlowTheme.ink)
         .sheet(isPresented: $model.showSettings) {
             SettingsView()
                 .environmentObject(model)

@@ -12,36 +12,45 @@ struct HomeView: View {
     @State private var isDictating = false
     @State private var showPad = false
     @State private var status = "Tap Dictate and speak. FlowVoice cleans fillers, corrections, and tone."
-    @State private var lastEngine: AIEngineKind?
     @State private var speaker = AVSpeechSynthesizer()
 
+    private var padVisible: Bool {
+        showPad || isDictating || !padText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            FlowTopBar(title: "Dictation", onMenu: { model.showSettings = true }, trailing: AnyView(enginePill))
+        NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     if !model.keyboardSeen {
                         setupCard
                     }
                     statsHero
-                    if showPad {
+                    if padVisible {
                         livePad
                     }
                     historySection
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 24)
             }
+            .background(FlowScreenBackground())
+            .navigationTitle("Dictation")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    FlowToolbarMenuButton { model.showSettings = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text(model.router.activeCleanupEngineLabel())
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(FlowTheme.lavender)
+                }
+            }
         }
-    }
-
-    private var enginePill: some View {
-        Text(model.router.activeCleanupEngineLabel())
-            .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(FlowTheme.lavenderTint, in: Capsule())
-            .foregroundStyle(FlowTheme.lavender)
     }
 
     private var setupCard: some View {
@@ -56,7 +65,7 @@ struct HomeView: View {
                     model.showSettings = true
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(FlowTheme.lavender)
+                .tint(FlowTheme.ink)
             }
         }
     }
@@ -65,8 +74,8 @@ struct HomeView: View {
         let words = history.reduce(0) { $0 + $1.wordCount }
         let duration = history.reduce(0.0) { $0 + $1.durationSeconds }
         let wpm = duration > 0 ? Double(words) / (duration / 60) : 0
-        return FlowCard(padding: 20) {
-            VStack(spacing: 16) {
+        return FlowCard {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     stat("\(history.count)", "Dictations")
                     Spacer()
@@ -81,24 +90,28 @@ struct HomeView: View {
                         Label(isDictating ? "Stop" : "Dictate", systemImage: isDictating ? "stop.fill" : "mic.fill")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
                     }
                     .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                     .tint(isDictating ? .red : FlowTheme.ink)
 
-                    Button(showPad ? "Hide pad" : "Live test pad") {
+                    Button(padVisible ? "Hide pad" : "Test pad") {
                         showPad.toggle()
+                        if !showPad, !isDictating, padText.isEmpty {
+                            status = "Tap Dictate and speak. FlowVoice cleans fillers, corrections, and tone."
+                        }
                     }
                     .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
             }
         }
     }
 
     private func stat(_ value: String, _ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(value)
-                .font(.system(size: 28, weight: .semibold, design: .serif))
+                .font(.title2.weight(.semibold))
             Text(title)
                 .font(.caption)
                 .foregroundStyle(FlowTheme.secondary)
@@ -107,23 +120,27 @@ struct HomeView: View {
 
     private var livePad: some View {
         FlowCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Live test pad")
-                    .font(.headline)
+            VStack(alignment: .leading, spacing: 8) {
                 TextEditor(text: $padText)
-                    .frame(minHeight: 140)
+                    .frame(minHeight: 72, maxHeight: 120)
                     .scrollContentBackground(.hidden)
-                Text(status)
-                    .font(.footnote)
-                    .foregroundStyle(FlowTheme.secondary)
-                Button("Clear") { padText = "" }
+                HStack {
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundStyle(FlowTheme.secondary)
+                    Spacer()
+                    Button("Clear") {
+                        padText = ""
+                        showPad = false
+                    }
                     .font(.subheadline.weight(.semibold))
+                }
             }
         }
     }
 
     private var historySection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if history.isEmpty {
                 FlowCard {
                     Text("Your cleaned dictations will land here.")
@@ -134,6 +151,7 @@ struct HomeView: View {
                     Text(group.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(FlowTheme.secondary)
+                        .padding(.top, 4)
                     ForEach(group.records) { record in
                         historyCard(record)
                     }
@@ -144,36 +162,43 @@ struct HomeView: View {
 
     private func historyCard(_ record: DictationRecord) -> some View {
         FlowCard {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(record.cleanedText)
                     .font(.body)
+                    .foregroundStyle(FlowTheme.ink)
                 Text(record.createdAt.formatted(date: .omitted, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(FlowTheme.secondary)
-                HStack(spacing: 16) {
-                    action("Play", "play.fill") { speak(record.cleanedText) }
-                    action("Retry", "arrow.clockwise") {
+                HStack(spacing: 8) {
+                    compactAction("Play", "play.fill") { speak(record.cleanedText) }
+                    compactAction("Retry", "arrow.clockwise") {
                         Task { await retry(record) }
                     }
-                    action("Copy", "doc.on.doc") {
+                    compactAction("Copy", "doc.on.doc") {
                         UIPasteboard.general.string = record.cleanedText
                     }
+                    Spacer(minLength: 0)
                 }
             }
         }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button {
+                UIPasteboard.general.string = record.cleanedText
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }
+            .tint(FlowTheme.lavender)
+        }
     }
 
-    private func action(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
+    private func compactAction(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .frame(width: 44, height: 44)
-                    .background(FlowTheme.lavenderTint, in: Circle())
-                    .foregroundStyle(FlowTheme.lavender)
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(FlowTheme.secondary)
-            }
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(FlowTheme.lavenderTint, in: Capsule())
+                .foregroundStyle(FlowTheme.lavender)
         }
         .buttonStyle(.plain)
     }
@@ -254,7 +279,6 @@ struct HomeView: View {
             } else {
                 padText += (padText.hasSuffix(" ") ? "" : " ") + processed.cleaned
             }
-            lastEngine = processed.engine
             model.persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,

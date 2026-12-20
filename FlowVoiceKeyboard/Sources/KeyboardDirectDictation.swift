@@ -46,8 +46,8 @@ final class KeyboardDirectDictation {
     func finish() async throws -> (url: URL, duration: TimeInterval, pcm: Data) {
         capture.stop()
         isRecording = false
-        // Give WebKit a brief window to flush the last PCM chunks.
-        try await Task.sleep(nanoseconds: 350_000_000)
+        // Give WebKit a window to flush the last PCM chunks after endAudio/stopCapture.
+        try await Task.sleep(nanoseconds: 500_000_000)
         let duration = Date().timeIntervalSince(startedAt ?? Date())
         startedAt = nil
         guard pcm.count > 1600 else {

@@ -511,9 +511,13 @@ final class KeyboardListeningView: UIView {
     private let waveform = DotWaveformView()
     private let statusLabel = UILabel()
     private let routeLabel = UILabel()
+    private let previewLabel = UILabel()
     private let actionButton = UIButton(type: .system)
     private let retryButton = UIButton(type: .system)
     private let globeButton = UIButton(type: .system)
+    private let actionRow = UIStackView()
+    private var statusTopToWaveform: NSLayoutConstraint?
+    private var statusTopToChrome: NSLayoutConstraint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -526,29 +530,43 @@ final class KeyboardListeningView: UIView {
     func apply(snapshot: DictationSessionSnapshot) {
         waveform.level = CGFloat(snapshot.audioLevel)
         waveform.isAnimating = snapshot.phase == .recording
-        actionButton.isHidden = true
-        retryButton.isHidden = true
+        actionRow.isHidden = true
+        previewLabel.isHidden = true
+        waveform.isHidden = false
         switch snapshot.phase {
         case .recording:
             statusLabel.text = "Listening"
             routeLabel.text = snapshot.inputRouteName.isEmpty ? "iPhone Microphone" : snapshot.inputRouteName
+            if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
+                previewLabel.text = preview
+                previewLabel.isHidden = false
+            }
         case .processing:
             statusLabel.text = "Cleaning up..."
             routeLabel.text = snapshot.inputRouteName.isEmpty ? "iPhone Microphone" : snapshot.inputRouteName
             waveform.isAnimating = true
             waveform.level = 0.35
+            if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
+                previewLabel.text = preview
+                previewLabel.isHidden = false
+            }
         case .launching, .ready:
             statusLabel.text = "Opening FlowVoice"
             routeLabel.text = "Starting background audio…"
         case .failed:
             statusLabel.text = "Dictation needs attention"
             routeLabel.text = snapshot.errorMessage ?? "Open FlowVoice, then return to this keyboard."
-            actionButton.isHidden = false
-            retryButton.isHidden = false
+            waveform.isHidden = true
+            actionRow.isHidden = false
+            statusTopToWaveform?.isActive = false
+            statusTopToChrome?.isActive = true
+            return
         default:
             statusLabel.text = "Listening"
             routeLabel.text = "iPhone Microphone"
         }
+        statusTopToChrome?.isActive = false
+        statusTopToWaveform?.isActive = true
     }
 
     private func configure() {
@@ -557,9 +575,11 @@ final class KeyboardListeningView: UIView {
         waveform.translatesAutoresizingMaskIntoConstraints = false
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         routeLabel.translatesAutoresizingMaskIntoConstraints = false
+        previewLabel.translatesAutoresizingMaskIntoConstraints = false
         actionButton.translatesAutoresizingMaskIntoConstraints = false
         retryButton.translatesAutoresizingMaskIntoConstraints = false
         globeButton.translatesAutoresizingMaskIntoConstraints = false
+        actionRow.translatesAutoresizingMaskIntoConstraints = false
 
         styleCircle(cancelButton, fill: UIColor(white: 0.28, alpha: 1), icon: "xmark", tint: .white)
         styleCircle(doneButton, fill: .white, icon: "checkmark", tint: .black)
@@ -569,10 +589,19 @@ final class KeyboardListeningView: UIView {
         statusLabel.font = .systemFont(ofSize: 20, weight: .semibold)
         statusLabel.textColor = .white
         statusLabel.textAlignment = .center
-        routeLabel.font = .systemFont(ofSize: 15, weight: .regular)
+        statusLabel.numberOfLines = 2
+        routeLabel.font = .systemFont(ofSize: 14, weight: .regular)
         routeLabel.textColor = KeyboardPalette.secondary
         routeLabel.textAlignment = .center
         routeLabel.numberOfLines = 4
+        routeLabel.adjustsFontSizeToFitWidth = true
+        routeLabel.minimumScaleFactor = 0.85
+
+        previewLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        previewLabel.textColor = .white
+        previewLabel.textAlignment = .center
+        previewLabel.numberOfLines = 2
+        previewLabel.isHidden = true
 
         actionButton.setTitle("Open FlowVoice", for: .normal)
         actionButton.setTitleColor(.black, for: .normal)
@@ -586,11 +615,18 @@ final class KeyboardListeningView: UIView {
         retryButton.layer.cornerRadius = 16
         retryButton.addTarget(self, action: #selector(retryTapped), for: .touchUpInside)
 
+        actionRow.axis = .horizontal
+        actionRow.spacing = 10
+        actionRow.distribution = .fillEqually
+        actionRow.addArrangedSubview(retryButton)
+        actionRow.addArrangedSubview(actionButton)
+        actionRow.isHidden = true
+
         globeButton.setImage(UIImage(systemName: "globe"), for: .normal)
         globeButton.tintColor = .white
         globeButton.addTarget(self, action: #selector(globeTapped), for: .touchUpInside)
 
-        [cancelButton, doneButton, waveform, statusLabel, routeLabel, actionButton, retryButton, globeButton].forEach(addSubview)
+        [cancelButton, doneButton, waveform, statusLabel, routeLabel, previewLabel, actionRow, globeButton].forEach(addSubview)
         NSLayoutConstraint.activate([
             cancelButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             cancelButton.topAnchor.constraint(equalTo: topAnchor, constant: 12),
@@ -601,28 +637,34 @@ final class KeyboardListeningView: UIView {
             doneButton.widthAnchor.constraint(equalToConstant: 44),
             doneButton.heightAnchor.constraint(equalToConstant: 44),
             waveform.centerXAnchor.constraint(equalTo: centerXAnchor),
-            waveform.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -12),
+            waveform.topAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: 28),
             waveform.widthAnchor.constraint(equalToConstant: 160),
             waveform.heightAnchor.constraint(equalToConstant: 28),
-            statusLabel.topAnchor.constraint(equalTo: waveform.bottomAnchor, constant: 18),
-            statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            statusLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
+            statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            statusLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
             routeLabel.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 4),
-            routeLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
-            routeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            retryButton.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 12),
-            retryButton.trailingAnchor.constraint(equalTo: centerXAnchor, constant: -6),
-            retryButton.widthAnchor.constraint(equalToConstant: 110),
-            retryButton.heightAnchor.constraint(equalToConstant: 32),
-            actionButton.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 12),
-            actionButton.leadingAnchor.constraint(equalTo: centerXAnchor, constant: 6),
-            actionButton.widthAnchor.constraint(equalToConstant: 140),
-            actionButton.heightAnchor.constraint(equalToConstant: 32),
+            routeLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            routeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
+            previewLabel.topAnchor.constraint(equalTo: routeLabel.bottomAnchor, constant: 8),
+            previewLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            previewLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
             globeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             globeButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             globeButton.widthAnchor.constraint(equalToConstant: 32),
-            globeButton.heightAnchor.constraint(equalToConstant: 28)
+            globeButton.heightAnchor.constraint(equalToConstant: 28),
+            actionRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
+            actionRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
+            actionRow.bottomAnchor.constraint(equalTo: globeButton.topAnchor, constant: -10),
+            actionRow.heightAnchor.constraint(equalToConstant: 36),
+            retryButton.heightAnchor.constraint(equalToConstant: 36),
+            actionButton.heightAnchor.constraint(equalToConstant: 36),
+            routeLabel.bottomAnchor.constraint(lessThanOrEqualTo: actionRow.topAnchor, constant: -10)
         ])
+        let toWaveform = statusLabel.topAnchor.constraint(equalTo: waveform.bottomAnchor, constant: 16)
+        let toChrome = statusLabel.topAnchor.constraint(equalTo: cancelButton.bottomAnchor, constant: 20)
+        toWaveform.isActive = true
+        statusTopToWaveform = toWaveform
+        statusTopToChrome = toChrome
     }
 
     private func styleCircle(_ button: UIButton, fill: UIColor, icon: String, tint: UIColor) {

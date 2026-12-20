@@ -50,9 +50,8 @@ final class KeyboardHandoffTests: XCTestCase {
         XCTAssertTrue(blocked.errorMessage?.contains("Retry") == true)
     }
 
-    func testCandidateSuiteNamesIncludeCanonicalAndDerivedIDs() {
-        let names = AppGroupConstants.candidateSuiteNames(bundleIdentifier: "com.jugaltaneja.flowvoice.keyboard")
-        XCTAssertEqual(names.first, "group.com.jugaltaneja.flowvoice")
+    func testCandidateSuiteNamesIncludeCanonicalFallback() {
+        let names = AppGroupConstants.candidateSuiteNames()
         XCTAssertTrue(names.contains("group.com.jugaltaneja.flowvoice"))
     }
 

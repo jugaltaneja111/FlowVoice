@@ -47,7 +47,9 @@ bash scripts/build-ipa.sh
 5. Confirm both targets include the App Group `group.com.jugaltaneja.flowvoice`. If Xcode asks you to register the group, do that for your team, or change the group ID in:
    - `FlowVoice/Supporting/FlowVoice.entitlements`
    - `FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements`
-   - `Packages/FlowVoiceCore/Sources/FlowVoiceCore/IPC/AppGroupIPC.swift`
+   - `Packages/FlowVoiceCore/Sources/FlowVoiceCore/IPC/SharedContainer.swift`
+
+   Sideloaders such as Flarestore rewrite App Groups from the signing profile. At runtime FlowVoice reads `embedded.mobileprovision` from the app and, inside the keyboard, from the containing `.app`, then uses the first group that can open a shared container. Settings → Diagnostics shows the resolved ID.
 6. Connect an iPhone and run the **FlowVoice** scheme.
 
 The project intentionally avoids paid-only entitlements such as CloudKit and Push Notifications so it can be signed and sideloaded with a personal team.
@@ -103,7 +105,7 @@ cd Packages/FlowVoiceCore
 swift test
 ```
 
-The suite covers hybrid routing and fallback, filler / self-correction cleanup, the four style presets, dictionary replacement, snippet expansion, keyboard launch timeouts, and App Group IPC encoding/decoding.
+The suite covers hybrid routing and fallback, filler / self-correction cleanup, the four style presets, dictionary replacement, snippet expansion, keyboard launch timeouts, App Group IPC encoding/decoding, provisioning-profile App Group parsing, and keyboard final-transcript insertion.
 
 On a Mac you can also run the same tests from Xcode by opening `Packages/FlowVoiceCore`.
 
