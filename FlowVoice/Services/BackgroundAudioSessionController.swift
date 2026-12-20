@@ -19,7 +19,7 @@ final class BackgroundAudioSessionController: ObservableObject {
         try session.setCategory(
             .playAndRecord,
             mode: quietMode ? .measurement : .default,
-            options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers]
+            options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers]
         )
         if quietMode, session.isInputGainSettable {
             try session.setInputGain(1.0)
