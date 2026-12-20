@@ -234,7 +234,7 @@ struct HomeView: View {
         )
         record.cleanedText = cleaned.text
         record.wordCount = cleaned.text.split { $0.isWhitespace }.count
-        try? modelContext.save()
+        model.saveChanges(modelContext)
     }
 
     private func toggleDictation() async {
@@ -279,12 +279,13 @@ struct HomeView: View {
             } else {
                 padText += (padText.hasSuffix(" ") ? "" : " ") + processed.cleaned
             }
-            model.persistDictation(
+            guard model.persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: result.duration,
                 engine: processed.engine
-            )
+            ) else { status = "Unsaved"; return }
+            try? FileManager.default.removeItem(at: result.url)
             if let note = model.router.lastSpeechFallbackNote() {
                 status = note
             } else {

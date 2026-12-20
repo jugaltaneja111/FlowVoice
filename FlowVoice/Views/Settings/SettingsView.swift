@@ -17,6 +17,11 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    NavigationLink {
+                        DataSafetyView()
+                    } label: {
+                        Label("Backup, restore & storage", systemImage: "externaldrive")
+                    }
                     settingsGroup("NOTETAKER") {
                         settingsRow("Calendar", subtitle: "Connect a calendar later")
                         settingsRow("Maximum recording length", subtitle: "2 hours")
@@ -59,7 +64,7 @@ struct SettingsView: View {
                             Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
                                 Task { await testElevenLabs() }
                             }
-                            .disabled(isTestingElevenLabs)
+                            .disabled(isTestingElevenLabs || model.settings.privacyMode)
                             Spacer()
                             Button("Save key") {
                                 saveElevenLabsKey()
@@ -94,7 +99,7 @@ struct SettingsView: View {
                         Button(isRefreshingModels ? "Refreshing…" : "Refresh Models") {
                             Task { await refreshElevenLabsModels() }
                         }
-                        .disabled(isRefreshingModels)
+                        .disabled(isRefreshingModels || model.settings.privacyMode)
                         Toggle("Remove filler words (no_verbatim)", isOn: $model.settings.elevenLabs.removeFillerWords)
                         Toggle("Use Personal Dictionary as Keyterms", isOn: $model.settings.elevenLabs.usePersonalDictionaryAsKeyterms)
                         Text("Keyterms add about $0.05/hr on top of Scribe transcription.")
@@ -117,6 +122,7 @@ struct SettingsView: View {
                                 Text(mode.displayName).tag(mode)
                             }
                         }
+                        .disabled(model.settings.privacyMode)
                         Picker("Provider", selection: $model.settings.cloudProvider) {
                             ForEach(CloudProviderKind.allCases) { provider in
                                 Text(provider.displayName).tag(provider)
@@ -150,6 +156,7 @@ struct SettingsView: View {
                             AppGroupConstants.resolution.allCandidates.joined(separator: ", ")
                         )
                         diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
+                        diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
                         diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
                         diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
                         diagnostic("Microphone", PermissionService.microphoneStatusLabel)
@@ -263,7 +270,8 @@ struct SettingsView: View {
     private func loadKeys() {
         openAIKey = (try? model.secrets.get(account: KeychainAccount.openAIAPIKey)) ?? ""
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
-        elevenLabsKey = (try? model.secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
+        do { elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? "" }
+        catch { elevenLabsStatus = error.localizedDescription }
     }
 
     private func saveElevenLabsKey() {

@@ -147,8 +147,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
         idleView.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
-            self.settings = settings
-            self.settingsStore.save(settings)
+            var fresh = self.settingsStore.load()
+            fresh.defaultTone = settings.defaultTone
+            fresh.speechEngine = settings.speechEngine
+            self.settings = fresh
+            self.settingsStore.save(fresh)
         }
         idleView.onMenuChanged = { [weak self] in
             self?.refreshUI()
@@ -196,6 +199,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             isOnline: isOnline,
             forKeyboard: true
         )
+        AppGroupConstants.sharedDefaults.set(apiKey.isEmpty ? "Unavailable" : "Accessible", forKey: "keyboard.lastKeyCheck")
         var statusParts: [String] = []
         statusParts.append(hasFullAccess ? "Full Access ready" : "Full Access needed")
         statusParts.append(AppGroupConstants.isAppGroupAvailable ? "App Group ready" : "App Group unavailable")
@@ -314,6 +318,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func startDirectDictation() {
+        settings = settingsStore.load()
         usingDirectCapture = true
         didInsertFinalResult = false
         snapshot.sessionID = UUID()
@@ -365,12 +370,17 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshUI()
         do {
             let captured = try await directDictation.finish()
+            settings = settingsStore.load()
             let personalization = store.loadPersonalization()
             let hints = DictionaryCorrector().hints(from: personalization.dictionary)
             do {
                 let raw = try await transcribeCapturedAudio(captured, hints: hints)
                 let cleaned = await cleanKeyboardTranscript(raw, personalization: personalization)
+                guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw FlowVoiceAIError.onDeviceUnavailable("No speech recognised")
+                }
                 insertDirectResult(cleaned)
+                try? FileManager.default.removeItem(at: captured.url)
                 usingDirectCapture = false
             } catch {
                 usingDirectCapture = false

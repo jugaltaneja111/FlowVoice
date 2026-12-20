@@ -109,13 +109,111 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published private(set) var processingIDs: Set<UUID> = []
+    @Published var saveFailed = false
+
+    @discardableResult
+    func saveChanges(_ context: ModelContext) -> Bool {
+        do {
+            try context.save()
+            saveFailed = false
+            return true
+        } catch {
+            saveFailed = true
+            lastError = "Changes are unsaved. Keep FlowVoice open and retry. " + error.localizedDescription
+            return false
+        }
+    }
+
+    func process(meeting: Meeting, in modelContext: ModelContext) async {
+        guard !processingIDs.contains(meeting.id), !recorder.isRecording else { return }
+        processingIDs.insert(meeting.id)
+        defer { processingIDs.remove(meeting.id) }
+        do {
+            if meeting.segments.isEmpty {
+                guard let name = meeting.audioFileName, name == (name as NSString).lastPathComponent else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                let fileURL = AudioFileRecorder.directory.appendingPathComponent(name)
+                meeting.processingState = "Transcribing…"
+                let transcription = try await router.transcribe(
+                    TranscriptionRequest(
+                        audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: meeting.durationSeconds),
+                        languageCode: meeting.languageCode,
+                        dictionaryHints: router.dictionaryHints(from: dictionaryEntries()),
+                        diarize: settings.elevenLabs.speakerDiarizationInNotetaker
+                    )
+                )
+                guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !transcription.segments.isEmpty else {
+                    throw FlowVoiceAIError.onDeviceUnavailable("No speech recognised. The recording was kept.")
+                }
+                let segments: [TranscriptSegmentDTO]
+                if transcription.segments.isEmpty {
+                    segments = [
+                        TranscriptSegmentDTO(
+                            speakerLabel: "Speaker",
+                            text: transcription.text,
+                            startTime: 0,
+                            endTime: meeting.durationSeconds
+                        )
+                    ]
+                } else {
+                    segments = transcription.segments.map {
+                        TranscriptSegmentDTO(
+                            speakerLabel: $0.speakerLabel ?? "Speaker",
+                            text: $0.text,
+                            startTime: $0.startTime,
+                            endTime: $0.endTime
+                        )
+                    }
+                }
+                for part in segments {
+                    let stored = TranscriptSegment(speakerLabel: part.speakerLabel, text: part.text,
+                                                   startTime: part.startTime, endTime: part.endTime)
+                    meeting.segments.append(stored)
+                }
+            }
+            meeting.processingState = "Preparing summary…"
+            try modelContext.save()
+            let segments = meeting.dto.segments
+            let analysis = try await router.analyzeMeeting(
+                MeetingAnalysisRequest(
+                    title: meeting.title,
+                    transcript: segments.map(\.text).joined(separator: "\n"),
+                    segments: segments,
+                    dictionary: dictionaryEntries()
+                )
+            )
+            meeting.title = analysis.title
+            meeting.summary = analysis.summary
+            meeting.takeaways = analysis.takeaways
+            meeting.processingState = analysis.engine == .cloud ? "ready · cloud" : "ready · on-device"
+            meeting.actionItems.forEach { modelContext.delete($0) }
+            for item in analysis.actionItems {
+                let stored = ActionItem(
+                    title: item.title,
+                    owner: item.owner,
+                    dueDate: item.dueDate,
+                    sourceExcerpt: item.sourceExcerpt
+                )
+                meeting.actionItems.append(stored)
+            }
+            try modelContext.save()
+        } catch {
+            meeting.processingState = meeting.segments.isEmpty ? "Transcription interrupted" : "Summary interrupted"
+            lastError = error.localizedDescription
+            saveChanges(modelContext)
+        }
+    }
+
+    @discardableResult
     func persistDictation(
         raw: String,
         cleaned: String,
         duration: TimeInterval,
         engine: AIEngineKind
-    ) {
-        guard let modelContext else { return }
+    ) -> Bool {
+        guard let modelContext else { return false }
         let record = DictationRecord(
             rawText: raw,
             cleanedText: cleaned,
@@ -126,7 +224,7 @@ final class AppModel: ObservableObject {
             wordCount: cleaned.split { $0.isWhitespace }.count
         )
         modelContext.insert(record)
-        try? modelContext.save()
+        return saveChanges(modelContext)
     }
 
     func handleOpenURL(_ url: URL) {
@@ -158,7 +256,7 @@ final class AppModel: ObservableObject {
             )
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.state)
-            if let fileName = ipcStore.loadPendingKeyboardAudio(),
+            if let fileName = ipcStore.loadPendingKeyboardAudio(), fileName == (fileName as NSString).lastPathComponent, fileName.hasPrefix("keyboard-dictation"), fileName.hasSuffix(".wav"),
                let container = AppGroupConstants.containerURL {
                 await transcribePendingKeyboardAudio(container.appendingPathComponent(fileName))
                 return
@@ -179,12 +277,13 @@ final class AppModel: ObservableObject {
                 tone: ipcStore.loadSnapshot().tone,
                 context: ipcStore.loadCommand()?.context ?? settings.defaultContext
             )
-            persistDictation(
+            guard persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: 1,
                 engine: processed.engine
-            )
+            ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
+            try? FileManager.default.removeItem(at: fileURL)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
             snapshot.finalText = processed.cleaned
@@ -263,12 +362,13 @@ final class AppModel: ObservableObject {
                 tone: ipcStore.loadSnapshot().tone,
                 context: ipcStore.loadCommand()?.context ?? settings.defaultContext
             )
-            persistDictation(
+            guard persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: result.duration,
                 engine: processed.engine
-            )
+            ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
+            try? FileManager.default.removeItem(at: result.url)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
             snapshot.finalText = processed.cleaned
@@ -381,19 +481,22 @@ final class AppModel: ObservableObject {
             modelContext = modelContainer.mainContext
         }
         guard let modelContext else { return [] }
-        return (try? modelContext.fetch(descriptor)) ?? []
+        do { return try modelContext.fetch(descriptor) } catch { lastError = error.localizedDescription; return [] }
     }
 
     private func seedIfNeeded(context: ModelContext) {
-        let dictionaryCount = (try? context.fetchCount(FetchDescriptor<DictionaryEntry>())) ?? 0
+        guard let dictionaryCount = try? context.fetchCount(FetchDescriptor<DictionaryEntry>()),
+              let snippetCount = try? context.fetchCount(FetchDescriptor<VoiceSnippet>()) else {
+            lastError = "Could not read your dictionary. Reopen FlowVoice to retry."
+            return
+        }
         if dictionaryCount == 0 {
             context.insert(DictionaryEntry(term: "FlowVoice", spokenForms: ["flow voice"]))
         }
-        let snippetCount = (try? context.fetchCount(FetchDescriptor<VoiceSnippet>())) ?? 0
         if snippetCount == 0 {
             context.insert(VoiceSnippet(triggerPhrase: "my email", templateText: "hello@example.com"))
         }
-        try? context.save()
+        saveChanges(context)
         publishPersonalizationCache()
     }
 

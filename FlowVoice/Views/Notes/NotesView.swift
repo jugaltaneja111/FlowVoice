@@ -134,7 +134,8 @@ struct NotesView: View {
                 durationSeconds: result.duration
             )
             modelContext.insert(note)
-            try? modelContext.save()
+            try modelContext.save()
+            try? FileManager.default.removeItem(at: result.url)
             status = "Saved “\(title)”."
         } catch {
             model.lastError = error.localizedDescription

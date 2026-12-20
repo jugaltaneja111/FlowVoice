@@ -223,7 +223,7 @@ struct DictionaryEditorView: View {
                 }
                 .onDelete { offsets in
                     offsets.map { dictionary[$0] }.forEach(modelContext.delete)
-                    try? modelContext.save()
+                    model.saveChanges(modelContext)
                     model.publishPersonalizationCache()
                 }
             }
@@ -234,7 +234,7 @@ struct DictionaryEditorView: View {
     private func addTerm() {
         let forms = newSpoken.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         modelContext.insert(DictionaryEntry(term: newTerm.trimmingCharacters(in: .whitespacesAndNewlines), spokenForms: forms))
-        try? modelContext.save()
+        model.saveChanges(modelContext)
         model.publishPersonalizationCache()
         newTerm = ""
         newSpoken = ""
@@ -265,7 +265,7 @@ struct SnippetEditorView: View {
                 }
                 .onDelete { offsets in
                     offsets.map { snippets[$0] }.forEach(modelContext.delete)
-                    try? modelContext.save()
+                    model.saveChanges(modelContext)
                     model.publishPersonalizationCache()
                 }
             }
@@ -280,7 +280,7 @@ struct SnippetEditorView: View {
                 templateText: newTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
             )
         )
-        try? modelContext.save()
+        model.saveChanges(modelContext)
         model.publishPersonalizationCache()
         newTrigger = ""
         newTemplate = ""

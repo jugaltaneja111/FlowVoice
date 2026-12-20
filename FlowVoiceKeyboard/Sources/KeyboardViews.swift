@@ -31,7 +31,6 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     private var deleteTimer: Timer?
     private var deleteHoldStarted: Date?
     private let checker = UITextChecker()
-    private let haptics = UIImpactFeedbackGenerator(style: .light)
 
     private let menuButton = UIButton(type: .system)
     private let micButton = UIButton(type: .system)
@@ -60,9 +59,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     func apply(theme: KeyboardTheme) {
         self.theme = theme
         backgroundColor = isMenuVisible ? theme.drawer : theme.background
-        menuButton.setTitleColor(theme.text, for: .normal)
-        micButton.backgroundColor = theme.micFill
-        micButton.tintColor = theme.micTint
+        menuButton.tintColor = theme.text
+        micButton.backgroundColor = .clear
+        micButton.tintColor = theme.text
         suggestionBar.apply(theme: theme)
         rebuildKeys()
         refreshDrawer()
@@ -79,12 +78,14 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         micButton.translatesAutoresizingMaskIntoConstraints = false
         suggestionBar.translatesAutoresizingMaskIntoConstraints = false
 
-        menuButton.setTitle("≡", for: .normal)
+        menuButton.setImage(UIImage(systemName: "line.3.horizontal"), for: .normal)
+        menuButton.accessibilityLabel = "Keyboard options"
+        micButton.accessibilityLabel = "Dictate"
         menuButton.titleLabel?.font = .systemFont(ofSize: 26, weight: .medium)
         menuButton.addTarget(self, action: #selector(toggleMenu), for: .touchUpInside)
 
         micButton.setImage(UIImage(systemName: "mic.fill"), for: .normal)
-        micButton.layer.cornerRadius = 20
+        micButton.setPreferredSymbolConfiguration(.init(pointSize: 19, weight: .medium), forImageIn: .normal)
         micButton.addTarget(self, action: #selector(dictate), for: .touchUpInside)
 
         suggestionBar.onSelect = { [weak self] suggestion in
@@ -145,7 +146,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             keysStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KeyboardMetrics.sideInset),
             keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KeyboardMetrics.sideInset),
             keysStack.topAnchor.constraint(equalTo: topAnchor, constant: KeyboardMetrics.headerHeight + 4),
-            keysStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -KeyboardMetrics.bottomPadding)
+            keysStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -KeyboardMetrics.bottomPadding)
         ])
         rebuildKeys()
     }
@@ -273,9 +274,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             self.page = toggleTitle == "123" ? .numbers : .letters
             self.rebuildKeys()
         }, for: .touchUpInside)
-        toggle.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        toggle.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.225).isActive = true
 
-        let space = makeKey(title: "FlowVoice", alt: false, popup: false)
+        let space = makeKey(title: "space", alt: false, popup: false)
         space.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
         space.addAction(UIAction { [weak self] _ in
             self?.insertSpace()
@@ -288,7 +289,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             self?.onReturn?()
             self?.refreshFromDocument()
         }, for: .touchUpInside)
-        ret.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        ret.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.225).isActive = true
 
         row.addArrangedSubview(toggle)
         row.addArrangedSubview(space)
@@ -316,7 +317,6 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         }
         button.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
-        button.addTarget(self, action: #selector(keyTouchDown), for: .touchDown)
         return button
     }
 
@@ -412,13 +412,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     }
 
     private func feedback() {
-        haptics.impactOccurred()
         UIDevice.current.playInputClick()
     }
 
-    @objc private func keyTouchDown() {
-        haptics.prepare()
-    }
 
     @objc private func toggleMenu() { setMenuVisible(!isMenuVisible) }
     @objc private func dictate() { onDictate?() }

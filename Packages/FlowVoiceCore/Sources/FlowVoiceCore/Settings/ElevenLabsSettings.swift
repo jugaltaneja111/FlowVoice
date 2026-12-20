@@ -271,7 +271,7 @@ public enum SpeechEngineResolver {
         let modelID = forKeyboard && elevenLabs.keyboardMode == .realtime
             ? elevenLabs.resolvedRealtimeModelID
             : elevenLabs.resolvedBatchModelID
-        if settings.privacyMode || settings.speechEngine == .onDevice {
+        if settings.privacyMode || settings.hybridMode == .onDeviceOnly || settings.speechEngine == .onDevice {
             return SpeechEngineResolution(
                 preference: settings.speechEngine,
                 useElevenLabs: false,

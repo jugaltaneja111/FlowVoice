@@ -91,11 +91,15 @@ final class ElevenLabsSettingsTests: XCTestCase {
         XCTAssertEqual(settings.elevenLabs.resolvedRealtimeModelID, "scribe_v3_live")
     }
 
-    func testSharedSecretStoreFallsBackToAppGroup() throws {
+    func testSharedSecretStoreMigratesWithoutMirroring() throws {
         let defaults = UserDefaults(suiteName: "flowvoice.tests.secrets.\(UUID().uuidString)")!
         let store = SharedSecretStore(keychain: MemorySecretStore(), defaults: defaults)
+        defaults.set("legacy", forKey: SharedSecretStore.elevenLabsAPIKeyDefaultsKey)
+        XCTAssertEqual(try store.get(account: KeychainAccount.elevenLabsAPIKey), "legacy")
+        XCTAssertNil(defaults.string(forKey: SharedSecretStore.elevenLabsAPIKeyDefaultsKey))
         try store.set("xi-keyboard", account: KeychainAccount.elevenLabsAPIKey)
         XCTAssertEqual(try store.get(account: KeychainAccount.elevenLabsAPIKey), "xi-keyboard")
+        XCTAssertNil(defaults.string(forKey: SharedSecretStore.elevenLabsAPIKeyDefaultsKey))
         try store.delete(account: KeychainAccount.elevenLabsAPIKey)
         XCTAssertNil(try store.get(account: KeychainAccount.elevenLabsAPIKey))
     }

@@ -174,7 +174,7 @@ struct MeetingsView: View {
                 languageCode: model.settings.languageCode
             )
             modelContext.insert(meeting)
-            try? modelContext.save()
+            model.saveChanges(modelContext)
             activeMeeting = meeting
             isRecording = true
         } catch {
@@ -187,81 +187,9 @@ struct MeetingsView: View {
         isRecording = false
         meeting.durationSeconds = result.duration
         meeting.processingState = "processing"
-        try? modelContext.save()
-        await process(meeting: meeting, fileURL: result.url)
+        model.saveChanges(modelContext)
+        await model.process(meeting: meeting, in: modelContext)
         activeMeeting = nil
-    }
-
-    private func process(meeting: Meeting, fileURL: URL) async {
-        do {
-            let transcription = try await model.router.transcribe(
-                TranscriptionRequest(
-                    audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: meeting.durationSeconds),
-                    languageCode: meeting.languageCode,
-                    dictionaryHints: model.router.dictionaryHints(from: model.dictionaryEntries()),
-                    diarize: model.settings.elevenLabs.speakerDiarizationInNotetaker
-                )
-            )
-            let segments: [TranscriptSegmentDTO]
-            if transcription.segments.isEmpty {
-                segments = [
-                    TranscriptSegmentDTO(
-                        speakerLabel: "Speaker",
-                        text: transcription.text,
-                        startTime: 0,
-                        endTime: meeting.durationSeconds
-                    )
-                ]
-            } else {
-                segments = transcription.segments.map {
-                    TranscriptSegmentDTO(
-                        speakerLabel: $0.speakerLabel ?? "Speaker",
-                        text: $0.text,
-                        startTime: $0.startTime,
-                        endTime: $0.endTime
-                    )
-                }
-            }
-            let analysis = try await model.router.analyzeMeeting(
-                MeetingAnalysisRequest(
-                    title: meeting.title,
-                    transcript: transcription.text,
-                    segments: segments,
-                    dictionary: model.dictionaryEntries()
-                )
-            )
-            meeting.title = analysis.title
-            meeting.summary = analysis.summary
-            meeting.takeaways = analysis.takeaways
-            meeting.processingState = analysis.engine == .cloud ? "ready · cloud" : "ready · on-device"
-            meeting.segments.forEach { modelContext.delete($0) }
-            meeting.actionItems.forEach { modelContext.delete($0) }
-            for segment in analysis.segments {
-                let stored = TranscriptSegment(
-                    speakerLabel: segment.speakerLabel,
-                    text: segment.text,
-                    startTime: segment.startTime,
-                    endTime: segment.endTime
-                )
-                stored.meeting = meeting
-                meeting.segments.append(stored)
-            }
-            for item in analysis.actionItems {
-                let stored = ActionItem(
-                    title: item.title,
-                    owner: item.owner,
-                    dueDate: item.dueDate,
-                    sourceExcerpt: item.sourceExcerpt
-                )
-                stored.meeting = meeting
-                meeting.actionItems.append(stored)
-            }
-            try? modelContext.save()
-        } catch {
-            meeting.processingState = "failed"
-            model.lastError = error.localizedDescription
-            try? modelContext.save()
-        }
     }
 
     private func askAll() async {

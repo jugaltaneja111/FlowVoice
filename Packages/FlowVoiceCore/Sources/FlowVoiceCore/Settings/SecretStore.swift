@@ -63,9 +63,12 @@ public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     }
 
     public func set(_ value: String, account: String) throws {
-        try delete(account: account)
         let data = Data(value.utf8)
         var query = baseQuery(account: account)
+        let changes = [kSecValueData as String: data]
+        let update = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+        if update == errSecSuccess { return }
+        guard update == errSecItemNotFound else { throw SecretStoreError.unexpectedStatus(update) }
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         let status = SecItemAdd(query as CFDictionary, nil)

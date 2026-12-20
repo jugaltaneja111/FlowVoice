@@ -6,19 +6,21 @@ import FlowVoiceCore
 struct FlowVoiceApp: App {
     @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    private let container: ModelContainer
+    private let container: ModelContainer?
 
     init() {
         let container = Self.makeContainer()
         let model = AppModel()
-        model.attach(container: container)
+        if let container { model.attach(container: container) }
         _model = StateObject(wrappedValue: model)
         self.container = container
     }
 
     var body: some Scene {
         WindowGroup {
+            if let container {
             RootTabView()
+                .modelContainer(container)
                 .environmentObject(model)
                 .preferredColorScheme(.light)
                 .onOpenURL { url in
@@ -34,8 +36,10 @@ struct FlowVoiceApp: App {
                         Task { await model.processKeyboardCommandIfNeeded() }
                     }
                 }
+            } else {
+                ContentUnavailableView("Storage unavailable", systemImage: "externaldrive.badge.exclamationmark", description: Text("Unlock the phone, check storage and reopen FlowVoice. Your existing store was left in place."))
+            }
         }
-        .modelContainer(container)
     }
 
     private func consumeIntentFlags() {
@@ -51,7 +55,7 @@ struct FlowVoiceApp: App {
         }
     }
 
-    static func makeContainer() -> ModelContainer {
+    static func makeContainer() -> ModelContainer? {
         let schema = Schema([
             Meeting.self,
             TranscriptSegment.self,
@@ -68,18 +72,9 @@ struct FlowVoiceApp: App {
             try? FileManager.default.createDirectory(at: containerURL, withIntermediateDirectories: true)
             let storeURL = containerURL.appendingPathComponent("FlowVoice.store")
             configurations.append(ModelConfiguration(schema: schema, url: storeURL))
+        } else {
+            configurations.append(ModelConfiguration(schema: schema, isStoredInMemoryOnly: false))
         }
-        configurations.append(ModelConfiguration(schema: schema, isStoredInMemoryOnly: false))
-        configurations.append(ModelConfiguration(schema: schema, isStoredInMemoryOnly: true))
-
-        for configuration in configurations {
-            if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
-                return container
-            }
-        }
-        return try! ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
-        )
+        return try? ModelContainer(for: schema, configurations: configurations)
     }
 }

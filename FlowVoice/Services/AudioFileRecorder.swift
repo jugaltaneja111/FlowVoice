@@ -16,6 +16,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     private var accumulated: TimeInterval = 0
 
     func start(quietMode: Bool) throws -> URL {
+        guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
         try configureSession(quietMode: quietMode)
         let url = Self.makeRecordingURL()
         let settings: [String: Any] = [
@@ -57,6 +58,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     }
 
     func stop() -> (url: URL, duration: TimeInterval)? {
+        guard isRecording else { return nil }
         recorder?.stop()
         stopMetering()
         isRecording = false
@@ -71,6 +73,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     }
 
     func cancel() {
+        guard isRecording else { return }
         recorder?.stop()
         stopMetering()
         if let fileURL {
@@ -122,9 +125,12 @@ final class AudioFileRecorder: NSObject, ObservableObject {
         }
     }
 
-    static func makeRecordingURL() -> URL {
-        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    static var directory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Recordings", isDirectory: true)
+    }
+
+    static func makeRecordingURL() -> URL {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("\(UUID().uuidString).m4a")
     }

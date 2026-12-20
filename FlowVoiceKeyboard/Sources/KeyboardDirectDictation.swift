@@ -116,7 +116,7 @@ final class KeyboardDirectDictation {
             self.realtime = nil
         }
         let directory = AppGroupConstants.containerURL ?? FileManager.default.temporaryDirectory
-        let url = directory.appendingPathComponent("keyboard-dictation.wav")
+        let url = directory.appendingPathComponent("keyboard-dictation-\(UUID().uuidString).wav")
         try WAVWriter.write(pcm16le: pcm, sampleRate: Int(WebAudioCapture.sampleRate), to: url)
         return (url, max(duration, 0.4), pcm, realtimeText)
     }

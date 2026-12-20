@@ -1,8 +1,6 @@
 import Foundation
 
-/// Reads and writes secrets through the shared Keychain, then mirrors them into
-/// the App Group so the keyboard can still load the ElevenLabs key when
-/// Flarestore rewrites keychain access groups.
+/// Migrate the previous shared preference only after verifying Keychain access.
 public final class SharedSecretStore: SecretStore, @unchecked Sendable {
     public static let elevenLabsAPIKeyDefaultsKey = "secrets.elevenlabs.apiKey"
 
@@ -25,33 +23,34 @@ public final class SharedSecretStore: SecretStore, @unchecked Sendable {
     public func set(_ value: String, account: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        try? keychain.set(value, account: account)
+        try verifiedWrite(value, account: account)
+    }
+
+    private func verifiedWrite(_ value: String, account: String) throws {
+        try keychain.set(value, account: account)
+        guard try keychain.get(account: account) == value else { throw SecretStoreError.invalidData }
         if account == KeychainAccount.elevenLabsAPIKey {
-            defaults.set(value, forKey: Self.elevenLabsAPIKeyDefaultsKey)
-            defaults.synchronize()
+            defaults.removeObject(forKey: Self.elevenLabsAPIKeyDefaultsKey)
         }
     }
 
     public func get(account: String) throws -> String? {
         lock.lock()
         defer { lock.unlock() }
-        if let value = try? keychain.get(account: account),
-           !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let existing = try keychain.get(account: account)
+        if account == KeychainAccount.elevenLabsAPIKey,
+           let legacy = defaults.string(forKey: Self.elevenLabsAPIKeyDefaultsKey), !legacy.isEmpty {
+            let value = existing ?? legacy
+            try verifiedWrite(value, account: account)
             return value
         }
-        if account == KeychainAccount.elevenLabsAPIKey {
-            let fallback = defaults.string(forKey: Self.elevenLabsAPIKeyDefaultsKey)
-            if let fallback, !fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return fallback
-            }
-        }
-        return nil
+        return existing
     }
 
     public func delete(account: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        try? keychain.delete(account: account)
+        try keychain.delete(account: account)
         if account == KeychainAccount.elevenLabsAPIKey {
             defaults.removeObject(forKey: Self.elevenLabsAPIKeyDefaultsKey)
             defaults.synchronize()
