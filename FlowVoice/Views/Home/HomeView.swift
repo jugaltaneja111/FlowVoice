@@ -422,9 +422,9 @@ private struct RewriteSheet: View {
                     Button("Copy result") { UIPasteboard.general.string = draft }
                 }
                 if let pair = suggestion {
-                    Section("Suggested correction") {
+                    Section {
                         Toggle("Remember “\(pair.spoken)” as “\(pair.preferred)”", isOn: $learn)
-                    } footer: {
+                    } header: { Text("Suggested correction") } footer: {
                         Text("Adds this spoken form to My Voice when you save. Review it before enabling.")
                     }
                 }
