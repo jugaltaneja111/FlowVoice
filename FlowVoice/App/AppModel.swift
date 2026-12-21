@@ -207,6 +207,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func importKeyboardHistory() {
+        let defaults = AppGroupConstants.sharedDefaults
+        if defaults.bool(forKey: KeyboardHistoryInbox.failureKey) {
+            lastError = "A keyboard entry could not be saved. Check Full Access and available storage."
+            defaults.removeObject(forKey: KeyboardHistoryInbox.failureKey)
+        }
+        guard let root = AppGroupConstants.containerURL, let context = modelContext else { return }
+        let inbox = KeyboardHistoryInbox(root: root)
+        do {
+            for id in try inbox.pendingIDs() {
+                do {
+                    let query = FetchDescriptor<DictationRecord>(predicate: #Predicate { $0.id == id })
+                    if try context.fetch(query).isEmpty {
+                        let row = try inbox.read(id)
+                        context.insert(DictationRecord(id: id, rawText: row.rawText, cleanedText: row.cleanedText,
+                            languageCode: row.languageCode, tone: row.tone, engine: row.engine,
+                            durationSeconds: row.durationSeconds, wordCount: row.wordCount, createdAt: row.createdAt))
+                    }
+                    guard saveChanges(context) else { return }
+                    try inbox.acknowledge(id)
+                } catch {
+                    lastError = "A keyboard entry is pending. FlowVoice will retry when reopened."
+                }
+            }
+        } catch { lastError = error.localizedDescription }
+    }
+
     @discardableResult
     func persistDictation(
         raw: String,
@@ -214,6 +241,7 @@ final class AppModel: ObservableObject {
         duration: TimeInterval,
         engine: AIEngineKind
     ) -> Bool {
+        guard KeyboardHistoryInbox.enabled else { return true }
         guard let modelContext else { return false }
         let record = DictationRecord(
             rawText: raw,
@@ -292,9 +320,12 @@ final class AppModel: ObservableObject {
     private func transcribePendingKeyboardAudio(_ fileURL: URL) async {
         publishPhase(.processing, partial: "Cleaning up...")
         do {
+            let asset = AVURLAsset(url: fileURL)
+            let seconds = (try? await asset.load(.duration))?.seconds ?? 0
+            let duration = seconds.isFinite && seconds > 0 ? seconds : 0
             let processed = try await transcribeAndClean(
                 fileURL: fileURL,
-                duration: 1,
+                duration: duration,
                 language: ipcStore.loadSnapshot().languageCode,
                 tone: ipcStore.loadSnapshot().tone,
                 context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
@@ -303,7 +334,7 @@ final class AppModel: ObservableObject {
             guard persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
-                duration: 1,
+                duration: duration,
                 engine: processed.engine
             ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
             try? FileManager.default.removeItem(at: fileURL)

@@ -4,6 +4,7 @@ import FlowVoiceCore
 
 @main
 struct FlowVoiceApp: App {
+    @AppStorage("flowvoice.appearance") private var appearance = "system"
     @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     private let container: ModelContainer?
@@ -22,15 +23,17 @@ struct FlowVoiceApp: App {
             RootTabView()
                 .modelContainer(container)
                 .environmentObject(model)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
                 .onOpenURL { url in
                     model.handleOpenURL(url)
                 }
                 .onAppear {
+                    model.importKeyboardHistory()
                     consumeIntentFlags()
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
+                        model.importKeyboardHistory()
                         consumeIntentFlags()
                         model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()
                         Task { await model.processKeyboardCommandIfNeeded() }

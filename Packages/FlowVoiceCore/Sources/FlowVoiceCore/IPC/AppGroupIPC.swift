@@ -671,3 +671,51 @@ public final class DarwinNotificationObserver {
     }
 }
 #endif
+
+// One atomic file per session keeps the extension independent of SwiftData.
+// Acknowledge only after the main app has committed the record.
+public struct KeyboardHistoryInbox {
+    public static let disabledKey = "flowvoice.history.disabled"
+    public static let failureKey = "flowvoice.history.writeFailed"
+    public static var enabled: Bool { !AppGroupConstants.sharedDefaults.bool(forKey: disabledKey) }
+    private let directory: URL
+
+    public init(root: URL) {
+        directory = root.appendingPathComponent("KeyboardHistory", isDirectory: true)
+    }
+
+    private func url(_ id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString + ".json")
+    }
+
+    public func enqueue(_ item: DictationRecordDTO) throws {
+        guard !item.cleanedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let bytes = try JSONEncoder().encode(item)
+        #if os(iOS)
+        try bytes.write(to: url(item.id), options: [.atomic, .completeFileProtection])
+        #else
+        try bytes.write(to: url(item.id), options: .atomic)
+        #endif
+    }
+
+    public func pendingIDs() throws -> [UUID] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: directory.path) else { return [] }
+        return try fm.contentsOfDirectory(atPath: directory.path).compactMap { file in
+            guard file.hasSuffix(".json") else { return nil }
+            return UUID(uuidString: String(file.dropLast(5)))
+        }
+    }
+
+    public func read(_ id: UUID) throws -> DictationRecordDTO {
+        let row = try JSONDecoder().decode(DictationRecordDTO.self, from: Data(contentsOf: url(id)))
+        guard row.id == id else { throw CocoaError(.fileReadCorruptFile) }
+        return row
+    }
+
+    public func acknowledge(_ id: UUID) throws {
+        try FileManager.default.removeItem(at: url(id))
+    }
+}

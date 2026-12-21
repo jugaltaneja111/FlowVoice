@@ -101,8 +101,8 @@ final class KeyboardDirectDictation {
     func finish() async throws -> (url: URL, duration: TimeInterval, pcm: Data, realtimeText: String?) {
         capture.stop()
         isRecording = false
-        try await Task.sleep(nanoseconds: 500_000_000)
         let duration = Date().timeIntervalSince(startedAt ?? Date())
+        try await Task.sleep(nanoseconds: 500_000_000)
         startedAt = nil
         guard pcm.count > 1600, !KeyboardSpeechOutcome.nearSilent(pcm) else {
             realtime?.close()
@@ -118,7 +118,7 @@ final class KeyboardDirectDictation {
         let directory = AppGroupConstants.containerURL ?? FileManager.default.temporaryDirectory
         let url = directory.appendingPathComponent("keyboard-dictation-\(UUID().uuidString).wav")
         try WAVWriter.write(pcm16le: pcm, sampleRate: Int(WebAudioCapture.sampleRate), to: url)
-        return (url, max(duration, 0.4), pcm, realtimeText)
+        return (url, max(duration, 0.01), pcm, realtimeText)
     }
 
     private func forwardRealtime(_ data: Data) {

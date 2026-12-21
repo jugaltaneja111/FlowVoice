@@ -2,6 +2,26 @@ import XCTest
 @testable import FlowVoiceCore
 
 final class AppGroupIPCTests: XCTestCase {
+    func testKeyboardHistoryReopensAndAcknowledgesOnce() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inbox = KeyboardHistoryInbox(root: root)
+        var row = DictationRecordDTO(rawText: "um hello world", cleanedText: "Hello world",
+            languageCode: "en-IN", tone: .casual, engine: .cloud, durationSeconds: 2, wordCount: 2)
+        try inbox.enqueue(row)
+        try inbox.enqueue(row)
+        let reopened = KeyboardHistoryInbox(root: root)
+        XCTAssertEqual(try reopened.pendingIDs(), [row.id])
+        let saved = try reopened.read(row.id)
+        XCTAssertEqual(saved.rawText, row.rawText)
+        XCTAssertEqual(saved.cleanedText, row.cleanedText)
+        XCTAssertEqual(saved.wordsPerMinute, 60)
+        try reopened.acknowledge(saved.id)
+        row.cleanedText = "   "
+        try inbox.enqueue(row)
+        XCTAssertTrue(try reopened.pendingIDs().isEmpty)
+    }
+
     func testCommandRoundTrip() throws {
         let command = DictationCommand(
             kind: .start,

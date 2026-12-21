@@ -27,7 +27,7 @@ struct NotesView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
-                            .tint(isRecording ? .red : FlowTheme.ink)
+                            .tint(isRecording ? .red : Color.indigo)
                         }
                     }
 

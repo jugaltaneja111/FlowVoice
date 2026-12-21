@@ -1,16 +1,21 @@
 import SwiftUI
+import UIKit
 
 enum FlowTheme {
-    static let background = Color(red: 0.969, green: 0.965, blue: 0.949) // #F7F6F2
-    static let card = Color.white
-    static let ink = Color(red: 0.12, green: 0.11, blue: 0.10)
-    static let secondary = Color(red: 0.45, green: 0.43, blue: 0.40)
-    static let lavender = Color(red: 0.486, green: 0.361, blue: 0.902) // #7C5CE6
-    static let lavenderTint = Color(red: 0.937, green: 0.918, blue: 0.988) // #EFEAFC
-    static let hairline = Color.black.opacity(0.06)
+    static let background = Color(uiColor: .systemGroupedBackground)
+    static let card = Color(uiColor: .secondarySystemGroupedBackground)
+    static let ink = Color(uiColor: .label)
+    static let secondary = Color(uiColor: .secondaryLabel)
+    static let lavender = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.74, green: 0.68, blue: 1, alpha: 1)
+            : UIColor(red: 0.35, green: 0.23, blue: 0.78, alpha: 1)
+    })
+    static let lavenderTint = lavender.opacity(0.12)
+    static let hairline = Color(uiColor: .separator).opacity(0.32)
 
-    static let backgroundDark = Color(red: 0.09, green: 0.09, blue: 0.10)
-    static let cardDark = Color(red: 0.16, green: 0.16, blue: 0.17)
+    static let backgroundDark = Color(red: 0.055, green: 0.055, blue: 0.065)
+    static let cardDark = Color(red: 0.12, green: 0.12, blue: 0.13)
 }
 
 struct FlowCard<Content: View>: View {

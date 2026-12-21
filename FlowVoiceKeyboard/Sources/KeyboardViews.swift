@@ -394,6 +394,10 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     }
 
     private func refreshSuggestions() {
+        if AppGroupConstants.sharedDefaults.object(forKey: "keyboard.suggestions") as? Bool == false {
+            suggestionBar.isHidden = true
+            return
+        }
         let before = documentContext?() ?? ""
         let word = KeyboardTypingHelpers.currentWord(before: before)
         var guesses: [String] = []
@@ -587,7 +591,7 @@ final class KeyboardListeningView: UIView {
         statusLabel.textColor = theme.text
         routeLabel.textColor = theme.secondary
         previewLabel.textColor = theme.text
-        waveform.dotColor = theme.text
+        waveform.dotColor = theme.isDark ? UIColor(red: 0.78, green: 0.72, blue: 1, alpha: 1) : .systemIndigo
         retryButton.backgroundColor = theme.closeFill
         retryButton.setTitleColor(theme.text, for: .normal)
     }
@@ -607,7 +611,7 @@ final class KeyboardListeningView: UIView {
                 previewLabel.isHidden = false
             }
         case .processing:
-            statusLabel.text = "Cleaning up..."
+            statusLabel.text = "Transcribing…"
             routeLabel.text = snapshot.inputRouteName.isEmpty ? "iPhone Microphone" : snapshot.inputRouteName
             waveform.isAnimating = true
             waveform.level = 0.35
@@ -736,7 +740,7 @@ final class DotWaveformView: UIView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for _ in 0..<10 {
+        for _ in 0..<17 {
             let dot = UIView()
             dot.backgroundColor = .white
             dot.layer.cornerRadius = 3
@@ -750,23 +754,31 @@ final class DotWaveformView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let count = CGFloat(dots.count)
-        let spacing: CGFloat = 8
-        let total = count * 6 + (count - 1) * spacing
+        let spacing: CGFloat = 5
+        let total = count * 4 + (count - 1) * spacing
         var x = (bounds.width - total) / 2
         for (index, dot) in dots.enumerated() {
-            let wave = isAnimating ? (0.35 + 0.65 * abs(sin(phase + CGFloat(index) * 0.45))) : 0.35
-            let amplitude = max(0.25, min(1, level == 0 ? wave : (0.3 + level * wave)))
-            let size = 4 + amplitude * 6
-            dot.frame = CGRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
-            dot.layer.cornerRadius = size / 2
-            x += 6 + spacing
+            let moving = isAnimating && !UIAccessibility.isReduceMotionEnabled
+            let wave = moving ? abs(sin(phase + CGFloat(index) * 0.49)) : 0.45
+            let envelope = 1 - abs(CGFloat(index) - 8) / 12
+            let amplitude = moving ? min(1, max(0, level) * 2) : 0.25
+            let height = 4 + envelope * amplitude * (9 + 15 * wave)
+            dot.frame = CGRect(x: x, y: (bounds.height - height) / 2, width: 4, height: height)
+            dot.layer.cornerRadius = 2
+            x += 4 + spacing
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateAnimation()
+    }
+
     private func updateAnimation() {
-        if isAnimating {
+        if isAnimating && window != nil && !UIAccessibility.isReduceMotionEnabled {
             if displayLink == nil {
                 let link = CADisplayLink(target: self, selector: #selector(tick))
+                link.preferredFramesPerSecond = 30
                 link.add(to: .main, forMode: .common)
                 displayLink = link
             }
