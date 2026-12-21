@@ -350,7 +350,9 @@ struct HomeView: View {
                 engine: processed.engine
             ) else { status = "Unsaved"; return }
             try? FileManager.default.removeItem(at: result.url)
-            if let note = model.router.lastSpeechFallbackNote() {
+            if processed.skippedCleanup {
+                status = "Transcript saved. Cloud cleanup needs a separate text provider key. Choose Auto in Settings → Text cleanup to allow local cleanup."
+            } else if let note = model.router.lastSpeechFallbackNote() {
                 status = note
             } else {
                 status = "Inserted cleaned dictation."

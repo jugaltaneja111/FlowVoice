@@ -265,7 +265,11 @@ struct SettingsView: View {
                     }
                 }
             }
-            Section { Text(model.router.routingDecision().reason) }
+            Section {
+                Text(model.router.routingDecision().reason)
+            } footer: {
+                Text("ElevenLabs handles speech. Cloud text cleanup uses a separate provider key. Auto allows on-device cleanup when that key is missing. Cloud Only keeps the original dictation without cleanup if the key is missing.")
+            }
         }.navigationTitle("Text cleanup")
     }
 

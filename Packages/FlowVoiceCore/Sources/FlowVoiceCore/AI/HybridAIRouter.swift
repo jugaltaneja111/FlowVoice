@@ -139,6 +139,16 @@ public final class HybridAIRouter: @unchecked Sendable {
         return try await localCleanup.cleanup(request)
     }
 
+    /// A missing text credential must not discard successful speech recognition.
+    /// Keep Cloud Only strict by skipping cleanup instead of switching providers.
+    public func cleanupDictation(_ request: CleanupRequest) async throws -> CleanupResult? {
+        do {
+            return try await cleanup(request)
+        } catch FlowVoiceAIError.missingAPIKey {
+            return nil
+        }
+    }
+
     public func activeCleanupEngineLabel() -> String {
         let decision = routingDecision()
         if decision.useCloud {

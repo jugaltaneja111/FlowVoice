@@ -215,7 +215,7 @@ public enum FlowVoiceAIError: Error, LocalizedError, Sendable, Equatable {
         case .offline:
             return "The device is offline."
         case .missingAPIKey:
-            return "No cloud API key is configured."
+            return "The cloud text provider needs its own API key. Check Settings → Text cleanup. The ElevenLabs key is for speech."
         case .cloudOnlyUnavailable(let reason):
             return "Cloud-only mode cannot continue: \(reason)"
         case .onDeviceUnavailable(let reason):
