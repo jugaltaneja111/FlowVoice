@@ -1,0 +1,11 @@
+# FlowVoice Windows 0.3 source preview
+
+On Windows 11 x64 with the .NET 10 SDK, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
+
+Use your own ElevenLabs Global key in Settings. Audio stays in memory until Finish. Finish sends audio to Scribe v3 for transcription. Cancel discards the recording before submission. Finish before 10 minutes or the clip is discarded. History and preferences use local SQLite with Windows user protection. Disabling history stops new entries. The latest result remains in memory until replaced or the app exits.
+
+Test on a non-sensitive Notepad document first. Press Ctrl+Alt+Space twice to dictate. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Multiline results are offered for copying. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
+
+Enable local meeting suggestions in Settings. Try a Teams Meeting join window. Detection samples foreground app and selected window titles locally. No calendar, screenshot capture or automated recording. Notetaker captures the microphone only. Ask participants before starting. The 10-minute cooldown limits repeat prompts.
+
+Windows cloud account, sync, system audio and installer are outside this preview. The example CI file is inactive. Before merging isolate the existing iOS release workflow from Windows-only changes.
