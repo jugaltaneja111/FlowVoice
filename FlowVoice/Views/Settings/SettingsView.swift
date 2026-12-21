@@ -87,6 +87,14 @@ struct SettingsView: View {
                                 Text(region.displayName).tag(region)
                             }
                         }
+                        .onChange(of: model.settings.elevenLabs.region) { _, _ in
+                            elevenLabsStatus = "Region changed. Test the connection again."
+                        }
+                        Text("Use Global for a standard account. India is a separate Enterprise workspace with its own keys.")
+                            .font(.footnote).foregroundStyle(FlowTheme.secondary)
+                        LabeledContent("Last keyboard transcription",
+                            value: AppGroupConstants.sharedDefaults.string(forKey: KeyboardSpeechOutcome.lastProviderKey) ?? "No result yet")
+                            .font(.footnote)
                         Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
                             ForEach(ElevenLabsKeyboardMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
@@ -308,16 +316,20 @@ struct SettingsView: View {
     }
 
     private func testElevenLabs() async {
-        guard saveElevenLabsKey() else { return }
+        let key = elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { elevenLabsStatus = "Enter a key first."; return }
+        let region = model.settings.elevenLabs.region
         isTestingElevenLabs = true
         defer { isTestingElevenLabs = false }
         do {
-            elevenLabsStatus = try await ElevenLabsClient().testConnection(
-                apiKey: elevenLabsKey,
-                region: model.settings.elevenLabs.region
-            )
+            let result = try await ElevenLabsClient().testConnection(apiKey: key, region: region)
+            guard region == model.settings.elevenLabs.region, key == elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            if saveElevenLabsKey() { elevenLabsStatus = result }
         } catch {
-            elevenLabsStatus = error.localizedDescription
+            guard region == model.settings.elevenLabs.region else { return }
+            if case ScribeAccountError.rejected = error, region != .global {
+                elevenLabsStatus = "Key rejected in " + region.displayName + ". For a standard account, select Global and test again."
+            } else { elevenLabsStatus = error.localizedDescription }
         }
     }
 

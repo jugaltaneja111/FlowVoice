@@ -2,6 +2,31 @@ import XCTest
 @testable import FlowVoiceCore
 
 final class ElevenLabsSettingsTests: XCTestCase {
+    func testSilentOrEmptyCapture() {
+        XCTAssertTrue(KeyboardSpeechOutcome.nearSilent(Data()))
+        XCTAssertTrue(KeyboardSpeechOutcome.nearSilent(Data(repeating: 0, count: 32000)))
+        XCTAssertTrue(KeyboardSpeechOutcome.nearSilent(Data([255, 255, 0])))
+        XCTAssertFalse(KeyboardSpeechOutcome.nearSilent(Data([0, 128])))
+        XCTAssertFalse(KeyboardSpeechOutcome.nearSilent(Data([80, 0])))
+    }
+
+    func testNoSpeechIsNotAProviderFailure() {
+        XCTAssertTrue(KeyboardSpeechOutcome.isEmpty(FlowVoiceAIError.emptyTranscript))
+        XCTAssertTrue(KeyboardSpeechOutcome.isEmpty(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        XCTAssertFalse(KeyboardSpeechOutcome.isEmpty(ScribeAccountError.rejected))
+        XCTAssertFalse(KeyboardSpeechOutcome.isEmpty(URLError(.timedOut)))
+    }
+
+    func testInvalidKeyIsRedactedAndDistinctFromPermissions() throws {
+        let url = URL(string: "https://example.com")!
+        let response = HTTPURLResponse(url: url, statusCode: 400, httpVersion: nil, headerFields: nil)!
+        let body = Data(#"{"detail":{"code":"invalid_api_key","request_id":"private-value"}}"#.utf8)
+        XCTAssertThrowsError(try ElevenLabsClient.throwIfNeeded(data: body, response: response)) { error in
+            guard case ScribeAccountError.rejected = error else { return XCTFail("Unexpected error") }
+            XCTAssertFalse(error.localizedDescription.contains("private-value"))
+        }
+    }
+
     private struct Denied: SecretStore {
         let status: Int32
         func get(account: String) throws -> String? { throw SecretStoreError.unexpectedStatus(status) }

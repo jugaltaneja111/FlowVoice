@@ -310,3 +310,36 @@ public enum SpeechEngineResolver {
         )
     }
 }
+
+public enum KeyboardSpeechOutcome {
+    public static let lastProviderKey = "keyboard.lastSuccessfulSpeechProvider"
+
+    public static func isEmpty(_ error: Error) -> Bool {
+        if case FlowVoiceAIError.emptyTranscript = error { return true }
+        let ns = error as NSError
+        return (ns.domain == "kAFAssistantErrorDomain" && ns.code == 1110)
+            || ["no speech detected", "no speech was captured", "no speech recognised", "no speech recognized"]
+                .contains(ns.localizedDescription.lowercased().trimmingCharacters(in: .punctuationCharacters))
+    }
+
+    // Only reject near-zero PCM (16-bit little-endian). Leave quiet speech to recognition.
+    public static func nearSilent(_ pcm: Data) -> Bool {
+        pcm.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+            for offset in stride(from: 0, to: bytes.count - 1, by: 2) {
+                let sample = Int16(bitPattern: UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8))
+                if abs(Int(sample)) > 32 { return false }
+            }
+            return true
+        }
+    }
+}
+
+public enum ScribeAccountError: LocalizedError {
+    case rejected, restricted
+    public var errorDescription: String? {
+        switch self {
+        case .rejected: return "ElevenLabs rejected the key for this workspace. Check API region and key."
+        case .restricted: return "This key cannot read account information. Check key permissions. Speech access may differ."
+        }
+    }
+}

@@ -297,7 +297,8 @@ final class AppModel: ObservableObject {
                 duration: 1,
                 language: ipcStore.loadSnapshot().languageCode,
                 tone: ipcStore.loadSnapshot().tone,
-                context: ipcStore.loadCommand()?.context ?? settings.defaultContext
+                context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
+                keyboard: true
             )
             guard persistDictation(
                 raw: processed.raw,
@@ -317,6 +318,10 @@ final class AppModel: ObservableObject {
             DarwinNotifier.post(DarwinNotificationName.result)
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
+            if KeyboardSpeechOutcome.isEmpty(error) {
+                ipcStore.clearPendingKeyboardAudio()
+                return endSilentKeyboardSession(fileURL)
+            }
             publishFailure(error.localizedDescription)
         }
     }
@@ -378,7 +383,7 @@ final class AppModel: ObservableObject {
     private func finishKeyboardDictation() async {
         stopMeterPublishing()
         guard let result = recorder.stop() else {
-            publishFailure("No audio was captured.")
+            endSilentKeyboardSession(nil)
             return
         }
         publishPhase(.processing, partial: "Cleaning up...")
@@ -388,7 +393,8 @@ final class AppModel: ObservableObject {
                 duration: result.duration,
                 language: ipcStore.loadSnapshot().languageCode,
                 tone: ipcStore.loadSnapshot().tone,
-                context: ipcStore.loadCommand()?.context ?? settings.defaultContext
+                context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
+                keyboard: true
             )
             guard persistDictation(
                 raw: processed.raw,
@@ -408,8 +414,22 @@ final class AppModel: ObservableObject {
             DarwinNotifier.post(DarwinNotificationName.result)
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
+            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentKeyboardSession(result.url) }
             publishFailure(error.localizedDescription)
         }
+    }
+
+    private func endSilentKeyboardSession(_ url: URL?) {
+        if let url { try? FileManager.default.removeItem(at: url) }
+        var state = ipcStore.loadSnapshot()
+        state.phase = .idle
+        state.finalText = ""
+        state.partialText = ""
+        state.errorMessage = nil
+        state.audioLevel = 0
+        state.updatedAt = Date()
+        ipcStore.saveSnapshot(state)
+        DarwinNotifier.post(DarwinNotificationName.state)
     }
 
     func transcribeAndClean(
@@ -417,7 +437,8 @@ final class AppModel: ObservableObject {
         duration: TimeInterval,
         language: String,
         tone: ToneStyle,
-        context: ContextPreset
+        context: ContextPreset,
+        keyboard: Bool = false
     ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult]) {
         let languageCode = LanguageCatalog.sanitizedLanguageCode(language)
         let hints = router.dictionaryHints(from: dictionaryEntries())
@@ -430,6 +451,7 @@ final class AppModel: ObservableObject {
                 diarize: false
             )
         )
+        guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
         let cleanup = try await router.cleanup(
             CleanupRequest(
                 rawText: transcription.text,
@@ -440,6 +462,10 @@ final class AppModel: ObservableObject {
                 languageCode: languageCode
             )
         )
+        if keyboard {
+            guard !cleanup.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
+            AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
+        }
         return (transcription.text, cleanup.text, cleanup.engine, transcription.segments)
     }
 
