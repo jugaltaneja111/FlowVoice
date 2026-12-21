@@ -1,4 +1,4 @@
-## FlowVoice 1.4.0 • Build 10
+## FlowVoice 1.4.0 • Build 11
 
 - Direct keyboard dictations join app history on the next app open. Save history is on by default and can be disabled under Keyboard & history.
 - Search original and cleaned text across dates, expand a dictation to compare versions, and copy, share, read aloud or delete it.

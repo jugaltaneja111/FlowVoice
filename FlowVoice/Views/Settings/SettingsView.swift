@@ -52,6 +52,7 @@ struct SettingsView: View {
                     NavigationLink { DataSafetyView() } label: {
                         Label("Backup, restore & storage", systemImage: "externaldrive")
                     }
+                    LabeledContent("Version", value: "\(FlowVoiceCore.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
                     NavigationLink { diagnostics } label: { Label("Diagnostics", systemImage: "stethoscope") }
                 }
             }
