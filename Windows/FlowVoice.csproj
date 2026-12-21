@@ -5,12 +5,19 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <Version>0.3.0</Version>
+    <Version>0.3.1</Version>
+    <ApplicationIcon>FlowVoice.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1"/>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.1"/>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.1"/>
     <Resource Include="../FlowVoice/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" Link="Icon.png"/>
+  </ItemGroup>
+  <Target Name="CreateFlowVoiceIcon" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\MakeIcon.ps1&quot;"/>
+  </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="FlowVoice.ico" LogicalName="FlowVoice.ico" />
   </ItemGroup>
 </Project>

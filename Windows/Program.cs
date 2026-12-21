@@ -14,10 +14,12 @@ using NAudio.Wave;
 using Forms=System.Windows.Forms;
 
 namespace FlowVoice;
-sealed class Program : Application {
+sealed partial class Program : Application {
     [STAThread] static int Main(string[] args) {
         if(args.Contains("--check")) {
             try {
+                using var logo=TrayLogo();
+                if(logo.Width<16 || Chord.Read("6:68").ToString()!="Ctrl + Shift + D" || new Chord(0,65).Valid || Chord.Read("bad")!=Chord.Default)return 4;
                 using var check=new Store(true);
                 check.Put("entry-1","sample");
                 if(check.Get(check.Entries().Single())!="sample") return 1;
@@ -31,7 +33,8 @@ sealed class Program : Application {
             } catch(Exception e) { File.WriteAllText("check-error.txt",e.ToString()); return 3; }
         }
         using var mutex=new Mutex(true,@"Local\FlowVoiceDesktopPreview",out var first);
-        if(!first) return 0;
+        using var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlowVoiceReopen");
+        if(!first) {reopen.Set();return 0;}
         try { return new Program().Run(); }
         catch(Exception e) { MessageBox.Show(e.Message,"FlowVoice"); return 1; }
     }
@@ -45,7 +48,7 @@ sealed class Program : Application {
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(400)};
     readonly Brush ink=Paint("#222336"),purple=Paint("#6051D9"),muted=Paint("#686982");
     static Brush Paint(string c)=>(Brush)new BrushConverter().ConvertFromString(c)!;
-    string page="Home",prompt="",last="",notice="",hotkey="Ctrl + Alt + Space",recordStyle="";
+    string page="Home",prompt="",last="",notice="",recordStyle="";
     DateTime since,until,snooze;
     bool hover,busy,note,cancel,exiting,stopping;
     nint handle,source;
@@ -77,6 +80,12 @@ sealed class Program : Application {
     protected override void OnStartup(StartupEventArgs e) {
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
         MainWindow=main;
+        var signal=EventWaitHandle.OpenExisting(@"Local\FlowVoiceReopen");
+        ThreadPool.RegisterWaitForSingleObject(signal,(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{
+            if(exiting)return;
+            if(main.WindowState==WindowState.Minimized)main.WindowState=WindowState.Normal;
+            main.Show();main.Activate();
+        })),null,Timeout.Infinite,false);
         main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
         main.Background=Paint("#F5F5FB");main.FontFamily=new FontFamily("Segoe UI");
         var root=new DockPanel{Margin=new Thickness(16)};
@@ -85,7 +94,7 @@ sealed class Program : Application {
             Child=new ScrollViewer{Content=content,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
         main.Content=root;
         main.Closing+=(_,args)=>{if(!exiting){args.Cancel=true;main.Hide();}};
-        tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??System.Drawing.SystemIcons.Application;
+        tray.Icon=TrayLogo();
         tray.Text="FlowVoice";tray.Visible=true;
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("Open FlowVoice",null,(_,_)=>Open("Home"));
@@ -97,30 +106,38 @@ sealed class Program : Application {
         Draw();bar.Show();
         handle=new WindowInteropHelper(bar).Handle;
         HwndSource.FromHwnd(handle)!.AddHook(Hook);
-        if(!Desktop.RegisterHotKey(handle,1,0x4003,32)) hotkey="Shortcut busy · use the floating mic";
+        chord=Chord.Read(store.Get("shortcut"));
+        ApplyShortcut(chord,false);
         timer.Tick+=(_,_)=>Tick();timer.Start();
         Open(store.Get("key")==""?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
-        if(msg==0x312){handled=true;Toggle(false);}
+        if(msg==0x312 && activeId!=0 && w==activeId){handled=true;if(!capturing)Toggle(false);}
         return 0;
+    }
+    static System.Drawing.Icon TrayLogo() {
+        using var stream=typeof(Program).Assembly.GetManifestResourceStream("FlowVoice.ico")!;
+        using var sourceIcon=new System.Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize);
+        return (System.Drawing.Icon)sourceIcon.Clone();
     }
     void Quit() {
         exiting=true;timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();wav?.Dispose();
-        Desktop.UnregisterHotKey(handle,1);tray.Dispose();store.Dispose();Shutdown();
+        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {page=name;Render();main.Show();main.WindowState=WindowState.Normal;main.Activate();}
     void Render() {
+        capturing=false;
         nav.Children.Clear();content.Children.Clear();
         nav.Children.Add(new Image{Source=main.Icon,Width=48,Height=48,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(8)});
         nav.Children.Add(Text("FlowVoice",23,ink,true));
-        nav.Children.Add(Text("WINDOWS    /    0.3",11,muted));
+        nav.Children.Add(Text("WINDOWS    /    0.3.1",11,muted));
         foreach(string item in new[]{"Home","Notetaker","Dictionary","Snippets","Style","Settings"})
             nav.Children.Add(Btn(item,()=>Open(item),item==page));
         nav.Children.Add(Btn("Quit",Quit));
         content.Children.Add(Text(page=="Home"?"Your dictations":page,29,ink,true));
         if(page=="Settings") {
+            ShortcutEditor();
             content.Children.Add(Text("ElevenLabs   /   Global",18,ink,true));
             content.Children.Add(Text("Only recordings you start and finish are sent to ElevenLabs. The API key and history are protected locally for this Windows account. Closing the window keeps the tray running.",14,muted));
             var key=new PasswordBox{Margin=new Thickness(6),Padding=new Thickness(10),Password=store.Get("key")};
@@ -130,7 +147,7 @@ sealed class Program : Application {
             content.Children.Add(detect);content.Children.Add(save);
             content.Children.Add(Btn("Save settings",()=>{store.Put("key",key.Password.Trim());store.Put("save",save.IsChecked==true?"yes":"no");
                 store.Put("detect",detect.IsChecked==true?"yes":"no");prompt="";Draw();Open("Home");},true));
-            content.Children.Add(Text("Press "+hotkey+" to start or finish. Choose Quit in the tray to exit.",14,muted));
+            content.Children.Add(Text("Shortcut changes save immediately. Choose Quit in the tray to exit.",14,muted));
             return;
         }
         if(page is "Dictionary" or "Snippets" or "Style") {
@@ -145,7 +162,7 @@ sealed class Program : Application {
             content.Children.Add(box);content.Children.Add(Btn("Save",()=>{store.Put(page,box.Text);if(page=="Style") store.Put("mode",(string)modes.SelectedItem);Open("Home");},true));return;
         }
         bool notes=page=="Notetaker";
-        content.Children.Add(Text(notes?"Microphone only. No computer audio. Get consent before recording. Finish within 10 minutes or the recording is discarded.":"Start from any text field with "+hotkey+". Finish to transcribe using ElevenLabs. Finish within 10 minutes or the recording is discarded.",15,muted));
+        content.Children.Add(Text(notes?"Microphone only. No computer audio. Get consent before recording. Finish within 10 minutes or the recording is discarded.":(activeId==0?"Choose another shortcut in Settings or use the floating mic.":"Start from a text field with "+hotkey+".")+" Finish to transcribe using ElevenLabs. Finish within 10 minutes or the recording is discarded.",15,muted));
         content.Children.Add(Btn(mic!=null?"Finish recording":notes?"Record microphone note":"Dictate here",()=>Toggle(notes),true));
         if(last!="") {content.Children.Add(Text(last,16,ink));content.Children.Add(Btn("Copy latest",()=>Copy(last)));}
         var search=new TextBox{Padding=new Thickness(10),Margin=new Thickness(6)};
