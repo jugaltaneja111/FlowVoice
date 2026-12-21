@@ -1,4 +1,7 @@
-## FlowVoice 2.0.0 • Build 16
+## FlowVoice 2.0.0 • Build 17
+
+- Save successful shortcut dictations in Dictation when history is enabled.
+- For recording without opening FlowVoice use Record Audio → Transcribe Audio with ElevenLabs → Copy to Clipboard. Keep clips under a minute.
 
 - Dictate with ElevenLabs in Shortcuts. Finish in FlowVoice to pass text to the next action.
 - Set Keyboard Style from app automations. Choose My default on close.

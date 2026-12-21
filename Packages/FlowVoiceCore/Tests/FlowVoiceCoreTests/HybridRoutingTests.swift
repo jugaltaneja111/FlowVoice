@@ -133,6 +133,14 @@ final class HybridRoutingTests: XCTestCase {
         XCTAssertEqual(report.activeDays, 2)
     }
 
+    func testShortcutClipDuration() {
+        for seconds in [0.0, -1, .nan, .infinity, 61] {
+            XCTAssertFalse(FlowVoiceSettings.acceptsShortcutClip(seconds: seconds))
+        }
+        XCTAssertTrue(FlowVoiceSettings.acceptsShortcutClip(seconds: 60))
+        XCTAssertTrue(FlowVoiceSettings.acceptsShortcutClip(seconds: 1))
+    }
+
     func testShortcutPrivacyAndPreferences() throws {
         var settings = FlowVoiceSettings()
         XCTAssertFalse(settings.allowsShortcutSpeech)

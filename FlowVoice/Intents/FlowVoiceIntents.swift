@@ -1,5 +1,6 @@
 import AppIntents
 import AVFoundation
+import UniformTypeIdentifiers
 import UIKit
 import Foundation
 import FlowVoiceCore
@@ -101,7 +102,7 @@ private struct CaptureIssue: LocalizedError {
 
 struct DictateElevenLabsIntent: AppIntent {
     static var title: LocalizedStringResource = "Dictate with ElevenLabs"
-    static var description = IntentDescription("Record in FlowVoice for up to 60 seconds. Finish to send the clip to ElevenLabs and return text. No history entry.")
+    static var description = IntentDescription("Record in FlowVoice for up to 60 seconds. Finish to send the clip to ElevenLabs and return text. Saves to Dictation when history is enabled.")
     static var openAppWhenRun = true
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     @Parameter(title: "Style", default: .preferred) var style: ShortcutStyle
@@ -153,6 +154,21 @@ struct DictateElevenLabsIntent: AppIntent {
         try Task.checkCancellation()
         guard model.settingsStore.load().allowsShortcutSpeech else { throw CancellationError() }
         model.shortcutStatus = "Transcribing"
+        let output = try await ShortcutSpeech.transcribe(url: url, duration: clip.duration, model: model,
+            settings: settings, style: style, key: key)
+        return .result(value: output)
+    }
+}
+
+@MainActor
+private enum ShortcutSpeech {
+    static func transcribe(url: URL, duration: TimeInterval, model: AppModel, settings: FlowVoiceSettings,
+                           style: ShortcutStyle, key: String) async throws -> String {
+        try Task.checkCancellation()
+        let current = model.settingsStore.load()
+        guard current.allowsShortcutSpeech, current.elevenLabs.region == settings.elevenLabs.region else {
+            throw CaptureIssue("Speech settings changed. Check ElevenLabs and privacy settings before retrying.")
+        }
         let result = try await ElevenLabsClient().transcribeBatch(settings: settings.elevenLabs, apiKey: key,
             fileURL: url, mimeType: "audio/m4a", languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
             diarize: false, keyterms: model.router.dictionaryHints(from: model.dictionaryEntries()))
@@ -161,6 +177,58 @@ struct DictateElevenLabsIntent: AppIntent {
                                tone: settings.defaultTone, context: settings.defaultContext)
         let text = await plan.cleanLocally(dictionary: model.dictionaryEntries(), snippets: model.snippets(),
                                           language: settings.languageCode, instructions: settings.writingInstructions)
+        try Task.checkCancellation()
+        guard model.persistDictation(raw: result.text, cleaned: text, duration: duration, engine: .cloud) else {
+            throw CaptureIssue("Transcription completed but history could not be saved. Check storage in FlowVoice.")
+        }
+        return text
+    }
+}
+
+struct TranscribeFlowAudioIntent: AppIntent {
+    static var title: LocalizedStringResource = "Transcribe Audio with ElevenLabs"
+    static var description = IntentDescription("Send up to 60 seconds from Record Audio to ElevenLabs. Return text and save to Dictation when history is enabled.")
+    static var openAppWhenRun = false
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @Parameter(title: "Audio", supportedContentTypes: [.audio]) var audio: IntentFile
+    @Parameter(title: "Style", default: .preferred) var style: ShortcutStyle
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        guard let model = AppModel.current else { throw CaptureIssue("Open FlowVoice once to finish setup.") }
+        let settings = model.settingsStore.load()
+        guard settings.allowsShortcutSpeech else {
+            throw CaptureIssue("Choose ElevenLabs in Transcription. Privacy Mode and On-Device Only block this shortcut.")
+        }
+        guard let key = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !key.isEmpty else { throw CaptureIssue("Save an ElevenLabs key in FlowVoice first.") }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let ext = (audio.filename as NSString).pathExtension.lowercased()
+        let suffix = ["wav", "aif", "aiff", "mp3", "aac", "caf", "flac"].contains(ext) ? ext : "m4a"
+        let input = folder.appendingPathComponent("input").appendingPathExtension(suffix)
+        let access = audio.fileURL?.startAccessingSecurityScopedResource() ?? false
+        defer { if access { audio.fileURL?.stopAccessingSecurityScopedResource() } }
+        let bytes = audio.data
+        guard !bytes.isEmpty, bytes.count <= 25_000_000 else { throw CaptureIssue("Choose a non-empty recording under 25 MB.") }
+        try bytes.write(to: input, options: .completeFileProtection)
+        let asset = AVURLAsset(url: input)
+        let duration = try await asset.load(.duration).seconds
+        guard FlowVoiceSettings.acceptsShortcutClip(seconds: duration) else {
+            throw CaptureIssue("Use a recording between one and 60 seconds.")
+        }
+        let output = folder.appendingPathComponent("speech.m4a")
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw CaptureIssue("Unable to read audio. Use Record Audio in Shortcuts.")
+        }
+        session.outputURL = output
+        session.outputFileType = .m4a
+        session.metadata = []
+        await session.export()
+        guard session.status == .completed else { throw CaptureIssue("Audio conversion failed. Try Record Audio in Shortcuts.") }
+        let text = try await ShortcutSpeech.transcribe(url: output, duration: duration, model: model,
+                                                       settings: settings, style: style, key: key)
         return .result(value: text)
     }
 }

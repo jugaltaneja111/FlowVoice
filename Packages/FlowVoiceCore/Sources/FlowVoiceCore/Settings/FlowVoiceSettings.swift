@@ -7,6 +7,10 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var orderedModes: [WritingMode] {
         WritingMode.allCases.filter { favourites.contains($0) } + WritingMode.allCases.filter { !favourites.contains($0) }
     }
+    public static func acceptsShortcutClip(seconds: Double) -> Bool {
+        seconds.isFinite && seconds > 0.2 && seconds <= 60.1
+    }
+
     public var allowsShortcutSpeech: Bool {
         speechEngine == .elevenLabs && !privacyMode && hybridMode != .onDeviceOnly
     }

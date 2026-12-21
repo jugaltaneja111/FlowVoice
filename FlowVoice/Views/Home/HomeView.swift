@@ -577,7 +577,7 @@ private struct ActivitySheet: View {
                     }
                 }
                 Section("Shortcuts") {
-                    Text("Use Dictate with ElevenLabs → Copy to Clipboard for a voice shortcut. Finish in FlowVoice to return the text.")
+                    Text("For quick dictation without opening FlowVoice, use Record Audio → Transcribe Audio with ElevenLabs → Copy to Clipboard. Keep recordings under a minute. Both voice shortcuts respect your history setting.")
                     Text("Add Format Text with FlowVoice in Shortcuts. Pass text from another app and send the result to a note, draft or clipboard.")
                 }
             }
