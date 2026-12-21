@@ -1,7 +1,8 @@
 import SwiftUI
 import FlowVoiceCore
 
-struct SettingsView: View {
+@MainActor struct SettingsView: View {
+    @StateObject private var pilot = DevicePilot.shared
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var openAIKey = ""
@@ -23,6 +24,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                DevicePilotPanel(pilot: pilot)
                 Section {
                     NavigationLink { writing } label: {
                         LabeledContent { Text(model.settings.writingMode.rawValue) } label: {
