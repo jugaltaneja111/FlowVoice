@@ -1,6 +1,8 @@
 import Foundation
 
 public struct FlowVoiceSettings: Codable, Hashable, Sendable {
+    public var writingMode: WritingMode = .natural
+    public var voiceCommands = false
     public var hybridMode: HybridMode
     public var privacyMode: Bool
     public var cloudProvider: CloudProviderKind
@@ -60,6 +62,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        writingMode = try container.decodeIfPresent(WritingMode.self, forKey: .writingMode) ?? .natural
+        voiceCommands = try container.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? false
         hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
         privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai
@@ -115,5 +119,142 @@ public final class SettingsStore: @unchecked Sendable {
         if let data = try? JSONEncoder().encode(settings) {
             defaults.set(data, forKey: key)
         }
+    }
+}
+
+public enum WritingMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case natural = "Natural"
+    case professional = "Professional"
+    case chat = "WhatsApp"
+    case email = "Email"
+    case concise = "Concise"
+    case hinglish = "Hinglish"
+    case verbatim = "Verbatim"
+
+    public var id: String { rawValue }
+
+    public var instruction: String {
+        switch self {
+        case .natural: return "Follow the selected tone and context."
+        case .professional: return "Use clear, professional sentences and expand contractions."
+        case .chat: return "Write a friendly, natural chat message. Avoid a formal greeting."
+        case .email: return "Write a short email with a greeting and short paragraphs. Never invent a name or signature."
+        case .concise: return "Remove wordy introductions and redundancy. Retain every fact, date, amount and request."
+        case .hinglish: return "Keep mixed Hindi and English in Latin script. Preserve names and technical terms."
+        case .verbatim: return "Keep the speech recognizer’s text without cleanup."
+        }
+    }
+}
+
+public struct WritingPlan: Sendable {
+    public static func isFormatting(_ value: String) -> Bool { ["\n", "\n\n", "• "].contains(value) }
+    public let mode: WritingMode
+    public let text: String
+    public let tone: ToneStyle
+    public let context: ContextPreset
+    public let commandResult: String?
+
+    public init(_ input: String, mode preference: WritingMode, commands: Bool, tone: ToneStyle, context: ContextPreset) {
+        var selected = preference
+        var source = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var literal: String?
+        if commands && preference != .verbatim {
+            let normalized = source.lowercased().trimmingCharacters(in: .punctuationCharacters)
+            switch normalized {
+            case "flow new paragraph", "flow, new paragraph": literal = "\n\n"
+            case "flow new line", "flow, new line": literal = "\n"
+            case "flow bullet", "flow, bullet": literal = "• "
+            default:
+                let options: [(String, WritingMode)] = [("professional", .professional), ("email", .email),
+                    ("whatsapp", .chat), ("concise", .concise), ("hinglish", .hinglish), ("verbatim", .verbatim)]
+                for (name, option) in options {
+                    let pattern = "^flow[, ]+\\s*" + name + "[,:.\\s]+"
+                    if let match = source.range(of: pattern, options: [.regularExpression, .caseInsensitive]),
+                       match.upperBound < source.endIndex {
+                        source = String(source[match.upperBound...])
+                        selected = option
+                        break
+                    }
+                }
+            }
+        }
+        self.mode = selected
+        self.text = source
+        self.commandResult = literal
+        switch selected {
+        case .natural: self.tone = tone; self.context = context
+        case .email: self.tone = .formal; self.context = .email
+        case .professional: self.tone = .formal; self.context = .none
+        default: self.tone = .casual; self.context = .none
+        }
+    }
+
+    public func request(dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO], language: String) -> CleanupRequest {
+        var value = CleanupRequest(rawText: text, tone: tone, context: context, dictionary: dictionary,
+                                   snippets: snippets, languageCode: language)
+        value.writingMode = mode
+        return value
+    }
+
+    public func finish(_ candidate: String) -> String {
+        if let commandResult { return commandResult }
+        if mode == .verbatim { return text }
+        var result = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.isEmpty { return text }
+        switch mode {
+        case .concise:
+            for (pattern, replacement) in [(#"(?i)^(?:I just wanted to (?:say|mention) that|just a quick note to say that)\s+"#, ""),
+                (#"(?i)\bin order to\b"#, "to"), (#"(?i)\bat this point in time\b"#, "now"),
+                (#"(?i)\bdue to the fact that\b"#, "because"), (#"(?i)\bas soon as possible\b"#, "ASAP")] {
+                result = result.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+            }
+            if let first = result.first { result = first.uppercased() + String(result.dropFirst()) }
+        case .email:
+            if result.range(of: #"(?i)^(dear|hello|hi|good morning|good afternoon|good evening)\b"#, options: .regularExpression) == nil {
+                result = "Hello,\n\n" + result
+            } else if !result.contains("\n"), let comma = result.firstIndex(of: ","),
+                      result.distance(from: result.startIndex, to: comma) < 32 {
+                result = String(result[...comma]) + "\n\n" + result[result.index(after: comma)...].trimmingCharacters(in: .whitespaces)
+            }
+        case .hinglish:
+            result = Self.romanize(result)
+        default: break
+        }
+        return result.isEmpty ? text : result
+    }
+
+    static func romanize(_ input: String) -> String {
+        let common = ["कल":"kal", "है":"hai", "हैं":"hain", "को":"ko", "करना":"karna", "भेज":"bhej",
+                      "देना":"dena", "तक":"tak", "बोल":"bol", "मैं":"main", "में":"mein", "आज":"aaj",
+                      "का":"ka", "की":"ki", "और":"aur", "नहीं":"nahi", "कर":"kar", "दो":"do"]
+        guard let regex = try? NSRegularExpression(pattern: #"[\u0900-\u0963]+"#) else { return input }
+        let output = NSMutableString(string: input)
+        for found in regex.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
+            let word = output.substring(with: found.range)
+            let latin = word.applyingTransform(.toLatin, reverse: false)?
+                .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_IN"))
+            output.replaceCharacters(in: found.range, with: common[word] ?? latin ?? word)
+        }
+        return output as String
+    }
+}
+
+public struct CorrectionPair: Equatable, Sendable {
+    public let spoken: String
+    public let preferred: String
+
+    // Learn only from explicit edits. Find the shortest changed span.
+    public init?(before: String, after: String) {
+        var a = before.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        var b = after.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        while !a.isEmpty && a.first == b.first { a.removeFirst(); b.removeFirst() }
+        while !a.isEmpty && a.last == b.last { a.removeLast(); b.removeLast() }
+        guard (1...4).contains(a.count), (1...4).contains(b.count) else { return nil }
+        let source = a.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
+        let target = b.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
+        guard !source.isEmpty, !target.isEmpty, source != target, source.count <= 64, target.count <= 64,
+              source.contains(where: { $0.isLetter }), target.contains(where: { $0.isLetter }) else { return nil }
+        spoken = source
+        preferred = target
     }
 }

@@ -139,6 +139,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.onReturn = { [weak self] in
             self?.textDocumentProxy.insertText("\n")
         }
+        idleView.selectedText = { [weak self] in self?.textDocumentProxy.selectedText }
+        idleView.replaceSelection = { [weak self] original, replacement in
+            guard let self, self.textDocumentProxy.selectedText == original else { return }
+            self.textDocumentProxy.insertText(replacement)
+        }
         idleView.onDictate = { [weak self] in
             self?.beginDictation()
         }
@@ -148,6 +153,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
             var fresh = self.settingsStore.load()
+            fresh.writingMode = settings.writingMode
             fresh.defaultTone = settings.defaultTone
             fresh.speechEngine = settings.speechEngine
             self.settings = fresh
@@ -383,13 +389,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                 let (raw, provider) = try await transcribeCapturedAudio(captured, hints: hints)
                 guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
                 let cleaned = await cleanKeyboardTranscript(raw, personalization: personalization)
-                guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                guard WritingPlan.isFormatting(cleaned) || !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw FlowVoiceAIError.emptyTranscript
                 }
                 AppGroupConstants.sharedDefaults.set(provider, forKey: KeyboardSpeechOutcome.lastProviderKey)
                 let sessionID = snapshot.sessionID
                 insertDirectResult(cleaned)
-                if lastInsertedSession == sessionID, KeyboardHistoryInbox.enabled {
+                if lastInsertedSession == sessionID, KeyboardHistoryInbox.enabled, !WritingPlan.isFormatting(cleaned) {
                     let row = DictationRecordDTO(id: sessionID, rawText: raw, cleanedText: cleaned,
                         languageCode: settings.languageCode, tone: settings.defaultTone,
                         engine: provider.hasPrefix("ElevenLabs") ? .cloud : .onDevice,
@@ -488,24 +494,21 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         _ raw: String,
         personalization: (dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO])
     ) async -> String {
-        let request = CleanupRequest(
-            rawText: raw,
-            tone: settings.defaultTone,
-            context: settings.defaultContext,
-            dictionary: personalization.dictionary,
-            snippets: personalization.snippets,
-            languageCode: settings.languageCode
-        )
-        if AppleFoundationCleanup.isAvailable {
-            if let result = try? await AppleFoundationCleanupProvider().cleanup(request) {
-                return result.text
-            }
+        let plan = WritingPlan(raw, mode: settings.writingMode, commands: settings.voiceCommands,
+                               tone: settings.defaultTone, context: settings.defaultContext)
+        if let literal = plan.commandResult { return literal }
+        if plan.mode == .verbatim { return plan.text }
+        let request = plan.request(dictionary: personalization.dictionary, snippets: personalization.snippets,
+                                   language: settings.languageCode)
+        if AppleFoundationCleanup.isAvailable, plan.mode != .hinglish,
+           let result = try? await AppleFoundationCleanupProvider().cleanup(request) {
+            return plan.finish(result.text)
         }
-        return LocalCleanupEngine().cleanup(request).text
+        return plan.finish(LocalCleanupEngine().cleanup(request).text)
     }
 
     private func insertDirectResult(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = WritingPlan.isFormatting(text) ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             failImmediately("No speech was recognized. Tap Retry and speak again.")
             return

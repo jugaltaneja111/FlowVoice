@@ -12,6 +12,7 @@ struct HomeView: View {
     @State private var isDictating = false
     @State private var showPad = false
     @State private var status = "Ready"
+    @State private var editing: DictationRecord?
     @State private var query = ""
     @State private var processing = false
     @State private var expanded: UUID?
@@ -53,6 +54,9 @@ struct HomeView: View {
                         Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
                     }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
                 }
+            }
+            .sheet(item: $editing) { record in
+                RewriteSheet(record: record).environmentObject(model)
             }
             .searchable(text: $query, prompt: "Search dictations")
             .onAppear { model.importKeyboardHistory() }
@@ -127,6 +131,19 @@ struct HomeView: View {
             .background(LinearGradient(colors: [FlowTheme.lavenderTint, FlowTheme.card],
                 startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26))
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isDictating)
+            Menu {
+                Picker("Writing mode", selection: $model.settings.writingMode) {
+                    ForEach(WritingMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
+                }
+            } label: {
+                HStack {
+                    Image(systemName: "textformat")
+                    Text(model.settings.writingMode.rawValue)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }.font(.subheadline.weight(.medium))
+            }
+            .disabled(isDictating || processing)
+            .onChange(of: model.settings.writingMode) { _, _ in model.saveSettings() }
             HStack {
                 stat("\(history.count)", "Dictations")
                 Spacer()
@@ -210,6 +227,7 @@ struct HomeView: View {
                             .frame(width: 36, height: 32)
                     }.accessibilityLabel("Copy")
                     Menu {
+                        Button("Edit & rewrite", systemImage: "pencil") { editing = record }
                         Button("Read aloud", systemImage: "speaker.wave.2") { speak(content) }
                         Button("Clean up again", systemImage: "wand.and.stars") {
                             Task { await retry(record) }
@@ -318,7 +336,9 @@ struct HomeView: View {
                 tone: model.settings.defaultTone,
                 context: model.settings.defaultContext
             )
-            if padText.isEmpty {
+            if WritingPlan.isFormatting(processed.cleaned) {
+                padText += processed.cleaned
+            } else if padText.isEmpty {
                 padText = processed.cleaned
             } else {
                 padText += (padText.hasSuffix(" ") ? "" : " ") + processed.cleaned
@@ -360,5 +380,119 @@ private struct LiveMeter: View {
                 .animation(reduced ? nil : .linear(duration: 0.09), value: recorder.level)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+private struct RewriteSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query private var entries: [DictionaryEntry]
+    let record: DictationRecord
+    @State private var mode: WritingMode = .professional
+    @State private var draft = ""
+    @State private var baseline = ""
+    @State private var running = false
+    @State private var learn = false
+    @State private var errorText = ""
+
+    private var suggestion: CorrectionPair? {
+        CorrectionPair(before: baseline, after: draft)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Original speech") { Text(record.rawText).textSelection(.enabled) }
+                Section {
+                    Picker("Style", selection: $mode) {
+                        ForEach(WritingMode.allCases) { option in Text(option.rawValue).tag(option) }
+                    }
+                    Button {
+                        Task { await rewrite() }
+                    } label: {
+                        if running { ProgressView() } else { Label("Preview rewrite", systemImage: "wand.and.stars") }
+                    }
+                } footer: {
+                    Text("Uses the original transcript and your text cleanup settings. " + model.router.activeCleanupEngineLabel())
+                }
+                Section("Editable result") {
+                    TextEditor(text: $draft).frame(minHeight: 125)
+                        .onChange(of: draft) { _, _ in learn = false }
+                    Button("Copy result") { UIPasteboard.general.string = draft }
+                }
+                if let pair = suggestion {
+                    Section("Suggested correction") {
+                        Toggle("Remember “\(pair.spoken)” as “\(pair.preferred)”", isOn: $learn)
+                    } footer: {
+                        Text("Adds this spoken form to My Voice when you save. Review it before enabling.")
+                    }
+                }
+                if !errorText.isEmpty { Text(errorText).foregroundStyle(.red) }
+            }
+            .disabled(running)
+            .navigationTitle("Edit & rewrite")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }
+                        .disabled(running || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                draft = record.cleanedText
+                baseline = draft
+                mode = model.settings.writingMode
+            }
+        }
+    }
+
+    private func rewrite() async {
+        running = true
+        defer { running = false }
+        errorText = ""
+        let plan = WritingPlan(record.rawText, mode: mode, commands: false,
+                               tone: model.settings.defaultTone, context: model.settings.defaultContext)
+        do {
+            if mode == .verbatim {
+                draft = plan.text
+            } else {
+                let request = plan.request(dictionary: model.dictionaryEntries(), snippets: model.snippets(),
+                                           language: record.languageCode)
+                let result = try await model.router.cleanup(request)
+                draft = plan.finish(result.text)
+            }
+            baseline = draft
+            learn = false
+        } catch { errorText = error.localizedDescription }
+    }
+
+    private func save() {
+        if learn, let pair = suggestion {
+            let alias = pair.spoken
+            if entries.contains(where: { entry in
+                entry.term.caseInsensitiveCompare(pair.preferred) != .orderedSame &&
+                (entry.term.caseInsensitiveCompare(alias) == .orderedSame ||
+                 entry.spokenForms.contains { $0.caseInsensitiveCompare(alias) == .orderedSame })
+            }) {
+                errorText = "This phrase already belongs to another term. Review it in My Voice or turn off Remember."
+                return
+            }
+            if let entry = entries.first(where: { $0.term.caseInsensitiveCompare(pair.preferred) == .orderedSame }) {
+                if !entry.spokenForms.contains(where: { $0.caseInsensitiveCompare(alias) == .orderedSame }) {
+                    entry.spokenForms.append(alias)
+                }
+            } else {
+                context.insert(DictionaryEntry(term: pair.preferred, spokenForms: [alias]))
+            }
+        }
+        record.cleanedText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        record.wordCount = record.cleanedText.split(whereSeparator: { $0.isWhitespace }).count
+        do {
+            try context.save()
+            model.publishPersonalizationCache()
+            dismiss()
+        } catch { errorText = error.localizedDescription }
     }
 }

@@ -241,7 +241,7 @@ final class AppModel: ObservableObject {
         duration: TimeInterval,
         engine: AIEngineKind
     ) -> Bool {
-        guard KeyboardHistoryInbox.enabled else { return true }
+        guard KeyboardHistoryInbox.enabled, !WritingPlan.isFormatting(cleaned) else { return true }
         guard let modelContext else { return false }
         let record = DictationRecord(
             rawText: raw,
@@ -483,18 +483,20 @@ final class AppModel: ObservableObject {
             )
         )
         guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
-        let cleanup = try await router.cleanup(
-            CleanupRequest(
-                rawText: transcription.text,
-                tone: tone,
-                context: context,
-                dictionary: dictionaryEntries(),
-                snippets: snippets(),
-                languageCode: languageCode
-            )
-        )
+        let selected = keyboard ? settingsStore.load() : settings
+        let plan = WritingPlan(transcription.text, mode: selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes),
+                               tone: tone, context: context)
+        let cleanup: CleanupResult
+        if let literal = plan.commandResult {
+            cleanup = CleanupResult(text: literal, engine: .onDevice)
+        } else if plan.mode == .verbatim {
+            cleanup = CleanupResult(text: plan.text, engine: .onDevice)
+        } else {
+            let request = plan.request(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode)
+            let result = try await router.cleanup(request)
+            cleanup = CleanupResult(text: plan.finish(result.text), engine: result.engine)
+        }
         if keyboard {
-            guard !cleanup.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
             AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
         }
         return (transcription.text, cleanup.text, cleanup.engine, transcription.segments)

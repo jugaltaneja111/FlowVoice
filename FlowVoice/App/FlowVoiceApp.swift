@@ -33,6 +33,11 @@ struct FlowVoiceApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
+                        let fresh = model.settingsStore.load()
+                        model.settings.writingMode = fresh.writingMode
+                        model.settings.defaultTone = fresh.defaultTone
+                        model.settings.speechEngine = fresh.speechEngine
+                        model.router.updateSettings(model.settings)
                         model.importKeyboardHistory()
                         consumeIntentFlags()
                         model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()

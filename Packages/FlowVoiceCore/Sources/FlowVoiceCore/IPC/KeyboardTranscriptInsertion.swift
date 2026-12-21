@@ -22,6 +22,10 @@ public enum KeyboardTranscriptInsertion {
         lastInsertedSession: UUID?,
         documentContextBeforeInput: String?
     ) -> Decision {
+        if snapshot.phase == .completed, WritingPlan.isFormatting(snapshot.finalText) {
+            return Decision(shouldInsert: lastInsertedSession != snapshot.sessionID,
+                            text: snapshot.finalText, sessionID: snapshot.sessionID)
+        }
         let text = snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard snapshot.phase == .completed, !text.isEmpty else {
             return Decision(shouldInsert: false, text: "", sessionID: snapshot.sessionID)

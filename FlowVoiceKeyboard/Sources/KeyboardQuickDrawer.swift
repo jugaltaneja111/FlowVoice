@@ -3,6 +3,14 @@ import FlowVoiceCore
 
 final class KeyboardQuickDrawer: UIView {
     var onClose: (() -> Void)?
+    var selectedText: (() -> String?)?
+    var replaceSelection: ((String, String) -> Void)?
+    private let rewriteButton = UIButton(type: .system)
+    private var preview: (source: String, result: String)?
+    private var lastSummary = ""
+    private var lastStatus = ""
+    var onMode: ((WritingMode) -> Void)?
+    private let modeButton = UIButton(type: .system)
     var onTone: ((ToneStyle) -> Void)?
     var onEngine: ((SpeechEnginePreference) -> Void)?
     var onSettings: (() -> Void)?
@@ -11,7 +19,7 @@ final class KeyboardQuickDrawer: UIView {
     private let toneButton = UIButton(type: .system)
     private let engineButton = UIButton(type: .system)
     private let settingsButton = UIButton(type: .system)
-    private let summaryLabel = UILabel()
+    private let summaryLabel = UITextView()
     private let statusLabel = UILabel()
     private var settings = FlowVoiceSettings.default
     private var theme = KeyboardTheme.dark
@@ -29,19 +37,39 @@ final class KeyboardQuickDrawer: UIView {
         backgroundColor = theme.drawer
         styleCircle(closeButton, fill: theme.closeFill, icon: "xmark", tint: theme.text)
         styleCircle(settingsButton, fill: theme.closeFill, icon: "gearshape", tint: theme.text)
+        stylePill(modeButton, title: "Mode · " + settings.writingMode.rawValue + "  ▾")
+        modeButton.showsMenuAsPrimaryAction = true
+        modeButton.menu = UIMenu(children: WritingMode.allCases.map { mode in
+            UIAction(title: mode.rawValue, state: mode == settings.writingMode ? .on : .off) { [weak self] _ in
+                self?.onMode?(mode)
+            }
+        })
         stylePill(toneButton, title: settings.defaultTone.displayName)
         stylePill(engineButton, title: settings.speechEngine.shortName)
-        summaryLabel.text = engineSummary
+        lastSummary = engineSummary
+        lastStatus = status
+        stylePill(rewriteButton, title: preview == nil ? "Rewrite" : "Replace")
+        rewriteButton.showsMenuAsPrimaryAction = preview == nil
+        rewriteButton.menu = preview == nil ? UIMenu(children: WritingMode.allCases.filter { $0 != .verbatim }.map { mode in
+            UIAction(title: mode.rawValue) { [weak self] _ in self?.previewSelection(mode) }
+        }) : nil
+        summaryLabel.font = .systemFont(ofSize: preview == nil ? 21 : 17)
+        let display = preview?.result ?? engineSummary
+        if summaryLabel.text != display {
+            summaryLabel.text = display
+            summaryLabel.setContentOffset(.zero, animated: false)
+        }
         summaryLabel.textColor = theme.text
-        statusLabel.text = status
+        statusLabel.text = preview == nil ? status : "On-device preview · Close to discard"
         statusLabel.textColor = theme.secondary
     }
 
     private func configure() {
-        [closeButton, toneButton, engineButton, settingsButton, summaryLabel, statusLabel].forEach {
+        [rewriteButton, modeButton, closeButton, toneButton, engineButton, settingsButton, summaryLabel, statusLabel].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
+        rewriteButton.addTarget(self, action: #selector(replaceTapped), for: .touchUpInside)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         toneButton.addTarget(self, action: #selector(toneTapped), for: .touchUpInside)
         engineButton.addTarget(self, action: #selector(engineTapped), for: .touchUpInside)
@@ -49,12 +77,23 @@ final class KeyboardQuickDrawer: UIView {
 
         summaryLabel.font = .systemFont(ofSize: 22, weight: .regular)
         summaryLabel.textAlignment = .center
-        summaryLabel.numberOfLines = 2
+        summaryLabel.isEditable = false
+        summaryLabel.isSelectable = false
+        summaryLabel.backgroundColor = .clear
+        summaryLabel.isScrollEnabled = true
         statusLabel.font = .systemFont(ofSize: 15, weight: .regular)
         statusLabel.textAlignment = .center
         statusLabel.numberOfLines = 2
 
         NSLayoutConstraint.activate([
+            modeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+            rewriteButton.leadingAnchor.constraint(equalTo: modeButton.trailingAnchor, constant: 10),
+            rewriteButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            rewriteButton.centerYAnchor.constraint(equalTo: modeButton.centerYAnchor),
+            rewriteButton.heightAnchor.constraint(equalToConstant: 38),
+            modeButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
+            modeButton.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.55),
+            modeButton.heightAnchor.constraint(equalToConstant: 38),
             closeButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             closeButton.topAnchor.constraint(equalTo: topAnchor, constant: 14),
             closeButton.widthAnchor.constraint(equalToConstant: 36),
@@ -73,7 +112,8 @@ final class KeyboardQuickDrawer: UIView {
             toneButton.widthAnchor.constraint(equalTo: engineButton.widthAnchor),
             summaryLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
             summaryLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24),
-            summaryLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -8),
+            summaryLabel.topAnchor.constraint(equalTo: closeButton.bottomAnchor, constant: 10),
+            summaryLabel.bottomAnchor.constraint(equalTo: modeButton.topAnchor, constant: -54),
             statusLabel.topAnchor.constraint(equalTo: summaryLabel.bottomAnchor, constant: 10),
             statusLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 24),
             statusLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -24)
@@ -97,7 +137,41 @@ final class KeyboardQuickDrawer: UIView {
         button.layer.cornerRadius = 18
     }
 
-    @objc private func closeTapped() { onClose?() }
+    func discardPreview() {
+        preview = nil
+        summaryLabel.text = lastSummary
+        statusLabel.text = lastStatus
+    }
+
+    private func previewSelection(_ mode: WritingMode) {
+        guard let source = selectedText?(), !source.isEmpty else {
+            statusLabel.text = "Select text in the current app first."
+            return
+        }
+        guard source.count <= 2000 else {
+            statusLabel.text = "Select up to 2,000 characters."
+            return
+        }
+        let plan = WritingPlan(source, mode: mode, commands: false, tone: settings.defaultTone, context: settings.defaultContext)
+        let request = plan.request(dictionary: [], snippets: [], language: settings.languageCode)
+        let result = plan.finish(LocalCleanupEngine().cleanup(request).text)
+        guard result != source else { statusLabel.text = "No changes for this style."; return }
+        preview = (source, result)
+        apply(settings: settings, theme: theme, status: lastStatus, engineSummary: lastSummary)
+    }
+
+    @objc private func replaceTapped() {
+        guard let pair = preview else { return }
+        guard selectedText?() == pair.source else {
+            discardPreview()
+            apply(settings: settings, theme: theme, status: "Selection changed. Try again.", engineSummary: lastSummary)
+            return
+        }
+        replaceSelection?(pair.source, pair.result)
+        closeTapped()
+    }
+
+    @objc private func closeTapped() { discardPreview(); onClose?() }
     @objc private func settingsTapped() { onSettings?() }
 
     @objc private func toneTapped() {

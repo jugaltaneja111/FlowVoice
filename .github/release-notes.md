@@ -1,7 +1,6 @@
-## FlowVoice 1.4.0 • Build 11
+## FlowVoice 1.5.0 • Build 12
 
-- Direct keyboard dictations join app history on the next app open. Save history is on by default and can be disabled under Keyboard & history.
-- Search original and cleaned text across dates, expand a dictation to compare versions, and copy, share, read aloud or delete it.
-- Redesigned Dictation with an audio meter, elapsed time and combined word totals.
-- Separate transcription, account, keyboard, cleanup and diagnostics screens. Choose System, Light or Dark.
-- Refined keyboard waveform with reduced motion support and optional suggestions.
+- Choose Natural, Professional, WhatsApp, Email, Concise, Hinglish or Verbatim in Settings, Dictation or the keyboard menu.
+- Enable optional Flow commands in Settings → Writing. Try “Flow professional please send the report” or “Flow new paragraph”.
+- Edit a history entry to preview a rewrite and approve dictionary corrections. The original transcript is preserved.
+- Select text in a supporting app and use Rewrite in the keyboard menu to review an on-device rewrite before replacing it.
