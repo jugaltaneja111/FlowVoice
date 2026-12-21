@@ -2,6 +2,14 @@ import Foundation
 
 public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var writingMode: WritingMode = .natural
+    public var favourites: [WritingMode] = []
+    public var writingInstructions = ""
+    public var orderedModes: [WritingMode] {
+        WritingMode.allCases.filter { favourites.contains($0) } + WritingMode.allCases.filter { !favourites.contains($0) }
+    }
+    public var allowsShortcutSpeech: Bool {
+        speechEngine == .elevenLabs && !privacyMode && hybridMode != .onDeviceOnly
+    }
     public var voiceCommands = false
     public var hybridMode: HybridMode
     public var privacyMode: Bool
@@ -63,6 +71,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         writingMode = try container.decodeIfPresent(WritingMode.self, forKey: .writingMode) ?? .natural
+        favourites = try container.decodeIfPresent([WritingMode].self, forKey: .favourites) ?? []
+        writingInstructions = try container.decodeIfPresent(String.self, forKey: .writingInstructions) ?? ""
         voiceCommands = try container.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? false
         hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
         privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
@@ -196,10 +206,11 @@ public struct WritingPlan: Sendable {
         return value
     }
 
-    public func cleanLocally(dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO], language: String) async -> String {
+    public func cleanLocally(dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO], language: String, instructions: String = "") async -> String {
         if let commandResult { return commandResult }
         if mode == .verbatim { return text }
-        let input = request(dictionary: dictionary, snippets: snippets, language: language)
+        var input = request(dictionary: dictionary, snippets: snippets, language: language)
+        input.localInstructions = String(instructions.prefix(400)).trimmingCharacters(in: .whitespacesAndNewlines)
         if mode != .hinglish, AppleFoundationCleanup.isAvailable,
            let result = try? await AppleFoundationCleanupProvider().cleanup(input),
            !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -277,8 +288,8 @@ public struct DictationActivity {
     public var total: Int { daily.reduce(0, +) }
     public var activeDays: Int { daily.filter { $0 > 0 }.count }
 
-    public init(entries: [(Date, Int)], fortnight: Bool, now: Date = Date(), calendar: Calendar = .current) {
-        let days = fortnight ? 14 : 7
+    public init(entries: [(Date, Int)], fortnight: Bool, month: Bool = false, now: Date = Date(), calendar: Calendar = .current) {
+        let days = month ? 30 : (fortnight ? 14 : 7)
         let today = calendar.startOfDay(for: now)
         var counts = Array(repeating: 0, count: days)
         var prior = 0
@@ -290,5 +301,26 @@ public struct DictationActivity {
         }
         daily = counts
         previous = prior
+    }
+}
+
+public enum KeyboardAutomation {
+    private static let key = "keyboard.temporaryStyle"
+    public static func set(_ mode: WritingMode?, defaults: UserDefaults = AppGroupConstants.sharedDefaults, now: Date = Date()) {
+        guard let mode else { defaults.removeObject(forKey: key); return }
+        defaults.set(["style": mode.rawValue, "expiry": now.addingTimeInterval(1800)] as [String: Any], forKey: key)
+    }
+
+    public static func current(defaults: UserDefaults = AppGroupConstants.sharedDefaults, now: Date = Date()) -> WritingMode? {
+        guard let data = defaults.dictionary(forKey: key), let expiry = data["expiry"] as? Date,
+              expiry > now, let value = data["style"] as? String else { return nil }
+        return WritingMode(rawValue: value)
+    }
+}
+
+public extension DictationActivity {
+    func minutesSaved(typingSpeed: Int, recordingSeconds: Double) -> Int {
+        guard typingSpeed > 0, recordingSeconds.isFinite, recordingSeconds >= 0 else { return 0 }
+        return Int(max(0, Double(total) / Double(typingSpeed) - recordingSeconds / 60).rounded())
     }
 }

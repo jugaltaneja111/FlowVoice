@@ -21,6 +21,25 @@ struct FlowVoiceApp: App {
         WindowGroup {
             if let container {
             RootTabView()
+                .disabled(model.shortcutStatus != nil)
+                .overlay {
+                    if let status = model.shortcutStatus {
+                        ZStack {
+                            Color.black.opacity(0.35).ignoresSafeArea()
+                            VStack(spacing: 18) {
+                                Image(systemName: "waveform").font(.largeTitle).foregroundStyle(.indigo)
+                                Text(status).font(.title2.bold())
+                                if status == "Listening" {
+                                    Text("Tap Finish within 60 seconds to send this recording to ElevenLabs.").multilineTextAlignment(.center)
+                                    HStack {
+                                        Button("Cancel", role: .cancel) { model.cancelShortcut = true }.buttonStyle(.bordered)
+                                        Button("Finish") { model.finishShortcut = true }.buttonStyle(.borderedProminent)
+                                    }
+                                } else { ProgressView() }
+                            }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28)).padding()
+                        }
+                    }
+                }
                 .modelContainer(container)
                 .environmentObject(model)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))

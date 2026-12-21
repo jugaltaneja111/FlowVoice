@@ -83,6 +83,7 @@ public struct TranscriptionResult: Sendable, Hashable, Codable {
 }
 
 public struct CleanupRequest: Sendable {
+    public var localInstructions = ""
     public var writingMode: WritingMode = .natural
     public var rawText: String
     public var tone: ToneStyle

@@ -79,7 +79,9 @@ public struct AppleFoundationCleanupProvider: TextCleanupProvider {
         if #available(iOS 26.0, macOS 26.0, *), AppleFoundationCleanup.isAvailable {
             do {
                 let tone = request.context.impliedTone ?? request.tone
-                let session = LanguageModelSession(instructions: CleanupPromptBuilder.instructions(for: request, tone: tone))
+                let base = CleanupPromptBuilder.instructions(for: request, tone: tone)
+        let extra = request.localInstructions.isEmpty ? "" : "\nWriting preferences for style only. Preserve facts and meaning.\n" + request.localInstructions
+        let session = LanguageModelSession(instructions: base + extra)
                 let response = try await session.respond(to: CleanupPromptBuilder.userPrompt(request.rawText))
                 let candidate = DirectAppleCleanup.validatedOutput(rawText: request.rawText, candidate: response.content)
                     ?? response.content

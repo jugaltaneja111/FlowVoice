@@ -133,6 +133,43 @@ final class HybridRoutingTests: XCTestCase {
         XCTAssertEqual(report.activeDays, 2)
     }
 
+    func testShortcutPrivacyAndPreferences() throws {
+        var settings = FlowVoiceSettings()
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.speechEngine = .elevenLabs
+        XCTAssertTrue(settings.allowsShortcutSpeech)
+        settings.privacyMode = true
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.privacyMode = false
+        settings.hybridMode = .onDeviceOnly
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.favourites = [.email]
+        settings.writingInstructions = "Short sentences"
+        let copy = try JSONDecoder().decode(FlowVoiceSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(copy.orderedModes.first, .email)
+        XCTAssertEqual(copy.writingInstructions, settings.writingInstructions)
+    }
+
+    func testTemporaryStyleExpiry() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let now = Date()
+        KeyboardAutomation.set(.chat, defaults: defaults, now: now)
+        XCTAssertEqual(KeyboardAutomation.current(defaults: defaults, now: now), .chat)
+        XCTAssertNil(KeyboardAutomation.current(defaults: defaults, now: now.addingTimeInterval(1800)))
+        KeyboardAutomation.set(nil, defaults: defaults)
+        XCTAssertNil(KeyboardAutomation.current(defaults: defaults, now: now))
+    }
+
+    func testMonthlyEstimate() {
+        let now = Date()
+        let earlier = Calendar.current.date(byAdding: .day, value: -30, to: now)!
+        let report = DictationActivity(entries: [(now, 400), (earlier, 100)], fortnight: false, month: true, now: now)
+        XCTAssertEqual(report.daily.count, 30)
+        XCTAssertEqual(report.previous, 100)
+        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 120), 8)
+        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 900), 0)
+    }
+
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {
         let secrets = MemorySecretStore()
         if let apiKey {
