@@ -81,7 +81,7 @@ sealed partial class Program : Application {
     bool hover,busy,note,cancel,exiting,stopping,offerCopy,lastWasNote;
     string phase="Transcribing…";
     nint handle,source;
-    Desktop.Editor? target;
+    Task<Desktop.Editor?>? target;
     WaveInEvent? mic;
     Capture? clip;
     Meeting? meeting;
@@ -174,6 +174,17 @@ sealed partial class Program : Application {
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name)query="";page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
+    async void InsertAgain(){
+        if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
+        if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
+        var field=Desktop.Target(source);
+        if(field==null){Notify("Click the field, then Insert");return;}
+        busy=true;phase="Inserting…";Draw();
+        string result;
+        try {result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
+        finally {busy=false;}
+        if(!exiting)Notify(result);
+    }
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
 
     void Tick() {
@@ -228,7 +239,7 @@ sealed partial class Program : Application {
             if(fromHold && !chord.Held(Desktop.Down)){Reset();Notify("Hold "+hotkey+" while speaking");return;}
             clock.Restart();mic.StartRecording();
             if(fromHold)releaseTimer.Start();
-            if(!note)target=Desktop.Target(source);
+            if(!note)target=Desktop.InitialTarget(source);
             Draw();
             if(main.IsActive && page is "Home" or "Notetaker") Render();
         } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
@@ -293,7 +304,7 @@ sealed partial class Program : Application {
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
             else {
                 phase="Inserting…";Draw();
-                notice=await Desktop.Insert(source,target,last,store.Get("paste","yes")=="yes",pending.Token);
+                notice=await Desktop.Insert(source,target==null?null:await target,last,store.Get("paste","yes")=="yes",pending.Token);
             }
 
         } catch(OperationCanceledException){notice="Cancelled or timed out";}

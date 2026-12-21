@@ -14,8 +14,8 @@ using System.Windows.Controls;
 
 namespace FlowVoice;
 sealed partial class Program {
-    const string Cloud="";
-    const string PublicKey="";
+    const string Cloud="https://oarhlbcioaaqxbndrfff.supabase.co";
+    const string PublicKey="sb_publishable_O69IfE9whv4Nn0lsd8oHNA_0fzKXvZ6";
     const string Redirect="http://127.0.0.1:49537/flowvoice";
     string? token, account;
     string syncMessage="Only a random test ID is shared. Personal data stays local.";

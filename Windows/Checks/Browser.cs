@@ -23,7 +23,7 @@ class BrowserCheck {
         var path=Path.Combine(folder.FullName,"index.html");
         File.WriteAllText(path,"<title>"+token+"</title>"+"""
         <div contenteditable="true" id="prompt-textarea" role="textbox"> </div>
-        <input id="next"><input type="password" id="secret">
+        <dialog><label>Description<textarea id="description"></textarea></label><button>Save</button></dialog><input id="next"><input type="password" id="secret">
         <script>
         const t=document.title; let box=document.querySelector('div');
         box.focus();
@@ -33,10 +33,12 @@ class BrowserCheck {
         },1500);
         document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
         document.addEventListener('input',()=>{
+          if(document.querySelector('textarea').value==='Local sample description'){document.title=t+'-verified';return;}
           if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
             document.title=t+'-pasted';
             setTimeout(()=>document.querySelector('#next').focus(),150);
             setTimeout(()=>document.querySelector('#secret').focus(),2300);
+            setTimeout(()=>{document.querySelector('dialog').showModal();document.querySelector('textarea').focus();document.title=t+'-dialog';},5000);
           }
         });
         </script>
@@ -63,6 +65,12 @@ class BrowserCheck {
                 if(await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None)!="Focus changed")return 4;
                 await Task.Delay(2400);
                 if(!AutomationElement.FocusedElement.Current.IsPassword || Desktop.Target(h)!=null)return 5;
+                for(int i2=0;i2<60 && !window.Current.Name.Contains(token+"-dialog");i2++)await Task.Delay(100);
+                var description=await Desktop.InitialTarget(h);
+                if(description==null || description.FieldId!="description")return 8;
+                if(await Desktop.Insert(h,description,"Local sample description",true,CancellationToken.None)!="Paste sent" ||
+                   !window.Current.Name.Contains(token+"-verified") || Clipboard.GetText()!="Previous")return 9;
+                Console.WriteLine("Verified dialog textarea insertion");
                 Console.WriteLine("Passed multiline paste, clipboard restoration, changed focus and password checks");
                 return 0;
             }

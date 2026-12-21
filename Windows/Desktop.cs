@@ -124,7 +124,7 @@ static class Desktop {
                 bool writable=node.TryGetCurrentPattern(ValuePattern.Pattern,out var pattern) &&
                               !((ValuePattern)pattern).Current.IsReadOnly;
                 bool editor=data.ControlType==ControlType.Edit ||
-                    (depth==0 && !Browser(app) && (data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane || data.ControlType==ControlType.Text) && WritableText(node)) ||
+                    (depth==0 && (data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane || data.ControlType==ControlType.Text) && WritableText(node)) ||
                     data.AutomationId=="prompt-textarea" ||
                     (data.ControlType==ControlType.Document && (writable || !Browser(App(window)))) ||
                     ((data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane ||
@@ -135,6 +135,18 @@ static class Desktop {
                 if(data.ControlType==ControlType.Document || data.ControlType==ControlType.Window) break;
             }
         } catch { }
+        return null;
+    }
+    internal static async Task<Editor?> InitialTarget(nint window){
+        var field=Target(window);
+        if(field!=null || !Browser(App(window)))return field;
+        // Chromium may still be initializing accessibility on the first shortcut.
+        foreach(int delay in new[]{60,120}){
+            await Task.Delay(delay);
+            if(GetForegroundWindow()!=window)return null;
+            field=Target(window);
+            if(field!=null)return field;
+        }
         return null;
     }
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
@@ -159,7 +171,7 @@ static class Desktop {
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
             if(!SafeText(text))return "Use Copy for this text";
-            if(original==null)return "Unverified field · Use Copy";
+            if(original==null)return "Click the field, then Insert";
             if(original.Kind!=Host.Editor){
                 text=SingleLine(text);
                 if(text.Length==0)return "No text to insert";

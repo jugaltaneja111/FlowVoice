@@ -70,6 +70,7 @@ sealed partial class Program {
             Pill("Start note",()=>Toggle(true));line.Children.Add(Tool("\uE711","Dismiss",()=>{prompt="";Draw();}));
         } else if(notice!=""){
             Label(notice);
+            if(offerCopy && !lastWasNote && notice is ("Click the field, then Insert" or "Focus changed" or "Window changed" or "Return to the original window"))Pill("Insert",InsertAgain);
             if(offerCopy)Pill("Copy",()=>Copy(last));
             line.Children.Add(Tool("\uE8A7","Open FlowVoice",()=>Open(note?"Notetaker":"Home")));
         } else if(hover){

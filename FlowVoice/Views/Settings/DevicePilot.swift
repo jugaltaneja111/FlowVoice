@@ -5,8 +5,8 @@ import CryptoKit
 @MainActor
 final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = DevicePilot()
-    static let root = ""
-    static let publicKey = ""
+    static let root = "https://oarhlbcioaaqxbndrfff.supabase.co"
+    static let publicKey = "sb_publishable_O69IfE9whv4Nn0lsd8oHNA_0fzKXvZ6"
     @Published var email: String?
     @Published var message = "Only random test IDs are shared. Personal data stays local."
     @Published var working = false
