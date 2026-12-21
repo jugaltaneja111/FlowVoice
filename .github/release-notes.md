@@ -1,6 +1,9 @@
-## FlowVoice 1.5.0 • Build 12
+## FlowVoice 1.6.0 • Build 14
 
-- Choose Natural, Professional, WhatsApp, Email, Concise, Hinglish or Verbatim in Settings, Dictation or the keyboard menu.
-- Enable optional Flow commands in Settings → Writing. Try “Flow professional please send the report” or “Flow new paragraph”.
-- Edit a history entry to preview a rewrite and approve dictionary corrections. The original transcript is preserved.
-- Select text in a supporting app and use Rewrite in the keyboard menu to review an on-device rewrite before replacing it.
+- Keep the original dictation when Cloud Only text cleanup lacks its separate provider key.
+
+- Import audio from Files or record a meeting. Imports use your configured transcription and summary providers.
+- Play saved audio, jump to a timestamp and rename speakers throughout the transcript.
+- Create and edit follow-ups with owners and deadlines.
+- Choose a minutes template and share PDF or Word documents with an optional transcript.
+- New indigo waveform app icon.

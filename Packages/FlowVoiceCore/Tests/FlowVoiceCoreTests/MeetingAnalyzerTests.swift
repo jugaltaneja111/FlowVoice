@@ -49,3 +49,22 @@ final class MeetingAnalyzerTests: XCTestCase {
         XCTAssertEqual(hits.first?.title, "Launch sync")
     }
 }
+
+extension MeetingAnalyzerTests {
+    func testMinutesPrivacyAndOwnership() {
+        let segment = TranscriptSegmentDTO(speakerLabel: "Sam", text: "Private remark", startTime: 2, endTime: 5)
+        let meeting = MeetingDTO(title: "Review", segments: [segment], actionItems: [ActionItemDTO(title: "Check", owner: "Pat")])
+        let brief = meeting.minutes(.audit, transcript: false)
+        XCTAssertTrue(brief.contains("Evidence reviewed"))
+        XCTAssertTrue(brief.contains("Check · Pat"))
+        XCTAssertFalse(brief.contains("Private remark"))
+        XCTAssertTrue(meeting.minutes(.team, transcript: true).contains("[00:02] Sam: Private remark"))
+    }
+
+    func testWordArchive() {
+        let data = MinutesDocument.word("A & <B>")
+        XCTAssertTrue(data.starts(with: [80, 75, 3, 4]))
+        XCTAssertNotNil(data.range(of: Data("A &amp; &lt;B&gt;".utf8)))
+        XCTAssertEqual(Array(data.suffix(22).prefix(4)), [80,75,5,6])
+    }
+}

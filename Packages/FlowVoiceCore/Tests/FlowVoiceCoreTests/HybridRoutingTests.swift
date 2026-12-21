@@ -115,6 +115,27 @@ final class HybridRoutingTests: XCTestCase {
         }
     }
 
+    func testSpeechKeyAlonePreservesDictationWithoutCloudOnlyCleanup() async throws {
+        let secrets = MemorySecretStore()
+        try secrets.set("speech-only", account: KeychainAccount.elevenLabsAPIKey)
+        let router = HybridAIRouter(settings: FlowVoiceSettings(hybridMode: .cloudOnly),
+                                    secrets: secrets, network: StaticNetworkStatus(isOnline: true),
+                                    onDeviceSpeech: MockSpeechEngine(text: "device"))
+        let request = CleanupRequest(rawText: "Keep my words", tone: .casual)
+        let result = try await router.cleanupDictation(request)
+        XCTAssertNil(result)
+        do {
+            _ = try await router.cleanup(request)
+            XCTFail("Explicit cloud rewrite should still require a text key")
+        } catch FlowVoiceAIError.missingAPIKey {}
+    }
+
+    func testAutoDictationStillCleansWithoutTextKey() async throws {
+        let router = makeRouter(settings: FlowVoiceSettings(hybridMode: .auto), online: true, apiKey: nil)
+        let result = try await router.cleanupDictation(CleanupRequest(rawText: "Hello world", tone: .casual))
+        XCTAssertNotNil(result)
+    }
+
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {
         let secrets = MemorySecretStore()
         if let apiKey {
