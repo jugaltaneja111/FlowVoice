@@ -24,6 +24,11 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section {
+                    NavigationLink { writing } label: {
+                        LabeledContent { Text(model.settings.writingMode.rawValue) } label: {
+                            Label("Writing", systemImage: "textformat")
+                        }
+                    }
                     NavigationLink { speech } label: {
                         LabeledContent {
                             Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : "Apple")
@@ -73,6 +78,27 @@ struct SettingsView: View {
         .onChange(of: historyDisabled) { _, disabled in
             if disabled { model.ipcStore.saveLastInsertedText("") }
         }
+    }
+
+    private var writing: some View {
+        Form {
+            Section {
+                Picker("Default mode", selection: $model.settings.writingMode) {
+                    ForEach(WritingMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
+                }
+                Text(model.settings.writingMode.instruction).font(.footnote).foregroundStyle(.secondary)
+            } footer: {
+                Text("Change modes in the keyboard menu or Dictation. Hinglish converts recognised Hindi script to Latin letters. Verbatim preserves the transcript as returned by the speech service.")
+            }
+            Section {
+                Toggle("Voice commands", isOn: $model.settings.voiceCommands)
+            } footer: {
+                Text("Start with Flow, then a mode and your message. Try “Flow professional please send the report”. Say “Flow new line”, “Flow new paragraph” or “Flow bullet” alone to insert formatting. Verbatim ignores commands.")
+            }
+            Section("Personal dictionary") {
+                Text("Open a dictation’s menu and choose Edit & rewrite. Correct a word or short phrase to review a dictionary suggestion before saving.")
+            }
+        }.navigationTitle("Writing")
     }
 
     private var speech: some View {

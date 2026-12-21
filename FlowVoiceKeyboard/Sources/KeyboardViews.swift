@@ -13,6 +13,8 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     var onDelete: (() -> Void)?
     var onDeleteWord: (() -> Void)?
     var onReturn: (() -> Void)?
+    var selectedText: (() -> String?)?
+    var replaceSelection: ((String, String) -> Void)?
     var onDictate: (() -> Void)?
     var onReplaceCurrentWord: ((String) -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
@@ -132,6 +134,14 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         drawer.translatesAutoresizingMaskIntoConstraints = false
         drawer.isHidden = true
         drawer.onClose = { [weak self] in self?.setMenuVisible(false) }
+        drawer.selectedText = { [weak self] in self?.selectedText?() }
+        drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
+        drawer.onMode = { [weak self] mode in
+            guard let self else { return }
+            self.settings.writingMode = mode
+            self.onSettingsChanged?(self.settings)
+            self.setMenuVisible(false)
+        }
         drawer.onTone = { [weak self] tone in
             guard let self else { return }
             self.settings.defaultTone = tone
@@ -431,6 +441,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     }
 
     private func setMenuVisible(_ visible: Bool) {
+        if !visible { drawer.discardPreview() }
         isMenuVisible = visible
         drawer.isHidden = !visible
         keysStack.isHidden = visible
