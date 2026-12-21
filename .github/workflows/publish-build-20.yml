@@ -1,0 +1,47 @@
+name: Publish FlowVoice build 20
+on:
+  push:
+    branches: [release/flowvoice-build-20]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: efdc0d1db51057c733795ad21905fadb7d2a7ad4
+      TARGET: 41f8f4a4e42ea30d4a0e20c7224fa49815d26db5
+      TAG: v2.0.0-build.20
+    steps:
+      - name: Verify merge and original build archives
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/git/commits/$TARGET --jq .tree.sha)" = "$(gh api repos/$GH_REPO/git/commits/$SOURCE --jq .tree.sha)"
+          for id in 17466371322 17465657652; do
+            test "$(gh api repos/$GH_REPO/actions/artifacts/$id --jq .workflow_run.head_sha)" = "$SOURCE"
+            gh api repos/$GH_REPO/actions/artifacts/$id/zip > "$id.zip"
+          done
+          echo 'bd6026746be2114a24dd7e080ceacd9160495bf486c778a43ae37c8193bd8a6e  17466371322.zip' | sha256sum -c -
+          echo 'b650ef1bdf5d1c31acbce4539ae809450291d67d954fa4db994dd1e499116b6f  17465657652.zip' | sha256sum -c -
+          unzip 17466371322.zip FlowVoice.ipa
+          unzip 17465657652.zip FlowVoice-Setup-0.3.9-x64.exe
+          unzip -tq FlowVoice.ipa
+          sha256sum FlowVoice.ipa FlowVoice-Setup-0.3.9-x64.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish both original binaries on the main merge
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          FlowVoice for iOS 2.0.0 (20) and Windows 0.3.9 (x64).
+
+          Sign in with Google once per device. The first account is linked to your existing local workspace. Use the same Google account on both devices. Sessions are stored using iOS Keychain or Windows user protection and renewed when syncing. Sign out in Settings.
+
+          The device sync preview exchanges test IDs only. Notes, dictation history and audio remain local to each device for sync purposes. Cloud transcription still sends audio to the selected provider.
+
+          The IPA requires signing before installation. Quit the Windows tray app before upgrading the unsigned installer. Automated checks passed. Physical sign-in persistence and long meeting tests are pending.
+          EOF
+          gh release create "$TAG" FlowVoice.ipa FlowVoice-Setup-0.3.9-x64.exe SHA256SUMS.txt --target "$TARGET" --title "FlowVoice · iOS 2.0.0 (20) and Windows 0.3.9" --notes-file notes.md
+          gh release view "$TAG" --json url,assets,isDraft,isPrerelease
+          test "$(gh api repos/$GH_REPO/git/ref/tags/$TAG --jq .object.sha)" = "$TARGET"
