@@ -42,7 +42,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.4",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.5",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
@@ -90,11 +90,13 @@ sealed partial class Program {
         }
         var paste=Option("paste","Use paste for web editors and multiline text","yes");
         options.Children.Add(Text("Temporarily uses the clipboard. Restores plain text unless you copy something else. Switch off for direct typing only.",13,muted));
+        var system=Option("system-audio","Include Windows playback in meeting notes","yes");
+        options.Children.Add(Text("Records all audio on the default output. Use headphones to avoid echo. Dictation uses only the microphone.",13,muted));
         var detect=Option("detect","Suggest Notetaker for Teams, Zoom and Meet","no");
         var save=Option("save","Keep history on this PC","yes");
         content.Children.Add(Card(options));
         var button=Btn("Save settings",()=>{
-            store.Put("key",key.Password.Trim());store.Put("save",save.IsChecked==true?"yes":"no");
+            store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("key",key.Password.Trim());store.Put("save",save.IsChecked==true?"yes":"no");
             store.Put("paste",paste.IsChecked==true?"yes":"no");store.Put("detect",detect.IsChecked==true?"yes":"no");
             prompt="";Draw();Open("Home");},true);
         button.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(button);
@@ -118,8 +120,8 @@ sealed partial class Program {
         action.IsEnabled=!busy;action.VerticalAlignment=VerticalAlignment.Center;
         action.Padding=new Thickness(18,13,18,13);DockPanel.SetDock(action,Dock.Right);hero.Children.Add(action);
         var copy=new StackPanel();
-        copy.Children.Add(Text(Waiting?"Unsaved recording":mic!=null?"Listening…":busy?phase:notes?"Microphone only":activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
-        copy.Children.Add(Text(Waiting?"Transcribe before quitting to keep the text.":notes?"Ask for consent. Computer audio is excluded.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
+        copy.Children.Add(Text(Waiting?(note?"Meeting ready for review":"Unsaved recording"):mic!=null?"Listening…":busy?phase:notes?Sources:activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
+        copy.Children.Add(Text(Waiting?(note?"Protected recovery audio is on this PC.":"Transcribe before quitting to keep the text."):notes?"Get consent first. Recovery audio stays on this PC until transcription or discard.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
         copy.Children.Add(Text(((mic!=null || Waiting || busy?note:notes)?"2 hours":"10 minutes")+" max  ·  Stops for review at the limit",12,Paint("#CBC8EF")));
         hero.Children.Add(copy);
         var heroCard=Card(hero);

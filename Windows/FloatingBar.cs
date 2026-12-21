@@ -11,11 +11,16 @@ sealed partial class Program {
     TextBlock? counter;
     Button Tool(string icon,string name,Action click,bool primary=false) {
         var b=Btn(icon,click);
-        b.Width=b.Height=32;b.Padding=new Thickness(0,7,0,0);b.Margin=new Thickness(2);
+        b.Width=primary?48:30;b.Height=30;b.Padding=new Thickness(0);b.Margin=new Thickness(1);
         b.FontFamily=new FontFamily("Segoe MDL2 Assets");b.FontSize=16;b.FontWeight=FontWeights.Normal;
         b.ToolTip=name;b.Focusable=false;AutomationProperties.SetName(b,name);
         b.Foreground=Brushes.White;
-        var color=primary?Paint("#7156EE"):Brushes.Transparent;
+        var color=primary?Paint("#08080A"):Paint("#333337");
+        var face=new Border{CornerRadius=new CornerRadius(15),Background=color,
+            Child=new TextBlock{Text=icon,FontFamily=b.FontFamily,FontSize=14,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+        b.Content=face;b.Template=new ControlTemplate(typeof(Button)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))};
+        b.MouseEnter+=(_,_)=>face.Background=Paint("#514C61");
+        b.MouseLeave+=(_,_)=>face.Background=color;
         b.Background=color;
         b.MouseEnter+=(_,_)=>{b.Background=Paint(primary?"#866CFF":"#403E54");b.Opacity=1;};
         b.MouseLeave+=(_,_)=>b.Background=color;
@@ -52,7 +57,7 @@ sealed partial class Program {
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,0,1,0)};
                 wave.Children.Add(peaks[i]);
             }
-            line.Children.Add(wave);UpdateMeter(clock.Elapsed);
+            line.Children.Add(wave);if(note)Label(meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));
         } else if(busy){
             Label(phase);
@@ -61,7 +66,7 @@ sealed partial class Program {
             Label(notice);Pill("Transcribe",SubmitClip);
             line.Children.Add(Tool("\uE74D","Discard recording",Discard));
         } else if(prompt!=""){
-            Label(prompt+" meeting?   ·   Mic only");
+            Label(prompt+" meeting?   ·   "+Sources);
             Pill("Start note",()=>Toggle(true));line.Children.Add(Tool("\uE711","Dismiss",()=>{prompt="";Draw();}));
         } else if(notice!=""){
             Label(notice);
@@ -69,15 +74,18 @@ sealed partial class Program {
             line.Children.Add(Tool("\uE8A7","Open FlowVoice",()=>Open(note?"Notetaker":"Home")));
         } else if(hover){
             line.Children.Add(Tool("\uE720","Dictate  ·  "+hotkey,()=>Toggle(false),true));
-            line.Children.Add(Tool("\uE70B","Notetaker  ·  Microphone only",()=>Toggle(true)));
-            line.Children.Add(new Border{Width=1,Height=15,Margin=new Thickness(2,0,2,0),Background=Paint("#57556B")});
-            line.Children.Add(Tool("\uE712","Open FlowVoice",()=>Open("Home")));
+            var record=Tool("\uEA3A","Start Notetaker  ·  "+Sources,()=>Toggle(true));
+            line.Children.Add(record);
+            var more=Tool("\uE70E","Open FlowVoice",()=>Open("Home"));
+            more.Width=22;line.Children.Add(more);
         } else {
-            line.Children.Add(new Border{Height=3,Width=23,Background=Paint("#B5A9FF"),CornerRadius=new CornerRadius(2)});
+            bar.Content=new Border{Width=66,Height=24,Background=Brushes.Transparent,
+                Child=new Border{Width=46,Height=7,Background=Paint("#D52B2B30"),CornerRadius=new CornerRadius(4)}};
+            return;
         }
-        var capsule=new Border{Child=line,Padding=idle?new Thickness(11,3,11,3):new Thickness(5,3,5,3),
-            CornerRadius=new CornerRadius(24),BorderThickness=new Thickness(1),BorderBrush=Paint("#606073"),
-            Background=new LinearGradientBrush(Color.FromRgb(43,42,61),Color.FromRgb(22,22,34),90),
+        var capsule=new Border{Child=line,Padding=hover && mic==null && !Waiting && !busy && notice=="" && prompt==""?new Thickness(0):new Thickness(5,3,5,3),
+            CornerRadius=new CornerRadius(24),BorderThickness=new Thickness(0),
+            Background=new LinearGradientBrush(Color.FromRgb(49,49,52),Color.FromRgb(30,30,32),90),
             Margin=new Thickness(6,5,6,6),
             Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=2,Opacity=.26}};
         bar.Content=new Border{Background=Brushes.Transparent,Child=capsule};

@@ -38,7 +38,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Capture.Check();
+                Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
@@ -83,6 +83,17 @@ sealed partial class Program : Application {
     Desktop.Editor? target;
     WaveInEvent? mic;
     Capture? clip;
+    Meeting? meeting;
+    bool SystemAudio=>store.Get("system-audio","yes")=="yes";
+    string Sources=>SystemAudio?"Mic + PC audio":"Mic only";
+    void Recover(){
+        note=true;recordStyle="Natural";offerCopy=false;
+        try {
+            var restored=store.ReadMeeting();
+            ClearClip();clip=restored;notice="Recovered meeting";
+        } catch {ClearClip();notice="Could not open saved audio. Restart to retry.";}
+        Draw();
+    }
     bool reachedLimit;
     bool Waiting=>clip!=null && mic==null && !busy;
     readonly System.Diagnostics.Stopwatch clock=new();
@@ -144,7 +155,7 @@ sealed partial class Program : Application {
         ApplyShortcut(chord,false);
         releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();timer.Start();
-        Open(store.Get("key")==""?"Settings":"Home");
+        if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(store.Get("key")==""?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
@@ -157,8 +168,8 @@ sealed partial class Program : Application {
         return (System.Drawing.Icon)sourceIcon.Clone();
     }
     void Quit() {
-        if((clip!=null || busy) && MessageBox.Show("Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        exiting=true;releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();clip?.Dispose();
+        if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        exiting=true;releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();meeting?.Dispose();clip?.Dispose();
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name)query="";page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -184,6 +195,9 @@ sealed partial class Program : Application {
         if(mic!=null) {Stop(false);return;}
         prompt=notice="";offerCopy=false;
         if(store.Get("key")=="") {Open("Settings");Draw();return;}
+        if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
+        bool playback=meeting && SystemAudio;
+        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally and sends audio to ElevenLabs when you finish.","Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         note=meeting;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -192,36 +206,59 @@ sealed partial class Program : Application {
         try {
             mic=new WaveInEvent{WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=100};
             clip=new Capture(mic.WaveFormat,note?300:610);
+            var current=mic;
+            if(note){
+                var db=new Store();
+                try {
+                    this.meeting=new Meeting(playback,db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})));
+                    this.meeting.Begin();
+                }catch{db.Dispose();throw;}
+            }
+            var session=this.meeting;
             mic.DataAvailable+=(_,e)=>{
-                clip?.Write(e.Buffer,e.BytesRecorded);
+                if(session==null)clip?.Write(e.Buffer,e.BytesRecorded);
+                else if(!session.Append(e.Buffer,e.BytesRecorded))
+                    Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);}));
                 int max=0;
                 for(int i=0;i+1<e.BytesRecorded;i+=2) max=Math.Max(max,Math.Abs((int)BitConverter.ToInt16(e.Buffer,i)));
                 level=max/1200;
             };
-            mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>Complete(e.Exception)));
+            mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Complete(e.Exception);}));
             if(fromHold && !chord.Held(Desktop.Down)){Reset();Notify("Hold "+hotkey+" while speaking");return;}
             clock.Restart();mic.StartRecording();
             if(fromHold)releaseTimer.Start();
             if(!note)target=Desktop.Target(source);
             Draw();
             if(main.IsActive && page is "Home" or "Notetaker") Render();
-        } catch { Reset();Notify("Microphone unavailable"); }
+        } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
     }
     void Stop(bool discard) {
+        if(discard && note && MessageBox.Show("Discard this meeting and its recovery audio?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         releaseTimer.Stop();
         if(stopping || mic==null) return;
         cancel=discard;stopping=true;mic.StopRecording();
     }
     void ClearClip(){clip?.Dispose();clip=null;}
-    void Reset() {releaseTimer.Stop();clock.Stop();mic?.Dispose();mic=null;ClearClip();}
+    void Reset() {releaseTimer.Stop();clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
     void Discard(){
         if(!Waiting || MessageBox.Show("Discard the unsaved recording?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker")Render();
+        if(note)store.ForgetMeeting();ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker")Render();
     }
     void Complete(Exception? issue) {
         if(exiting || mic==null || clip==null) return;
         releaseTimer.Stop();clock.Stop();mic.Dispose();mic=null;
-        if(cancel || clip.Length<8000) {
+        if(meeting!=null){
+            var session=meeting;meeting=null;session.Dispose();
+            if(cancel)store.ForgetMeeting();
+            else if(store.HasMeeting()){
+                Recover();
+                if(clip==null || clip.Length==0 || session.Failure!=""){
+                    notice=session.Failure!=""?session.Failure:"Unable to read meeting. Restart to retry.";
+                    Draw();Render();return;
+                }
+            }else if(session.Failure!=""){ClearClip();Notify(session.Failure);Render();return;}
+        }
+        if(cancel || clip.Length==0 || (!note && clip.Length<8000)) {
             ClearClip();Notify(cancel?"Cancelled":"No usable audio");if(page is "Home" or "Notetaker")Render();return;
         }
         clip.Seal();
@@ -243,11 +280,13 @@ sealed partial class Program : Application {
             },pending.Token);
             pending.Token.ThrowIfCancellationRequested();
             if(exiting)return;
-            if(raw.Length==0)ClearClip();
-            if(raw.Length==0){notice="No speech detected";return;}
+            if(raw.Length==0 && !note)ClearClip();
+            if(raw.Length==0){if(note)Recover();notice="No speech detected";return;}
             lastWasNote=note;
             last=Core.Format(raw,recordStyle,store.Get("Dictionary"),store.Get("Snippets"));
             if(store.Get("save","yes")=="yes") store.Put("entry-"+DateTime.UtcNow.Ticks+(note?"-note":"-dict"),last);
+            if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
+            if(note && store.Get("save","yes")!="yes" && MessageBox.Show("History is off. Remove recovery audio now? Choose No to keep it for the next launch.","Meeting transcribed",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)store.ForgetMeeting();
             ClearClip();offerCopy=true;
             if(note)notice="Note ready";
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";

@@ -60,7 +60,7 @@ static class Core {
         return doc.RootElement.GetProperty("text").GetString()?.Trim()??"";
     }
 }
-sealed class Store : IDisposable {
+sealed partial class Store : IDisposable {
     readonly SqliteConnection db;
     internal Store(bool test=false) {
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice");
@@ -68,7 +68,7 @@ sealed class Store : IDisposable {
         db=new(new SqliteConnectionStringBuilder{DataSource=test?":memory:":Path.Combine(dir,"desktop.db")}.ToString());
         db.Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
+        cmd.CommandText="CREATE TABLE IF NOT EXISTS meeting(id INTEGER PRIMARY KEY,pcm BLOB NOT NULL); CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
         cmd.ExecuteNonQuery();
     }
     internal void Put(string key,string value) {
