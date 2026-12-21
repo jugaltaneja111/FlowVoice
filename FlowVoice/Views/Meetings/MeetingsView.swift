@@ -1,4 +1,6 @@
 import SwiftUI
+import AVFoundation
+import UniformTypeIdentifiers
 import SwiftData
 import FlowVoiceCore
 
@@ -13,6 +15,9 @@ struct MeetingsView: View {
     @State private var libraryTab = 0
     @State private var askAllQuery = ""
     @State private var askAllResult: AskAIResult?
+    @State private var importing = false
+    @State private var confirmImport = false
+    @State private var converting = false
     @State private var showAsk = false
 
     private var filtered: [Meeting] {
@@ -94,6 +99,7 @@ struct MeetingsView: View {
                         .frame(width: 60, height: 60)
                         .background(isRecording ? Color.red : Color.indigo, in: Circle())
                 }
+                .disabled(converting)
                 .padding(.bottom, 20)
                 .safeAreaPadding(.bottom)
             }
@@ -106,10 +112,28 @@ struct MeetingsView: View {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { confirmImport = true } label: {
+                        if converting { ProgressView() } else { Image(systemName: "square.and.arrow.down") }
+                    }
+                    .disabled(converting || isRecording || model.recorder.isRecording)
+                    .accessibilityLabel("Import meeting audio")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showAsk = true } label: {
                         Image(systemName: "sparkle")
                     }
                     .accessibilityLabel("Ask AI")
+                }
+            }
+            .confirmationDialog("Import meeting audio?", isPresented: $confirmImport, titleVisibility: .visible) {
+                Button("Choose audio from Files") { importing = true }
+            } message: {
+                Text("FlowVoice saves a copy and processes it with your current speech and summary settings. Cloud providers may receive audio or text.")
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.audio]) { result in
+                switch result {
+                case .success(let url): Task { await importAudio(url) }
+                case .failure(let error): model.lastError = error.localizedDescription
                 }
             }
             .sheet(isPresented: $showAsk) {
@@ -156,6 +180,42 @@ struct MeetingsView: View {
                     Button("Close") { showAsk = false }
                 }
             }
+        }
+    }
+
+    @MainActor
+    private func importAudio(_ source: URL) async {
+        guard !converting, !model.recorder.isRecording else { return }
+        converting = true
+        defer { converting = false }
+        let output = AudioFileRecorder.makeRecordingURL()
+        do {
+            let access = source.startAccessingSecurityScopedResource()
+            defer { if access { source.stopAccessingSecurityScopedResource() } }
+            let asset = AVURLAsset(url: source)
+            let duration = try await asset.load(.duration).seconds
+            guard duration.isFinite, duration > 0,
+                  let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            session.outputURL = output
+            session.outputFileType = .m4a
+            await session.export()
+            guard session.status == .completed else {
+                throw session.error ?? CocoaError(.fileReadCorruptFile)
+            }
+            let meeting = Meeting(title: source.deletingPathExtension().lastPathComponent,
+                                  durationSeconds: duration, audioFileName: output.lastPathComponent,
+                                  processingState: "Imported", languageCode: model.settings.languageCode)
+            modelContext.insert(meeting)
+            do { try modelContext.save() } catch {
+                modelContext.delete(meeting)
+                throw error
+            }
+            await model.process(meeting: meeting, in: modelContext)
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            model.lastError = error.localizedDescription
         }
     }
 

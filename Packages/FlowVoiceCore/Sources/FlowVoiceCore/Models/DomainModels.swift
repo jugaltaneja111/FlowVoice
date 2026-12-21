@@ -368,3 +368,78 @@ public struct AskAIResult: Codable, Hashable, Sendable {
         self.engine = engine
     }
 }
+
+public enum MinutesStyle: String, CaseIterable {
+    case general = "General", client = "Client meeting", audit = "Audit discussion"
+    case tax = "Tax consultation", team = "Team meeting", board = "Board meeting"
+
+    public var prompts: String {
+        switch self {
+        case .general: return ""
+        case .client: return "Client priorities\n\nAgreed deliverables"
+        case .audit: return "Evidence reviewed\n\nOutstanding queries"
+        case .tax: return "Facts and assumptions\n\nFiling deadlines"
+        case .team: return "Blockers\n\nNext milestones"
+        case .board: return "Attendance and quorum\n\nResolutions and votes"
+        }
+    }
+}
+
+public extension MeetingDTO {
+    func minutes(_ style: MinutesStyle, transcript: Bool) -> String {
+        var parts = [title, style.rawValue + " · " + createdAt.formatted(), summary]
+        if !takeaways.isEmpty { parts.append("Key points\n" + takeaways.joined(separator: "\n")) }
+        if !style.prompts.isEmpty { parts.append(style.prompts) }
+        let tasks = actionItems.map { item in
+            let due = item.dueDate?.formatted(date: .abbreviated, time: .omitted)
+            return (item.isCompleted ? "[x] " : "[ ] ") +
+                [item.title, item.owner, due].compactMap { $0 }.joined(separator: " · ")
+        }
+        if !tasks.isEmpty { parts.append("Follow-up\n" + tasks.joined(separator: "\n")) }
+        if transcript { parts.append("Transcript\n" + fullTranscript) }
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
+
+// A minimal WordprocessingML package using stored ZIP entries.
+public enum MinutesDocument {
+    public static func word(_ text: String) -> Data {
+        let ns = "http://schemas.openxmlformats.org/"
+        let paragraphs = text.components(separatedBy: "\n").map { line in
+            let clean = String(line.unicodeScalars.filter { $0.value >= 32 && $0.value != 65534 && $0.value != 65535 })
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            return "<w:p><w:r><w:t xml:space=\"preserve\">\(clean)</w:t></w:r></w:p>"
+        }.joined()
+        let files = [
+            ("[Content_Types].xml", "<Types xmlns=\"\(ns)package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"),
+            ("_rels/.rels", "<Relationships xmlns=\"\(ns)package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"\(ns)officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
+            ("word/document.xml", "<w:document xmlns:w=\"\(ns)wordprocessingml/2006/main\"><w:body>\(paragraphs)</w:body></w:document>")
+        ]
+        func le(_ n: Int, _ bytes: Int = 2) -> Data {
+            Data((0..<bytes).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) })
+        }
+        var data = Data(), directory = Data()
+        for (path, xml) in files {
+            let name = Data(path.utf8), body = Data(xml.utf8)
+            var crc = UInt32.max
+            for byte in body {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 { crc = (crc >> 1) ^ (crc & 1 == 1 ? 0xedb88320 : 0) }
+            }
+            var header = le(20) + le(0, 6) + le(33)
+            header += le(Int(~crc), 4)
+            header += le(body.count, 4) + le(body.count, 4)
+            header += le(name.count) + le(0)
+            directory += le(0x02014b50, 4) + le(20) + header
+            directory += Data(repeating: 0, count: 10) + le(data.count, 4) + name
+            data += le(0x04034b50, 4) + header + name + body
+        }
+        let offset = data.count
+        data += directory
+        data += le(0x06054b50, 4) + le(0, 4) + le(files.count) + le(files.count)
+        data += le(directory.count, 4) + le(offset, 4) + le(0)
+        return data
+    }
+}
