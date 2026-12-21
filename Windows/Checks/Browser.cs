@@ -1,0 +1,64 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Automation;
+namespace FlowVoice;
+class BrowserCheck {
+    [STAThread] static int Main() {
+        var app=new Application();
+        app.Startup+=async (_,_)=>{
+            try {app.Shutdown(await Test());}
+            catch(Exception ex){Console.WriteLine(ex);app.Shutdown(1);}
+        };
+        return app.Run();
+    }
+    static async Task<int> Test(){
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return 2;
+        var folder=Directory.CreateTempSubdirectory();
+        var token=Guid.NewGuid().ToString("N");
+        var path=Path.Combine(folder.FullName,"index.html");
+        File.WriteAllText(path,"<title>"+token+"</title>"+"""
+        <div contenteditable="true" id="prompt-textarea" role="textbox"> </div>
+        <input id="next"><input type="password" id="secret">
+        <script>
+        const t=document.title, box=document.querySelector('div');
+        box.focus();
+        box.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
+        box.addEventListener('input',()=>{
+          if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
+            document.title=t+'-pasted';
+            setTimeout(()=>document.querySelector('#next').focus(),150);
+            setTimeout(()=>document.querySelector('#secret').focus(),2300);
+          }
+        });
+        </script>
+        """);
+        string edge=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Microsoft/Edge/Application/msedge.exe");
+        using var proc=Process.Start(edge,$"--no-first-run --disable-sync --no-default-browser-check --force-renderer-accessibility --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
+        try {
+            for(int i=0;i<50;i++){
+                await Task.Delay(250);
+                var h=Desktop.GetForegroundWindow();
+                if(h==0 || Desktop.App(h).ToLowerInvariant()!="msedge")continue;
+                var window=AutomationElement.FromHandle(h);
+                if(!window.Current.Name.Contains(token))continue;
+                var field=Desktop.Target(h);
+                if(field==null)continue;
+                Clipboard.SetText("Previous");
+                string result=await Desktop.Insert(h,field,"FlowTest\nsecond",true,CancellationToken.None);
+                Console.WriteLine(result);
+                if(result!="Paste sent" || !window.Current.Name.Contains(token+"-pasted") || Clipboard.GetText()!="Previous")return 3;
+                if(await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None)!="Focus changed")return 4;
+                await Task.Delay(2400);
+                if(!AutomationElement.FocusedElement.Current.IsPassword || Desktop.Target(h)!=null)return 5;
+                Console.WriteLine("Passed multiline paste, clipboard restoration, changed focus and password checks");
+                return 0;
+            }
+            Console.WriteLine("No focused editor in the runner desktop");return 6;
+        } finally {if(!proc.HasExited)proc.Kill(true);}
+    }
+}

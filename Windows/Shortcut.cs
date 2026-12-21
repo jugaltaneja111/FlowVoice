@@ -38,7 +38,7 @@ sealed partial class Program {
         chord=next;activeId=newId;
         return true;
     }
-    void ShortcutEditor() {
+    void ShortcutEditor(StackPanel content) {
         var status=Text("",14,ink);
         void Current() {
             status.Text=activeId==0?chord+" is unavailable. Record another combination.":"Dictation   ·   "+hotkey;
