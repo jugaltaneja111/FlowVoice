@@ -90,6 +90,9 @@ import pathlib, plistlib, subprocess, sys
 
 app = pathlib.Path(sys.argv[1])
 keyboard = app / "PlugIns" / "FlowVoiceKeyboard.appex"
+settings = dict(line.strip().split(": ", 1) for line in pathlib.Path("project.yml").read_text().splitlines()
+                if line.strip().startswith(("MARKETING_VERSION: ", "CURRENT_PROJECT_VERSION: ")))
+expected = tuple(settings[key].strip('"') for key in ("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"))
 bundles = [app, keyboard]
 expected_group = "group.com.jugaltaneja.flowvoice"
 
@@ -105,6 +108,10 @@ for bundle in bundles:
     if expected_group not in groups:
         raise SystemExit(f"{bundle.name} is missing the App Group entitlement: {groups!r}")
     info = plistlib.loads((bundle / "Info.plist").read_bytes())
+    actual = (info.get("CFBundleShortVersionString"), info.get("CFBundleVersion"))
+    if actual != expected:
+        raise SystemExit(f"{bundle.name} version {actual} differs from project {expected}")
+    print(f"Verified {bundle.name} version {actual[0]} build {actual[1]}")
     minimum = str(info.get("MinimumOSVersion", ""))
     if not minimum.startswith("17"):
         raise SystemExit(f"{bundle.name} MinimumOSVersion is {minimum!r}")

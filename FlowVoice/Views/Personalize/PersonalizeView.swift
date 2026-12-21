@@ -156,7 +156,7 @@ struct DefaultSoundSheet: View {
                                                 .font(.caption.weight(.bold))
                                                 .foregroundStyle(.white)
                                                 .frame(width: 28, height: 28)
-                                                .background(FlowTheme.lavender, in: Circle())
+                                                .background(Color.indigo, in: Circle())
                                             Text(tone.previewText)
                                                 .font(.subheadline)
                                                 .foregroundStyle(FlowTheme.ink)

@@ -92,7 +92,7 @@ struct MeetingsView: View {
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 60, height: 60)
-                        .background(isRecording ? Color.red : Color.black, in: Circle())
+                        .background(isRecording ? Color.red : Color.indigo, in: Circle())
                 }
                 .padding(.bottom, 20)
                 .safeAreaPadding(.bottom)
@@ -137,7 +137,7 @@ struct MeetingsView: View {
                     .textFieldStyle(.roundedBorder)
                 Button("Ask") { Task { await askAll() } }
                     .buttonStyle(.borderedProminent)
-                    .tint(FlowTheme.ink)
+                    .tint(Color.indigo)
                 if let askAllResult {
                     Text(askAllResult.answer)
                     ForEach(askAllResult.citations) { citation in

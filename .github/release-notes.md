@@ -1,8 +1,7 @@
-## FlowVoice 1.3.0 • Build 9
+## FlowVoice 1.4.0 • Build 11
 
-- Empty dictations return to typing. Settings show the last keyboard transcription provider and distinguish account region errors.
-
-- Keyboard layout refinements, a branded space bar and corrected extension startup and no custom impact feedback.
-- Strict local speech and Privacy Mode routing. Verified Keychain storage with app-assisted ElevenLabs transcription if keyboard access is unavailable. Cold microphone activation waits for foreground access.
-- Meeting transcripts saved before analysis, retry controls and visible save errors.
-- Settings → Backup, restore & storage offers encrypted Files backups, optional meeting audio, additive restore and recovery of unlinked recordings. Keep the passphrase safe. API keys are excluded.
+- Direct keyboard dictations join app history on the next app open. Save history is on by default and can be disabled under Keyboard & history.
+- Search original and cleaned text across dates, expand a dictation to compare versions, and copy, share, read aloud or delete it.
+- Redesigned Dictation with an audio meter, elapsed time and combined word totals.
+- Separate transcription, account, keyboard, cleanup and diagnostics screens. Choose System, Light or Dark.
+- Refined keyboard waveform with reduced motion support and optional suggestions.

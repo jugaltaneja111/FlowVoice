@@ -11,23 +11,29 @@ struct HomeView: View {
     @State private var padText = ""
     @State private var isDictating = false
     @State private var showPad = false
-    @State private var status = "Tap Dictate and speak. FlowVoice cleans fillers, corrections, and tone."
+    @State private var status = "Ready"
+    @State private var query = ""
+    @State private var processing = false
+    @State private var expanded: UUID?
+    @State private var original = false
+    @State private var deleting: DictationRecord?
+    @State private var copied: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(KeyboardHistoryInbox.disabledKey, store: AppGroupConstants.sharedDefaults) private var historyDisabled = false
     @State private var speaker = AVSpeechSynthesizer()
 
     private var padVisible: Bool {
-        showPad || isDictating || !padText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        showPad || isDictating
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !model.keyboardSeen {
-                        setupCard
-                    }
-                    statsHero
-                    if padVisible {
-                        livePad
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if query.isEmpty || isDictating || processing {
+                        statsHero
+                        if padVisible { livePad }
+                        if !model.keyboardSeen { setupCard }
                     }
                     historySection
                 }
@@ -43,11 +49,19 @@ struct HomeView: View {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Text(model.router.activeSpeechEngineLabel())
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(FlowTheme.lavender)
+                    Button { showPad.toggle() } label: {
+                        Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
+                    }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
+                }
+            }
+            .searchable(text: $query, prompt: "Search dictations")
+            .onAppear { model.importKeyboardHistory() }
+            .confirmationDialog("Delete this dictation?", isPresented: Binding(
+                get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+            ), presenting: deleting) { item in
+                Button("Delete", role: .destructive) {
+                    modelContext.delete(item)
+                    model.saveChanges(modelContext)
                 }
             }
         }
@@ -65,7 +79,7 @@ struct HomeView: View {
                     model.showSettings = true
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(FlowTheme.ink)
+                .tint(.indigo)
             }
         }
     }
@@ -74,36 +88,54 @@ struct HomeView: View {
         let words = history.reduce(0) { $0 + $1.wordCount }
         let duration = history.reduce(0.0) { $0 + $1.durationSeconds }
         let wpm = duration > 0 ? Double(words) / (duration / 60) : 0
-        return FlowCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    stat("\(history.count)", "Dictations")
-                    Spacer()
-                    stat("\(words)", "Words")
-                    Spacer()
-                    stat(String(format: "%.0f", wpm), "Avg WPM")
+        return VStack(spacing: 18) {
+            VStack(spacing: 14) {
+                if isDictating {
+                    LiveMeter(recorder: model.recorder)
+                } else {
+                    Label(processing ? "Processing…" : model.router.activeSpeechEngineLabel(),
+                          systemImage: processing ? "ellipsis" : "waveform")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(FlowTheme.lavender)
+                        .frame(minHeight: 32)
                 }
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await toggleDictation() }
-                    } label: {
-                        Label(isDictating ? "Stop" : "Dictate", systemImage: isDictating ? "stop.fill" : "mic.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
+                Button {
+                    guard !processing else { return }
+                    processing = true
+                    Task {
+                        await toggleDictation()
+                        processing = false
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .tint(isDictating ? .red : FlowTheme.ink)
-
-                    Button(padVisible ? "Hide pad" : "Test pad") {
-                        showPad.toggle()
-                        if !showPad, !isDictating, padText.isEmpty {
-                            status = "Tap Dictate and speak. FlowVoice cleans fillers, corrections, and tone."
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                } label: {
+                    Image(systemName: isDictating ? "stop.fill" : "mic.fill")
+                        .font(.system(size: 32, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 80, height: 80)
+                        .background(isDictating ? Color.red : Color.indigo, in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.2)))
+                        .padding(7)
+                        .background(isDictating ? Color.red.opacity(0.14) : FlowTheme.lavenderTint, in: Circle())
                 }
+                .buttonStyle(.plain)
+                .disabled(processing)
+                .accessibilityLabel(isDictating ? "Stop recording" : "Start dictation")
+                Text(isDictating ? "Tap to finish" : (processing ? "Please wait…" : "Tap to dictate"))
+                    .font(.headline)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 20)
+            .background(LinearGradient(colors: [FlowTheme.lavenderTint, FlowTheme.card],
+                startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isDictating)
+            HStack {
+                stat("\(history.count)", "Dictations")
+                Spacer()
+                stat("\(words)", "Words")
+                Spacer()
+                stat(String(format: "%.0f", wpm), "Avg WPM")
+            }.padding(.horizontal, 10)
+            if historyDisabled {
+                Label("New dictations aren’t saved", systemImage: "eye.slash").font(.footnote)
             }
         }
     }
@@ -139,81 +171,93 @@ struct HomeView: View {
         }
     }
 
-    private var historySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if history.isEmpty {
-                FlowCard {
-                    Text("Your cleaned dictations will land here.")
-                        .foregroundStyle(FlowTheme.secondary)
-                }
+    @ViewBuilder private var historySection: some View {
+        let groups = groupedHistory
+        if groups.isEmpty {
+            if query.isEmpty {
+                ContentUnavailableView("No dictations yet", systemImage: "waveform",
+                    description: Text(historyDisabled ? "History is off in Settings." : "Dictate here or use the FlowVoice keyboard."))
             } else {
-                ForEach(groupedHistory, id: \.title) { group in
-                    Text(group.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(FlowTheme.secondary)
-                        .padding(.top, 4)
-                    ForEach(group.records) { record in
-                        historyCard(record)
-                    }
-                }
+                ContentUnavailableView.search(text: query)
+            }
+        } else {
+            ForEach(groups, id: \.day) { group in
+                Text(group.title).font(.headline).foregroundStyle(FlowTheme.secondary).padding(.top, 8)
+                ForEach(group.records) { record in historyCard(record) }
             }
         }
     }
 
     private func historyCard(_ record: DictationRecord) -> some View {
-        FlowCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(record.cleanedText)
-                    .font(.body)
-                    .foregroundStyle(FlowTheme.ink)
-                Text(record.createdAt.formatted(date: .omitted, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(FlowTheme.secondary)
-                HStack(spacing: 8) {
-                    compactAction("Play", "play.fill") { speak(record.cleanedText) }
-                    compactAction("Retry", "arrow.clockwise") {
-                        Task { await retry(record) }
+        let open = expanded == record.id
+        let content = open && original ? record.rawText : record.cleanedText
+        return FlowCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(record.createdAt.formatted(date: .omitted, time: .shortened))
+                    Text("·")
+                    Text("\(record.wordCount) words")
+                    Spacer()
+                    Button {
+                        UIPasteboard.general.string = content
+                        copied = record.id
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_300_000_000)
+                            if copied == record.id { copied = nil }
+                        }
+                    } label: {
+                        Image(systemName: copied == record.id ? "checkmark" : "doc.on.doc")
+                            .frame(width: 36, height: 32)
+                    }.accessibilityLabel("Copy")
+                    Menu {
+                        Button("Read aloud", systemImage: "speaker.wave.2") { speak(content) }
+                        Button("Clean up again", systemImage: "wand.and.stars") {
+                            Task { await retry(record) }
+                        }
+                        ShareLink(item: content)
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = record }
+                    } label: { Image(systemName: "ellipsis.circle").frame(width: 32, height: 32) }
+                    .accessibilityLabel("More actions")
+                }.font(.subheadline).foregroundStyle(FlowTheme.secondary)
+                if open {
+                    Picker("Version", selection: $original) {
+                        Text("Cleaned").tag(false)
+                        Text("Original").tag(true)
+                    }.pickerStyle(.segmented)
+                }
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                        original = false
+                        expanded = open ? nil : record.id
                     }
-                    compactAction("Copy", "doc.on.doc") {
-                        UIPasteboard.general.string = record.cleanedText
-                    }
-                    Spacer(minLength: 0)
+                } label: {
+                    HStack(alignment: .top) {
+                        Text(content).multilineTextAlignment(.leading).lineLimit(open ? nil : 3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                            .font(.caption).foregroundStyle(FlowTheme.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if open {
+                    Text("\(record.languageCode)  ·  \(record.durationSeconds, specifier: "%.1f") s  ·  \(record.wordsPerMinute, specifier: "%.0f") WPM")
+                        .font(.caption).foregroundStyle(FlowTheme.secondary)
                 }
             }
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button {
-                UIPasteboard.general.string = record.cleanedText
-            } label: {
-                Label("Copy", systemImage: "doc.on.doc")
-            }
-            .tint(FlowTheme.lavender)
-        }
     }
 
-    private func compactAction(_ title: String, _ icon: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(FlowTheme.lavenderTint, in: Capsule())
-                .foregroundStyle(FlowTheme.lavender)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var groupedHistory: [(title: String, records: [DictationRecord])] {
+    private var groupedHistory: [(day: Date, title: String, records: [DictationRecord])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: Array(history.prefix(40))) { record -> String in
-            if calendar.isDateInToday(record.createdAt) { return "Today" }
-            return record.createdAt.formatted(.dateTime.month(.abbreviated).day())
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = history.filter {
+            term.isEmpty || $0.rawText.localizedStandardContains(term) || $0.cleanedText.localizedStandardContains(term)
         }
-        return grouped.keys.sorted { lhs, rhs in
-            if lhs == "Today" { return true }
-            if rhs == "Today" { return false }
-            return lhs > rhs
-        }.map { ($0, grouped[$0] ?? []) }
+        let grouped = Dictionary(grouping: matches) { calendar.startOfDay(for: $0.createdAt) }
+        return grouped.keys.sorted(by: >).map { day in
+            let title = calendar.isDateInToday(day) ? "Today" :
+                (calendar.isDateInYesterday(day) ? "Yesterday" : day.formatted(date: .abbreviated, time: .omitted))
+            return (day, title, grouped[day] ?? [])
+        }
     }
 
     private func speak(_ text: String) {
@@ -253,7 +297,7 @@ struct HomeView: View {
         }
         do {
             try model.audioSession.activate(quietMode: model.settings.quietModeDefault)
-            _ = try model.recorder.start(quietMode: model.settings.quietModeDefault)
+            _ = try model.recorder.start(quietMode: model.settings.quietModeDefault, sessionPrepared: true)
             isDictating = true
             showPad = true
             status = "Listening…"
@@ -294,6 +338,27 @@ struct HomeView: View {
         } catch {
             model.lastError = error.localizedDescription
             status = "Dictation failed."
+        }
+    }
+}
+
+private struct LiveMeter: View {
+    @ObservedObject var recorder: AudioFileRecorder
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(String(format: "%02d:%02d", Int(recorder.elapsed) / 60, Int(recorder.elapsed) % 60))
+                .font(.headline.monospacedDigit())
+            HStack(spacing: 3) {
+                ForEach(0..<17, id: \.self) { index in
+                    let weight = 1 - abs(CGFloat(index - 8)) / 12
+                    Capsule().fill(Color.red)
+                        .frame(width: 3, height: 4 + weight * (reduced ? 10 : CGFloat(recorder.level) * 26))
+                }
+            }.frame(height: 32)
+                .animation(reduced ? nil : .linear(duration: 0.09), value: recorder.level)
+                .accessibilityHidden(true)
         }
     }
 }

@@ -99,6 +99,7 @@ final class KeyboardKeyButton: UIButton {
         titleLabel?.font = .systemFont(ofSize: 22, weight: .regular)
         titleLabel?.adjustsFontSizeToFitWidth = true
         titleLabel?.minimumScaleFactor = 0.7
+        accessibilityTraits.insert(.keyboardKey)
         clipsToBounds = false
         applyTheme()
     }

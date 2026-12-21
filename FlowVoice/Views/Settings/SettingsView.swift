@@ -14,218 +14,275 @@ struct SettingsView: View {
     @State private var isTestingElevenLabs = false
     @State private var isRefreshingModels = false
 
+    @AppStorage("flowvoice.appearance") private var appearance = "system"
+    @AppStorage(KeyboardHistoryInbox.disabledKey, store: AppGroupConstants.sharedDefaults) private var historyDisabled = false
+    @AppStorage("keyboard.suggestions", store: AppGroupConstants.sharedDefaults) private var suggestions = true
+    @State private var loaded = false
+    @State private var savedKeyPresent = false
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    NavigationLink {
-                        DataSafetyView()
-                    } label: {
+            List {
+                Section {
+                    NavigationLink { speech } label: {
+                        LabeledContent {
+                            Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : "Apple")
+                        } label: { Label("Transcription", systemImage: "waveform") }
+                    }
+                    NavigationLink { keyboard } label: { Label("Keyboard & history", systemImage: "keyboard") }
+                    NavigationLink { cleanup } label: { Label("Text cleanup", systemImage: "wand.and.stars") }
+                }
+                Section("Services") {
+                    NavigationLink { account } label: {
+                        LabeledContent {
+                            Text(savedKeyPresent ? "Key saved" : "Set up")
+                        } label: { Label("ElevenLabs", systemImage: "waveform.circle") }
+                    }
+                    NavigationLink { services } label: { Label("OpenAI & Groq", systemImage: "key") }
+                }
+                Section {
+                    Picker(selection: $appearance) {
+                        Text("System").tag("system")
+                        Text("Light").tag("light")
+                        Text("Dark").tag("dark")
+                    } label: { Label("Appearance", systemImage: "circle.lefthalf.filled") }
+                    Toggle(isOn: $model.settings.privacyMode) {
+                        settingsLabel("Privacy Mode", subtitle: "Keep transcription and cleanup on device")
+                    }
+                    NavigationLink { DataSafetyView() } label: {
                         Label("Backup, restore & storage", systemImage: "externaldrive")
                     }
-                    settingsGroup("NOTETAKER") {
-                        settingsRow("Calendar", subtitle: "Connect a calendar later")
-                        settingsRow("Maximum recording length", subtitle: "2 hours")
-                        settingsRow("Notetaker transcript retention", subtitle: "Forever")
-                    }
-
-                    settingsGroup("GENERAL") {
-                        Button {
-                            showLanguagePicker = true
-                        } label: {
-                            settingsRow("Set language", subtitle: LanguageCatalog.language(for: model.settings.languageCode).name)
-                        }
-                        Toggle(isOn: $model.settings.quietModeDefault) {
-                            settingsLabel("Quiet / whisper mode", subtitle: "Use quieter capture by default")
-                        }
-                        Toggle(isOn: $model.settings.holdToDictate) {
-                            settingsLabel("Hold to dictate", subtitle: "Keyboard records while the mic is held")
-                        }
-                        Toggle(isOn: $model.settings.privacyMode) {
-                            settingsLabel("Privacy Mode", subtitle: "Keep transcription and cleanup on device")
-                        }
-                    }
-
-                    settingsGroup("SPEECH ENGINE") {
-                        Picker("Engine", selection: $model.settings.speechEngine) {
-                            ForEach(SpeechEnginePreference.allCases) { engine in
-                                Text(engine.displayName).tag(engine)
-                            }
-                        }
-                        Text("ElevenLabs falls back to on-device Apple Speech if the device is offline, the API key is missing, or Scribe returns an error.")
-                            .font(.footnote)
-                            .foregroundStyle(FlowTheme.secondary)
-                        SecureField("ElevenLabs API key", text: $elevenLabsKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        if !elevenLabsStatus.isEmpty {
-                            Text(elevenLabsStatus).font(.footnote)
-                        }
-                        HStack {
-                            Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
-                                Task { await testElevenLabs() }
-                            }
-                            .disabled(isTestingElevenLabs || model.settings.privacyMode)
-                            Spacer()
-                            Button("Save key") {
-                                saveElevenLabsKey()
-                            }
-                        }
-                        Button("Remove saved key", role: .destructive) {
-                            confirmRemoval = true
-                        }
-                        .confirmationDialog("Remove ElevenLabs key?", isPresented: $confirmRemoval) {
-                            Button("Remove", role: .destructive) {
-                                do {
-                                    try model.secrets.delete(account: KeychainAccount.elevenLabsAPIKey)
-                                    loadKeys()
-                                } catch { elevenLabsStatus = error.localizedDescription }
-                            }
-                        }
-                        Picker("API region", selection: $model.settings.elevenLabs.region) {
-                            ForEach(ElevenLabsRegion.allCases) { region in
-                                Text(region.displayName).tag(region)
-                            }
-                        }
-                        .onChange(of: model.settings.elevenLabs.region) { _, _ in
-                            elevenLabsStatus = "Region changed. Test the connection again."
-                        }
-                        Text("Use Global for a standard account. India is a separate Enterprise workspace with its own keys.")
-                            .font(.footnote).foregroundStyle(FlowTheme.secondary)
-                        LabeledContent("Last keyboard transcription",
-                            value: AppGroupConstants.sharedDefaults.string(forKey: KeyboardSpeechOutcome.lastProviderKey) ?? "No result yet")
-                            .font(.footnote)
-                        Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
-                            ForEach(ElevenLabsKeyboardMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                        Picker("Realtime model", selection: $model.settings.elevenLabs.realtimeModelID) {
-                            ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.realtimePickerChoices + [model.settings.elevenLabs.realtimeModelID]), id: \.self) { modelID in
-                                Text(modelID).tag(modelID)
-                            }
-                        }
-                        TextField("Custom realtime model ID", text: $model.settings.elevenLabs.customRealtimeModelID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Picker("Batch / Notetaker model", selection: $model.settings.elevenLabs.batchModelID) {
-                            ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.batchPickerChoices + [model.settings.elevenLabs.batchModelID]), id: \.self) { modelID in
-                                Text(modelID).tag(modelID)
-                            }
-                        }
-                        TextField("Custom batch model ID", text: $model.settings.elevenLabs.customBatchModelID)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button(isRefreshingModels ? "Refreshing…" : "Refresh Models") {
-                            Task { await refreshElevenLabsModels() }
-                        }
-                        .disabled(isRefreshingModels || model.settings.privacyMode)
-                        Toggle("Remove filler words (no_verbatim)", isOn: $model.settings.elevenLabs.removeFillerWords)
-                        Toggle("Use Personal Dictionary as Keyterms", isOn: $model.settings.elevenLabs.usePersonalDictionaryAsKeyterms)
-                        Text("Keyterms add about $0.05/hr on top of Scribe transcription.")
-                            .font(.footnote)
-                            .foregroundStyle(FlowTheme.secondary)
-                        Toggle("Speaker Diarization in Notetaker", isOn: $model.settings.elevenLabs.speakerDiarizationInNotetaker)
-                        Text("Resolved speech engine: \(model.router.activeSpeechEngineLabel())")
-                            .font(.footnote)
-                            .foregroundStyle(FlowTheme.secondary)
-                    }
-
-                    settingsGroup("AI ENGINE & KEYS") {
-                        Picker("Mode", selection: $model.settings.hybridMode) {
-                            ForEach(HybridMode.allCases) { mode in
-                                Text(mode.displayName).tag(mode)
-                            }
-                        }
-                        .disabled(model.settings.privacyMode)
-                        Picker("Provider", selection: $model.settings.cloudProvider) {
-                            ForEach(CloudProviderKind.allCases) { provider in
-                                Text(provider.displayName).tag(provider)
-                            }
-                        }
-                        if model.settings.cloudProvider == .openai {
-                            endpointFields(title: "OpenAI", config: $model.settings.openAI, key: $openAIKey, account: KeychainAccount.openAIAPIKey)
-                        } else {
-                            endpointFields(title: "Groq", config: $model.settings.groq, key: $groqKey, account: KeychainAccount.groqAPIKey)
-                        }
-                        if !keyStatus.isEmpty {
-                            Text(keyStatus).font(.footnote).foregroundStyle(FlowTheme.secondary)
-                        }
-                        Text(model.router.routingDecision().reason)
-                            .font(.footnote)
-                            .foregroundStyle(FlowTheme.secondary)
-                    }
-
-                    settingsGroup("DIAGNOSTICS") {
-                        diagnostic("Full Access", model.ipcStore.keyboardHasFullAccess() ? "Enabled" : "Not reported yet")
-                        diagnostic("Resolved App Group", AppGroupConstants.resolvedSuiteName)
-                        diagnostic("App Group container", AppGroupConstants.isAppGroupAvailable ? "Available" : "Unavailable")
-                        diagnostic(
-                            "Profile App Groups",
-                            AppGroupConstants.resolution.profileCandidates.isEmpty
-                                ? "None found"
-                                : AppGroupConstants.resolution.profileCandidates.joined(separator: ", ")
-                        )
-                        diagnostic(
-                            "Candidate App Groups",
-                            AppGroupConstants.resolution.allCandidates.joined(separator: ", ")
-                        )
-                        diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
-                        diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
-                        diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
-                        diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
-                        diagnostic("Microphone", PermissionService.microphoneStatusLabel)
-                        diagnostic("Speech Recognition", PermissionService.speechStatusLabel)
-                        diagnostic("Apple Intelligence", AppleFoundationCleanup.statusLabel)
-                        diagnostic("Active engine", model.router.activeCleanupEngineLabel())
-                        diagnostic("Speech engine", model.router.activeSpeechEngineLabel())
-                        diagnostic("Realtime model", model.settings.elevenLabs.resolvedRealtimeModelID)
-                        diagnostic("Batch model", model.settings.elevenLabs.resolvedBatchModelID)
-                        diagnostic("Keyboard seen", model.keyboardSeen ? "Yes" : "Not yet")
-                    }
-
-                    settingsGroup("KEYBOARD") {
-                        Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone. FlowVoice records in the keyboard when it can, and only opens the app if that path is unavailable.")
-                            .font(.footnote)
-                            .foregroundStyle(FlowTheme.secondary)
-                    }
+                    LabeledContent("Version", value: "\(FlowVoiceCore.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "–"))")
+                    NavigationLink { diagnostics } label: { Label("Diagnostics", systemImage: "stethoscope") }
                 }
-                .padding(16)
             }
-            .background(FlowScreenBackground())
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear {
+                guard !loaded else { return }
+                loaded = true
                 SharedContainer.resetCache()
                 loadKeys()
                 model.keyboardSeen = model.ipcStore.keyboardHasBeenSeen()
             }
-            .onChange(of: model.settings) { _, _ in
-                model.saveSettings()
-            }
-            .sheet(isPresented: $showLanguagePicker) {
-                LanguagePickerView(selection: $model.settings.languageCode)
-            }
+        }
+        .onChange(of: model.settings) { _, _ in model.saveSettings() }
+        .onChange(of: historyDisabled) { _, disabled in
+            if disabled { model.ipcStore.saveLastInsertedText("") }
         }
     }
 
-    private func settingsGroup(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(FlowTheme.secondary)
-                .padding(.horizontal, 4)
-            FlowCard {
-                VStack(alignment: .leading, spacing: 14) {
-                    content()
+    private var speech: some View {
+        Form {
+            Section {
+                Picker("Engine", selection: $model.settings.speechEngine) {
+                    ForEach(SpeechEnginePreference.allCases) { engine in
+                        Text(engine.displayName).tag(engine)
+                    }
+                }
+                Button {
+                    showLanguagePicker = true
+                } label: {
+                    settingsRow("Set language", subtitle: LanguageCatalog.language(for: model.settings.languageCode).name)
+                }
+                Toggle(isOn: $model.settings.quietModeDefault) {
+                    settingsLabel("Quiet / whisper mode", subtitle: "Use quieter capture by default")
                 }
             }
+            if model.settings.speechEngine == .elevenLabs {
+                Section {
+                    Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
+                        ForEach(ElevenLabsKeyboardMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    NavigationLink("Models & advanced options") { advanced }
+                    Toggle("Remove filler words", isOn: $model.settings.elevenLabs.removeFillerWords)
+                    Toggle("Use dictionary hints", isOn: $model.settings.elevenLabs.usePersonalDictionaryAsKeyterms)
+                    Text("Dictionary hints may incur an additional charge.")
+                        .font(.footnote)
+                        .foregroundStyle(FlowTheme.secondary)
+                    Toggle("Identify meeting speakers", isOn: $model.settings.elevenLabs.speakerDiarizationInNotetaker)
+                } header: { Text("ElevenLabs Scribe") } footer: {
+                    Text("If Scribe is unavailable, FlowVoice tries on-device speech.")
+                }
+            }
+            Section {
+                LabeledContent("Last keyboard transcription",
+                    value: AppGroupConstants.sharedDefaults.string(forKey: KeyboardSpeechOutcome.lastProviderKey) ?? "No result yet")
+                    .font(.footnote)
+            }
         }
+        .navigationTitle("Transcription")
+        .sheet(isPresented: $showLanguagePicker) { LanguagePickerView(selection: $model.settings.languageCode) }
+    }
+
+    private var advanced: some View {
+        Form {
+            Section("Keyboard") {
+                Picker("Realtime model", selection: $model.settings.elevenLabs.realtimeModelID) {
+                    ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.realtimePickerChoices + [model.settings.elevenLabs.realtimeModelID]), id: \.self) { modelID in
+                        Text(modelID).tag(modelID)
+                    }
+                }
+                TextField("Custom realtime model ID", text: $model.settings.elevenLabs.customRealtimeModelID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            Section("Recorded audio") {
+                Picker("Batch / Notetaker model", selection: $model.settings.elevenLabs.batchModelID) {
+                    ForEach(ElevenLabsModelCatalog.uniquePreservingOrder(model.settings.elevenLabs.batchPickerChoices + [model.settings.elevenLabs.batchModelID]), id: \.self) { modelID in
+                        Text(modelID).tag(modelID)
+                    }
+                }
+                TextField("Custom batch model ID", text: $model.settings.elevenLabs.customBatchModelID)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+            Section {
+                Button(isRefreshingModels ? "Refreshing…" : "Refresh Models") {
+                    Task { await refreshElevenLabsModels() }
+                }
+                .disabled(isRefreshingModels || model.settings.privacyMode)
+                if !elevenLabsStatus.isEmpty { Text(elevenLabsStatus).font(.footnote) }
+            } footer: { Text("Leave custom IDs blank to use the selected models.") }
+        }.navigationTitle("Models")
+    }
+
+    private var keyboard: some View {
+        Form {
+            Section {
+                Toggle("Save dictation history", isOn: Binding(
+                    get: { !historyDisabled }, set: { historyDisabled = !$0 }))
+            } footer: {
+                Text("Includes dictations from the app and keyboard. Turning this off keeps earlier entries. Ordinary typing is excluded.")
+            }
+            Section {
+                Toggle("Word suggestions", isOn: $suggestions)
+                Toggle(isOn: $model.settings.holdToDictate) {
+                    settingsLabel("Hold to dictate", subtitle: "Keyboard records while the mic is held")
+                }
+            }
+            Section("Keyboard setup") {
+                Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone. FlowVoice records in the keyboard when it can, and only opens the app if that path is unavailable.")
+                    .font(.footnote)
+                    .foregroundStyle(FlowTheme.secondary)
+            }
+        }.navigationTitle("Keyboard & history")
+    }
+
+    private var account: some View {
+        Form {
+            Section {
+                Picker("API region", selection: $model.settings.elevenLabs.region) {
+                    ForEach(ElevenLabsRegion.allCases) { region in
+                        Text(region.displayName).tag(region)
+                    }
+                }
+                .onChange(of: model.settings.elevenLabs.region) { _, _ in
+                    elevenLabsStatus = "Region changed. Test the connection again."
+                }
+            } footer: {
+                Text("Use Global for a standard account. India is a separate Enterprise workspace with its own keys.")
+                    .font(.footnote).foregroundStyle(FlowTheme.secondary)
+            }
+            Section("API key") {
+                SecureField("ElevenLabs API key", text: $elevenLabsKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !elevenLabsStatus.isEmpty {
+                    Text(elevenLabsStatus).font(.footnote)
+                }
+                HStack {
+                    Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
+                        Task { await testElevenLabs() }
+                    }
+                    .disabled(isTestingElevenLabs || model.settings.privacyMode)
+                    Spacer()
+                    Button("Save key") {
+                        saveElevenLabsKey()
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+            Section {
+                Button("Remove saved key", role: .destructive) {
+                    confirmRemoval = true
+                }
+                .confirmationDialog("Remove ElevenLabs key?", isPresented: $confirmRemoval) {
+                    Button("Remove", role: .destructive) {
+                        do {
+                            try model.secrets.delete(account: KeychainAccount.elevenLabsAPIKey)
+                            loadKeys()
+                        } catch { elevenLabsStatus = error.localizedDescription }
+                    }
+                }
+            }
+        }.navigationTitle("ElevenLabs")
+    }
+
+    private var cleanup: some View {
+        Form {
+            Section {
+                Picker("Mode", selection: $model.settings.hybridMode) {
+                    ForEach(HybridMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .disabled(model.settings.privacyMode)
+                Picker("Provider", selection: $model.settings.cloudProvider) {
+                    ForEach(CloudProviderKind.allCases) { provider in
+                        Text(provider.displayName).tag(provider)
+                    }
+                }
+            }
+            Section { Text(model.router.routingDecision().reason) }
+        }.navigationTitle("Text cleanup")
+    }
+
+    private var services: some View {
+        Form {
+            Section("OpenAI") {
+                endpointFields(title: "OpenAI", config: $model.settings.openAI, key: $openAIKey, account: KeychainAccount.openAIAPIKey)
+            }
+            Section("Groq") {
+                endpointFields(title: "Groq", config: $model.settings.groq, key: $groqKey, account: KeychainAccount.groqAPIKey)
+            }
+            if !keyStatus.isEmpty { Text(keyStatus) }
+        }.navigationTitle("OpenAI & Groq")
+    }
+
+    private var diagnostics: some View {
+        List {
+            diagnostic("Full Access", model.ipcStore.keyboardHasFullAccess() ? "Enabled" : "Not reported yet")
+            diagnostic("Resolved App Group", AppGroupConstants.resolvedSuiteName)
+            diagnostic("App Group container", AppGroupConstants.isAppGroupAvailable ? "Available" : "Unavailable")
+            diagnostic(
+                "Profile App Groups",
+                AppGroupConstants.resolution.profileCandidates.isEmpty
+                    ? "None found"
+                    : AppGroupConstants.resolution.profileCandidates.joined(separator: ", ")
+            )
+            diagnostic(
+                "Candidate App Groups",
+                AppGroupConstants.resolution.allCandidates.joined(separator: ", ")
+            )
+            diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
+            diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
+            diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
+            diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
+            diagnostic("Microphone", PermissionService.microphoneStatusLabel)
+            diagnostic("Speech Recognition", PermissionService.speechStatusLabel)
+            diagnostic("Apple Intelligence", AppleFoundationCleanup.statusLabel)
+            diagnostic("Active engine", model.router.activeCleanupEngineLabel())
+            diagnostic("Speech engine", model.router.activeSpeechEngineLabel())
+            diagnostic("Realtime model", model.settings.elevenLabs.resolvedRealtimeModelID)
+            diagnostic("Batch model", model.settings.elevenLabs.resolvedBatchModelID)
+            diagnostic("Keyboard seen", model.keyboardSeen ? "Yes" : "Not yet")
+        }.navigationTitle("Diagnostics")
     }
 
     private func settingsRow(_ title: String, subtitle: String) -> some View {
@@ -287,6 +344,7 @@ struct SettingsView: View {
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
         do {
             elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? ""
+            savedKeyPresent = !elevenLabsKey.isEmpty
             elevenLabsStatus = elevenLabsKey.isEmpty ? "No saved key in this app." : "Key loaded from Keychain."
             AppGroupConstants.sharedDefaults.set(!elevenLabsKey.isEmpty, forKey: "scribe.appHasKey")
         } catch { elevenLabsStatus = "Cannot read Keychain. " + error.localizedDescription }
@@ -304,6 +362,7 @@ struct SettingsView: View {
             try model.secrets.set(value, account: account)
             guard try model.secrets.get(account: account) == value else { throw SecretStoreError.invalidData }
             elevenLabsKey = value
+            savedKeyPresent = true
             AppGroupConstants.sharedDefaults.set(true, forKey: "scribe.appHasKey")
             AppGroupConstants.sharedDefaults.removeObject(forKey: "keyboard.lastKeyCheck")
             elevenLabsStatus = "Saved and verified in the app’s Keychain."

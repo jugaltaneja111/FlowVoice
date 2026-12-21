@@ -387,7 +387,20 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                     throw FlowVoiceAIError.emptyTranscript
                 }
                 AppGroupConstants.sharedDefaults.set(provider, forKey: KeyboardSpeechOutcome.lastProviderKey)
+                let sessionID = snapshot.sessionID
                 insertDirectResult(cleaned)
+                if lastInsertedSession == sessionID, KeyboardHistoryInbox.enabled {
+                    let row = DictationRecordDTO(id: sessionID, rawText: raw, cleanedText: cleaned,
+                        languageCode: settings.languageCode, tone: settings.defaultTone,
+                        engine: provider.hasPrefix("ElevenLabs") ? .cloud : .onDevice,
+                        durationSeconds: captured.duration, wordCount: cleaned.split { $0.isWhitespace }.count)
+                    do {
+                        guard let root = AppGroupConstants.containerURL else { throw CocoaError(.fileNoSuchFile) }
+                        try KeyboardHistoryInbox(root: root).enqueue(row)
+                    } catch {
+                        AppGroupConstants.sharedDefaults.set(true, forKey: KeyboardHistoryInbox.failureKey)
+                    }
+                }
                 try? FileManager.default.removeItem(at: captured.url)
                 usingDirectCapture = false
             } catch {
@@ -568,7 +581,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         lastInsertedSession = decision.sessionID
         store.saveLastInsertedSession(decision.sessionID)
         textDocumentProxy.insertText(decision.text)
-        store.saveLastInsertedText(snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines))
+        store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
         var next = snapshot
         next.phase = .idle
         next.partialText = ""

@@ -27,7 +27,7 @@ struct RootTabView: View {
                     .foregroundStyle(.red).padding(8)
             }
         }
-        .tint(FlowTheme.ink)
+        .tint(Color.indigo)
         .toolbarBackground(.visible, for: .tabBar)
         .sheet(isPresented: $model.showSettings) {
             SettingsView()
