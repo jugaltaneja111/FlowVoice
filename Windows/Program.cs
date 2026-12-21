@@ -16,6 +16,7 @@ using Forms=System.Windows.Forms;
 namespace FlowVoice;
 sealed partial class Program : Application {
     [STAThread] static int Main(string[] args) {
+        if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
         if(args.Contains("--check")) {
             try {
                 using var logo=TrayLogo();

@@ -72,7 +72,7 @@ sealed class Meeting : IDisposable {
             if(Math.Abs(first-previousEnd)<480)first=previousEnd;
             previousEnd=first+count;
             for(int i=0;i<count;i++){
-                int a=i*frames/count,b=Math.Max(a+1,(i+1)*frames/count);
+                int a=(int)((long)i*frames/count),b=Math.Max(a+1,(int)((long)(i+1)*frames/count));
                 double sum=0;
                 for(int j=a;j<b;j++)for(int c=0;c<fmt.Channels;c++)
                     sum+=BitConverter.ToSingle(data,j*fmt.BlockAlign+c*4);
@@ -115,7 +115,40 @@ sealed class Meeting : IDisposable {
             voice.Dispose();journal.Dispose();
         }
     }
+    static string Fixture(Guid id)=>Path.Combine(Path.GetTempPath(),"FlowVoice-"+id.ToString("N")+".db");
+    internal static int SimulateExit(Guid id){
+        var path=Fixture(id);
+        using(new FileStream(path,FileMode.CreateNew,FileAccess.Write)){}
+        var session=new Meeting(false,new Store(true,path),()=>{});
+        var bytes=new byte[40000];bytes[1]=19;
+        if(!session.Append(bytes,bytes.Length))return 1;
+        // End without stopping the recording, sealing a WAV or closing the connection.
+        Environment.Exit(0);
+        return 1;
+    }
+    static void CheckRestart(){
+        var id=Guid.NewGuid();
+        var path=Fixture(id);
+        try {
+            using var worker=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--meeting-fixture "+id){UseShellExecute=false})!;
+            if(!worker.WaitForExit(20000) || worker.ExitCode!=0)throw new Exception("Checkpoint writer");
+            using(var reader=new Store(true,path)){
+                using var recovered=reader.ReadMeeting();
+                if(recovered.Length!=32000)throw new Exception("Missing committed audio");
+                recovered.Finish((wav,ct)=>{
+                    using var file=new WaveFileReader(new MemoryStream(wav));
+                    var pair=new byte[2];
+                    if(file.Read(pair,0,2)!=2 || pair[0]!=0 || pair[1]!=19)throw new Exception("Wrong recovered audio");
+                    return System.Threading.Tasks.Task.FromResult("verified");
+                },(_,_)=>{},default).GetAwaiter().GetResult();
+                reader.ForgetMeeting();
+            }
+            using var reopened=new Store(true,path);
+            if(reopened.HasMeeting())throw new Exception("Recovery not cleared");
+        } finally {File.Delete(path);}
+    }
     internal static void Check(){
+        CheckRestart();
         using var db=new Store(true);
         using var test=new Meeting(false,db,()=>{});
         var stereo=new float[96000];Array.Fill(stereo,.25f);

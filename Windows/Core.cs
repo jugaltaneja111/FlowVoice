@@ -62,10 +62,10 @@ static class Core {
 }
 sealed partial class Store : IDisposable {
     readonly SqliteConnection db;
-    internal Store(bool test=false) {
+    internal Store(bool test=false,string? fixture=null) {
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice");
         if(!test) Directory.CreateDirectory(dir);
-        db=new(new SqliteConnectionStringBuilder{DataSource=test?":memory:":Path.Combine(dir,"desktop.db")}.ToString());
+        db=new(new SqliteConnectionStringBuilder{Pooling=!test,DataSource=test?(fixture??":memory:"):Path.Combine(dir,"desktop.db")}.ToString());
         db.Open();
         using var cmd=db.CreateCommand();
         cmd.CommandText="CREATE TABLE IF NOT EXISTS meeting(id INTEGER PRIMARY KEY,pcm BLOB NOT NULL); CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
