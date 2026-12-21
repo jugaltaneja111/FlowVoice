@@ -1,0 +1,2 @@
+const btn=document.querySelector('#toggle'), copy=document.querySelector('#copy'), state=document.querySelector('#state'), spoken=copy.textContent;
+btn.onclick=()=>{const show=copy.textContent===spoken;copy.textContent=show?'Let’s meet on Friday at 10 to go over the launch plan.':spoken;state.textContent=show?'Edited example':'Spoken draft';btn.textContent=show?'← Original':'See result →'}
