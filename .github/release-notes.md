@@ -1,9 +1,5 @@
-## FlowVoice 1.6.0 • Build 14
+## FlowVoice 2.0.0 • Build 15
 
-- Keep the original dictation when Cloud Only text cleanup lacks its separate provider key.
-
-- Import audio from Files or record a meeting. Imports use your configured transcription and summary providers.
-- Play saved audio, jump to a timestamp and rename speakers throughout the transcript.
-- Create and edit follow-ups with owners and deadlines.
-- Choose a minutes template and share PDF or Word documents with an optional transcript.
-- New indigo waveform app icon.
+- App and keyboard now share on-device dictation cleanup. Your speech provider stays independent.
+- Open Insights in Dictation to compare activity, set a personal goal and share counts without transcript content.
+- Use Format Text with FlowVoice in Shortcuts to chain local writing modes with other apps.

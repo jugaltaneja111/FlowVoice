@@ -496,15 +496,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     ) async -> String {
         let plan = WritingPlan(raw, mode: settings.writingMode, commands: settings.voiceCommands,
                                tone: settings.defaultTone, context: settings.defaultContext)
-        if let literal = plan.commandResult { return literal }
-        if plan.mode == .verbatim { return plan.text }
-        let request = plan.request(dictionary: personalization.dictionary, snippets: personalization.snippets,
-                                   language: settings.languageCode)
-        if AppleFoundationCleanup.isAvailable, plan.mode != .hinglish,
-           let result = try? await AppleFoundationCleanupProvider().cleanup(request) {
-            return plan.finish(result.text)
-        }
-        return plan.finish(LocalCleanupEngine().cleanup(request).text)
+        return await plan.cleanLocally(dictionary: personalization.dictionary, snippets: personalization.snippets,
+                                       language: settings.languageCode)
     }
 
     private func insertDirectResult(_ text: String) {

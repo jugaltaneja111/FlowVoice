@@ -35,7 +35,7 @@ struct SettingsView: View {
                         } label: { Label("Transcription", systemImage: "waveform") }
                     }
                     NavigationLink { keyboard } label: { Label("Keyboard & history", systemImage: "keyboard") }
-                    NavigationLink { cleanup } label: { Label("Text cleanup", systemImage: "wand.and.stars") }
+                    NavigationLink { cleanup } label: { Label("AI processing", systemImage: "wand.and.stars") }
                 }
                 Section("Services") {
                     NavigationLink { account } label: {
@@ -268,9 +268,9 @@ struct SettingsView: View {
             Section {
                 Text(model.router.routingDecision().reason)
             } footer: {
-                Text("ElevenLabs handles speech. Cloud text cleanup uses a separate provider key. Auto allows on-device cleanup when that key is missing. Cloud Only keeps the original dictation without cleanup if the key is missing.")
+                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries and Ask AI use a separate text provider key. On-Device Only also turns off cloud speech.")
             }
-        }.navigationTitle("Text cleanup")
+        }.navigationTitle("AI processing")
     }
 
     private var services: some View {

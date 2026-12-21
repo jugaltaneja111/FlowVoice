@@ -50,10 +50,18 @@ struct HomeView: View {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showInsights = true } label: {
+                        Image(systemName: "chart.bar")
+                    }.accessibilityLabel("Dictation insights")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showPad.toggle() } label: {
                         Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
                     }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
                 }
+            }
+            .sheet(isPresented: $showInsights) {
+                ActivitySheet(history: history)
             }
             .sheet(item: $editing) { record in
                 RewriteSheet(record: record).environmentObject(model)
@@ -87,6 +95,8 @@ struct HomeView: View {
             }
         }
     }
+
+    @State private var showInsights = false
 
     private var statsHero: some View {
         let words = history.reduce(0) { $0 + $1.wordCount }
@@ -350,9 +360,7 @@ struct HomeView: View {
                 engine: processed.engine
             ) else { status = "Unsaved"; return }
             try? FileManager.default.removeItem(at: result.url)
-            if processed.skippedCleanup {
-                status = "Transcript saved. Cloud cleanup needs a separate text provider key. Choose Auto in Settings → Text cleanup to allow local cleanup."
-            } else if let note = model.router.lastSpeechFallbackNote() {
+            if let note = model.router.lastSpeechFallbackNote() {
                 status = note
             } else {
                 status = "Inserted cleaned dictation."
@@ -496,5 +504,67 @@ private struct RewriteSheet: View {
             model.publishPersonalizationCache()
             dismiss()
         } catch { errorText = error.localizedDescription }
+    }
+}
+
+private struct ActivitySheet: View {
+    let history: [DictationRecord]
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("activity.dailyGoal") private var goal = 0
+    @State private var fortnight = false
+
+    var body: some View {
+        let activity = DictationActivity(entries: history.map { ($0.createdAt, $0.wordCount) }, fortnight: fortnight)
+        let today = activity.daily.last ?? 0
+        let days = activity.daily.count
+        let summary = "FlowVoice · Last \(days) days · \(activity.total) words · \(activity.activeDays) active days"
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Period", selection: $fortnight) {
+                        Text("7 days").tag(false)
+                        Text("14 days").tag(true)
+                    }.pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("\(activity.total) words").font(.title.bold())
+                        HStack(alignment: .bottom, spacing: 6) {
+                            ForEach(activity.daily.indices, id: \.self) { index in
+                                let value = activity.daily[index]
+                                let fraction = CGFloat(value) / CGFloat(max(1, activity.daily.max() ?? 1))
+                                let offset = index + 1 - days
+                                let date = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+                                VStack(spacing: 6) {
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .fill(value > 0 ? Color.indigo : Color.secondary.opacity(0.2))
+                                        .frame(height: max(3, 96 * fraction))
+                                    Text(date, format: .dateTime.weekday(.narrow)).font(.caption2)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("\(date.formatted(date: .abbreviated, time: .omitted)), \(value) words")
+                            }
+                        }
+                    }.padding(.vertical, 8)
+                    LabeledContent("Previous \(days) days", value: "\(activity.previous) words")
+                    LabeledContent("Active days", value: "\(activity.activeDays) of \(days)")
+                    ShareLink(item: summary) { Label("Share totals", systemImage: "square.and.arrow.up") }
+                } footer: {
+                    Text("Based on saved dictations. Only totals and the period are shared.")
+                }
+                Section("Personal goal") {
+                    Stepper(goal == 0 ? "Daily goal off" : "\(goal) words a day", value: $goal, in: 0...10000, step: 100)
+                    if goal > 0 {
+                        ProgressView(value: Double(min(today, goal)), total: Double(goal)) {
+                            Text("\(today) words today")
+                        }.tint(.indigo)
+                    }
+                }
+                Section("Shortcuts") {
+                    Text("Add Format Text with FlowVoice in Shortcuts. Pass text from another app and send the result to a note, draft or clipboard.")
+                }
+            }
+            .navigationTitle("Insights")
+            .toolbar { Button("Done") { dismiss() } }
+        }
     }
 }

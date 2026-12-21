@@ -470,7 +470,7 @@ final class AppModel: ObservableObject {
         tone: ToneStyle,
         context: ContextPreset,
         keyboard: Bool = false
-    ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult], skippedCleanup: Bool) {
+    ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult]) {
         let languageCode = LanguageCatalog.sanitizedLanguageCode(language)
         let hints = router.dictionaryHints(from: dictionaryEntries())
         let transcription = try await router.transcribe(
@@ -486,25 +486,11 @@ final class AppModel: ObservableObject {
         let selected = keyboard ? settingsStore.load() : settings
         let plan = WritingPlan(transcription.text, mode: selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes),
                                tone: tone, context: context)
-        var skippedCleanup = false
-        let cleanup: CleanupResult
-        if let literal = plan.commandResult {
-            cleanup = CleanupResult(text: literal, engine: .onDevice)
-        } else if plan.mode == .verbatim {
-            cleanup = CleanupResult(text: plan.text, engine: .onDevice)
-        } else {
-            let request = plan.request(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode)
-            if let result = try await router.cleanupDictation(request) {
-                cleanup = CleanupResult(text: plan.finish(result.text), engine: result.engine)
-            } else {
-                skippedCleanup = true
-                cleanup = CleanupResult(text: transcription.text, engine: transcription.engine)
-            }
-        }
+        let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode)
         if keyboard {
             AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
         }
-        return (transcription.text, cleanup.text, cleanup.engine, transcription.segments, skippedCleanup)
+        return (transcription.text, cleaned, .onDevice, transcription.segments)
     }
 
     private func startIPCObservers() {

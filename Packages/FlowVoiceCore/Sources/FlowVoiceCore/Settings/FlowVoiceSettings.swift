@@ -196,6 +196,18 @@ public struct WritingPlan: Sendable {
         return value
     }
 
+    public func cleanLocally(dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO], language: String) async -> String {
+        if let commandResult { return commandResult }
+        if mode == .verbatim { return text }
+        let input = request(dictionary: dictionary, snippets: snippets, language: language)
+        if mode != .hinglish, AppleFoundationCleanup.isAvailable,
+           let result = try? await AppleFoundationCleanupProvider().cleanup(input),
+           !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return finish(result.text)
+        }
+        return finish(LocalCleanupEngine().cleanup(input).text)
+    }
+
     public func finish(_ candidate: String) -> String {
         if let commandResult { return commandResult }
         if mode == .verbatim { return text }
@@ -256,5 +268,27 @@ public struct CorrectionPair: Equatable, Sendable {
               source.contains(where: { $0.isLetter }), target.contains(where: { $0.isLetter }) else { return nil }
         spoken = source
         preferred = target
+    }
+}
+
+public struct DictationActivity {
+    public let daily: [Int]
+    public let previous: Int
+    public var total: Int { daily.reduce(0, +) }
+    public var activeDays: Int { daily.filter { $0 > 0 }.count }
+
+    public init(entries: [(Date, Int)], fortnight: Bool, now: Date = Date(), calendar: Calendar = .current) {
+        let days = fortnight ? 14 : 7
+        let today = calendar.startOfDay(for: now)
+        var counts = Array(repeating: 0, count: days)
+        var prior = 0
+        for (date, words) in entries where date <= now && words > 0 {
+            guard let age = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: today).day,
+                  age >= 0, age < days * 2 else { continue }
+            if age < days { counts[days - age - 1] += words }
+            else { prior += words }
+        }
+        daily = counts
+        previous = prior
     }
 }

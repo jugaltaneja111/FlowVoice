@@ -46,3 +46,37 @@ struct FlowVoiceShortcuts: AppShortcutsProvider {
         )
     }
 }
+
+enum ShortcutStyle: String, AppEnum {
+    case preferred, professional, concise, email, chat, hinglish
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Writing style"
+    static var caseDisplayRepresentations: [ShortcutStyle: DisplayRepresentation] = [
+        .preferred: "My default", .professional: "Professional", .concise: "Concise",
+        .email: "Email", .chat: "WhatsApp", .hinglish: "Hinglish"
+    ]
+    var mode: WritingMode? {
+        switch self {
+        case .preferred: return nil
+        case .professional: return .professional
+        case .concise: return .concise
+        case .email: return .email
+        case .chat: return .chat
+        case .hinglish: return .hinglish
+        }
+    }
+}
+
+struct FormatFlowTextIntent: AppIntent {
+    static var title: LocalizedStringResource = "Format Text with FlowVoice"
+    static var description = IntentDescription("Format supplied text on device and return it without adding it to history.")
+    @Parameter(title: "Text") var input: String
+    @Parameter(title: "Style", default: .preferred) var style: ShortcutStyle
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let settings = SettingsStore.appGroupStore().load()
+        let plan = WritingPlan(input, mode: style.mode ?? settings.writingMode, commands: false,
+                               tone: settings.defaultTone, context: settings.defaultContext)
+        let output = await plan.cleanLocally(dictionary: [], snippets: [], language: settings.languageCode)
+        return .result(value: output)
+    }
+}

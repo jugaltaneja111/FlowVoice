@@ -115,25 +115,22 @@ final class HybridRoutingTests: XCTestCase {
         }
     }
 
-    func testSpeechKeyAlonePreservesDictationWithoutCloudOnlyCleanup() async throws {
-        let secrets = MemorySecretStore()
-        try secrets.set("speech-only", account: KeychainAccount.elevenLabsAPIKey)
-        let router = HybridAIRouter(settings: FlowVoiceSettings(hybridMode: .cloudOnly),
-                                    secrets: secrets, network: StaticNetworkStatus(isOnline: true),
-                                    onDeviceSpeech: MockSpeechEngine(text: "device"))
-        let request = CleanupRequest(rawText: "Keep my words", tone: .casual)
-        let result = try await router.cleanupDictation(request)
-        XCTAssertNil(result)
-        do {
-            _ = try await router.cleanup(request)
-            XCTFail("Explicit cloud rewrite should still require a text key")
-        } catch FlowVoiceAIError.missingAPIKey {}
+    func testLocalDictationNeedsNoProvider() async {
+        let plan = WritingPlan("Flow new line", mode: .natural, commands: true, tone: .casual, context: .none)
+        let result = await plan.cleanLocally(dictionary: [], snippets: [], language: "en")
+        XCTAssertEqual(result, "\n")
+        let literal = WritingPlan("Flow new line", mode: .verbatim, commands: true, tone: .casual, context: .none)
+        let raw = await literal.cleanLocally(dictionary: [], snippets: [], language: "en")
+        XCTAssertEqual(raw, "Flow new line")
     }
 
-    func testAutoDictationStillCleansWithoutTextKey() async throws {
-        let router = makeRouter(settings: FlowVoiceSettings(hybridMode: .auto), online: true, apiKey: nil)
-        let result = try await router.cleanupDictation(CleanupRequest(rawText: "Hello world", tone: .casual))
-        XCTAssertNotNil(result)
+    func testActivityWindows() {
+        let now = Date()
+        func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: now)! }
+        let report = DictationActivity(entries: [(now, 5), (day(-6), 2), (day(-7), 4), (day(-14), 10), (day(1), 8)], fortnight: false, now: now)
+        XCTAssertEqual(report.daily, [2,0,0,0,0,0,5])
+        XCTAssertEqual(report.previous, 4)
+        XCTAssertEqual(report.activeDays, 2)
     }
 
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {
