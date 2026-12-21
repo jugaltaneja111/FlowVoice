@@ -190,7 +190,7 @@ struct TranscribeFlowAudioIntent: AppIntent {
     static var description = IntentDescription("Send up to 60 seconds from Record Audio to ElevenLabs. Return text and save to Dictation when history is enabled.")
     static var openAppWhenRun = false
     static var authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @Parameter(title: "Audio", supportedContentTypes: [.audio]) var audio: IntentFile
+    @Parameter(title: "Audio") var audio: IntentFile
     @Parameter(title: "Style", default: .preferred) var style: ShortcutStyle
 
     @MainActor
