@@ -28,6 +28,14 @@ sealed partial class Program {
     }
     void Render() {
         content.MaxWidth=page=="Settings"?780:1060;capturing=false;nav.Children.Clear();content.Children.Clear();
+        if(!SignedIn){
+            content.MaxWidth=510;content.Children.Add(new Border{Height=86});
+            content.Children.Add(Text("FlowVoice",34,ink,true));
+            content.Children.Add(Text("Sign in to open your workspace",20,ink,true));
+            content.Children.Add(Text("The first account you use on this PC will be linked to its existing local data. Use the same account each time.",14,muted));
+            CloudPanel();
+            content.Children.Add(Btn("Quit",Quit));return;
+        }
         var brand=Row();brand.Margin=new Thickness(5,10,0,27);
         brand.Children.Add(new Border{Width=37,Height=37,CornerRadius=new CornerRadius(10),Background=new ImageBrush(main.Icon)});
         brand.Children.Add(Text("FlowVoice",21,ink,true));nav.Children.Add(brand);
@@ -42,7 +50,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.7",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.9",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
