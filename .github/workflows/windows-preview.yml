@@ -1,0 +1,26 @@
+name: Windows preview
+on:
+  pull_request:
+    paths: ['Windows/**', '.github/workflows/windows-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish Windows/FlowVoice.csproj -c Release -r win-x64 --self-contained true -o preview
+      - name: Check desktop behaviour
+        shell: pwsh
+        run: |
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--check' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Desktop checks failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowVoice-Windows-x64
+          path: preview/
+          if-no-files-found: error
