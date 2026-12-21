@@ -19,10 +19,17 @@ sealed partial class Program {
     const string Redirect="http://127.0.0.1:49537/flowvoice";
     string? token, account;
     string syncMessage="Only a random test ID is shared. Personal data stays local.";
-    bool syncing;
+    bool syncing,hooksReady;
+    bool SignedIn=>!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(account);
+    void LockWorkspace(){
+        token=account=null;timer.Stop();releaseTimer.Stop();
+        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);
+        activeId=0;bar.Hide();query=last=notice=prompt="";offerCopy=false;
+        syncMessage="Signed out on this device.";Render();
+    }
     void CloudPanel(){
         var box=new StackPanel();
-        box.Children.Add(Text("Device sync preview",17,ink,true));
+        box.Children.Add(Text(SignedIn?"Device sync preview":"Google account",17,ink,true));
         box.Children.Add(Text(account??"Sign in with the same Google account on both devices.",14,muted));
         box.Children.Add(Text(syncMessage,13,muted));
         if(string.IsNullOrEmpty(PublicKey)){box.Children.Add(Text("Awaiting Supabase setup",13,muted));content.Children.Add(Card(box));return;}
@@ -30,7 +37,7 @@ sealed partial class Program {
         if(token==null)buttons.Children.Add(Btn("Sign in with Google",()=>SyncPilot(true),true));
         else {
             buttons.Children.Add(Btn("Send and check test ID",()=>SyncPilot(false),true));
-            buttons.Children.Add(Btn("Sign out",()=>{token=account=null;syncMessage="Signed out on this device.";Render();}));
+            buttons.Children.Add(Btn("Sign out",()=>{if(mic!=null || busy || Waiting){syncMessage="Finish or discard the recording before signing out.";Render();return;}LockWorkspace();}));
         }
         box.Children.Add(buttons);content.Children.Add(Card(box));
     }
@@ -71,8 +78,13 @@ sealed partial class Program {
                 using var res=await http.PostAsJsonAsync("/auth/v1/token?grant_type=pkce",new{auth_code=code,code_verifier=verifier},ct);
                 res.EnsureSuccessStatusCode();
                 using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+                var uid=doc.RootElement.GetProperty("user").GetProperty("id").GetGuid().ToString();
+                if(store.Get("workspace-owner",uid)!=uid){syncMessage="Use the Google account linked to this PC.";return;}
                 account=doc.RootElement.GetProperty("user").GetProperty("email").GetString();
                 token=doc.RootElement.GetProperty("access_token").GetString();
+                if(!SignedIn)throw new IOException();
+                store.Put("workspace-owner",uid);
+                UnlockWorkspace();
                 syncMessage="Signed in for this session. Only test IDs are shared.";
                 return;
             }
@@ -81,14 +93,14 @@ sealed partial class Program {
             const string path="/rest/v1/flowvoice_probe";
             string sample=Guid.NewGuid().ToString();
             using var write=await http.PostAsJsonAsync(path,new{platform="windows",sample},ct);
-            if(write.StatusCode==HttpStatusCode.Unauthorized)token=account=null;
+            if(write.StatusCode==HttpStatusCode.Unauthorized && mic==null && !busy && !Waiting)LockWorkspace();
             write.EnsureSuccessStatusCode();
             using var read=await http.GetAsync(path+"?select=sample&platform=eq.ios",ct);
             read.EnsureSuccessStatusCode();
             using var rows=JsonDocument.Parse(await read.Content.ReadAsStringAsync(ct));
             var peer=rows.RootElement.GetArrayLength()==0?"Waiting for iPhone":rows.RootElement[0].GetProperty("sample").GetGuid().ToString()[..8];
             syncMessage="Windows  "+sample[..8]+"     iPhone  "+peer;
-        } catch {syncMessage=login?"Sign-in failed or cancelled. Try again.":"Check your connection or sign in again.";}
-        finally {syncing=false;if(!exiting && page=="Settings")Render();}
+        } catch {if(login){token=account=null;}syncMessage=login?"Sign-in failed or cancelled. Try again.":"Check your connection or sign in again.";}
+        finally {syncing=false;if(!exiting && (!SignedIn || page=="Settings"))Render();}
     }
 }

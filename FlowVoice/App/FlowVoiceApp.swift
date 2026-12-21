@@ -3,7 +3,8 @@ import SwiftData
 import FlowVoiceCore
 
 @main
-struct FlowVoiceApp: App {
+@MainActor struct FlowVoiceApp: App {
+    @StateObject private var identity = DevicePilot.shared
     @AppStorage("flowvoice.appearance") private var appearance = "system"
     @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -19,7 +20,9 @@ struct FlowVoiceApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if let container {
+            if identity.email == nil {
+                FlowVoiceSignIn(pilot: identity)
+            } else if let container {
             RootTabView()
                 .disabled(model.shortcutStatus != nil)
                 .overlay {

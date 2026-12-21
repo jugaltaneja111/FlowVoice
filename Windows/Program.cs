@@ -42,6 +42,9 @@ sealed partial class Program : Application {
                 Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
+                app.Render();
+                if(app.nav.Children.Count!=0 || app.content.Children.Count==0 || app.activeId!=0)return 11;
+                app.token="local-ui-test";app.account="test@example.invalid";
                 app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
                 app.main.Show();
                 app.main.WindowState=WindowState.Maximized;
@@ -147,15 +150,20 @@ sealed partial class Program : Application {
         bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
         bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
         bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
+        Open("Home");
+    }
+    void UnlockWorkspace(){
+        if(!SignedIn || exiting)return;
         Draw();bar.Show();
         handle=new WindowInteropHelper(bar).Handle;
         Desktop.KeepInactive(handle);
-        HwndSource.FromHwnd(handle)!.AddHook(Hook);
+        if(!hooksReady){hooksReady=true;HwndSource.FromHwnd(handle)!.AddHook(Hook);
         holdMode=store.Get("hotkey-mode","hold")=="hold";
         chord=Chord.Read(store.Get("shortcut"));
-        ApplyShortcut(chord,false);
+        
         releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
-        timer.Tick+=(_,_)=>Tick();timer.Start();
+        timer.Tick+=(_,_)=>Tick();}
+        ApplyShortcut(chord,false);timer.Start();
         if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(store.Get("key")==""?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
@@ -188,6 +196,7 @@ sealed partial class Program : Application {
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
 
     void Tick() {
+        if(!SignedIn)return;
         var now=DateTime.UtcNow;
         if(mic!=null) {
             var elapsed=clock.Elapsed;
@@ -203,7 +212,7 @@ sealed partial class Program : Application {
     }
     void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     void Toggle(bool meeting,bool fromHold=false) {
-        if(busy || Waiting) return;
+        if(!SignedIn || busy || Waiting) return;
         if(mic!=null) {Stop(false);return;}
         prompt=notice="";offerCopy=false;
         if(store.Get("key")=="") {Open("Settings");Draw();return;}

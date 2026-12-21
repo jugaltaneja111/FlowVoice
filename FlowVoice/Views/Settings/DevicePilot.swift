@@ -48,11 +48,19 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
                 do {
                     let data = try await self.call("/auth/v1/token?grant_type=pkce", ["auth_code":code, "code_verifier":verifier])
                     struct Session: Decodable {
-                        struct User: Decodable { let email: String }
+                        struct User: Decodable { let email: String; let id: UUID }
                         let access_token: String
                         let user: User
                     }
                     let result = try JSONDecoder().decode(Session.self, from: data)
+                    guard !result.access_token.isEmpty, !result.user.email.isEmpty else { throw URLError(.badServerResponse) }
+                    let uid = result.user.id.uuidString
+                    let defaults = UserDefaults.standard
+                    if let owner = defaults.string(forKey: "workspace-owner"), owner != uid {
+                        self.message = "Use the Google account linked to this iPhone."
+                        return
+                    }
+                    defaults.set(uid, forKey: "workspace-owner")
                     self.token = result.access_token
                     self.email = result.user.email
                     self.message = "Signed in for this session. Only test IDs are shared."
@@ -116,5 +124,24 @@ struct DevicePilotPanel: View {
             if pilot.working { ProgressView() }
             Text(pilot.message).font(.footnote).foregroundStyle(.secondary)
         }.disabled(pilot.working)
+    }
+}
+struct FlowVoiceSignIn: View {
+    @ObservedObject var pilot: DevicePilot
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                Image(systemName: "waveform").font(.system(size: 52)).foregroundStyle(.indigo)
+                Text("FlowVoice").font(.largeTitle.bold())
+                Text("Sign in to open your workspace").font(.title3.weight(.medium))
+                Text("The first account you use on this iPhone will be linked to its existing local data. Use the same account each time.")
+                Button("Sign in with Google") { pilot.login() }
+                    .buttonStyle(.borderedProminent).controlSize(.large).tint(.indigo).disabled(pilot.working)
+                if pilot.working { ProgressView() }
+                Text(pilot.message).font(.footnote).foregroundStyle(.secondary)
+                Link("Privacy policy", destination: URL(string:"https://flowvoice.jtlab.in/privacy")!)
+                Link("Terms of service", destination: URL(string:"https://flowvoice.jtlab.in/terms")!)
+            }.multilineTextAlignment(.center).padding(30).padding(.top,65)
+        }
     }
 }
