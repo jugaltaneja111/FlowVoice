@@ -39,7 +39,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Capture.Check();Meeting.Check();
+                Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;

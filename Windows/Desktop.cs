@@ -55,7 +55,41 @@ static class Desktop {
     internal static void KeepInactive(nint window)=>SetStyle(window,-20,GetStyle(window,-20)|0x08000000);
     internal static bool Down(int key)=>GetAsyncKeyState(key)<0;
 
-    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(nint h,StringBuilder name,int count);
+    internal enum Host { Editor, WindowsTerminal, Console }
+    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor);
+    static Host Identify(string process,string windowClass,string elementClass,string field,ControlType type){
+        if((process.ToLowerInvariant() is "windowsterminal" or "windowsterminalpreview" or "wt" ||
+            windowClass=="CASCADIA_HOSTING_WINDOW_CLASS") && elementClass=="TermControl")
+            return Host.WindowsTerminal;
+        if(windowClass=="ConsoleWindowClass" && (type==ControlType.Document || field=="Text Area" || type==ControlType.Window))
+            return Host.Console;
+        return Host.Editor;
+    }
+    static string SingleLine(string text)=>System.Text.RegularExpressions.Regex.Replace(text,@"[\r\n\t\u2028\u2029]+"," ").Trim();
+    static Input[] PasteKeys(Host host){
+        Input[] normal=[new(){type=1,vk=17},new(){type=1,vk=86},new(){type=1,vk=86,flags=2},new(){type=1,vk=17,flags=2}];
+        if(host!=Host.WindowsTerminal)return normal;
+        return [normal[0],new(){type=1,vk=16},normal[1],normal[2],new(){type=1,vk=16,flags=2},normal[3]];
+    }
+    internal static void CheckTargets(){
+        var terminal=Identify("WindowsTerminal","CASCADIA_HOSTING_WINDOW_CLASS","TermControl","",ControlType.Text);
+        if(terminal!=Host.WindowsTerminal ||
+           Identify("conhost","ConsoleWindowClass","","Text Area",ControlType.Document)!=Host.Console ||
+           Identify("WindowsTerminal","CASCADIA_HOSTING_WINDOW_CLASS","Button","",ControlType.Button)!=Host.Editor ||
+           Identify("brave","","Text","",ControlType.Text)!=Host.Editor ||
+           SingleLine("one\r\ntwo\tthree\u2028four\n")!="one two three four" ||
+           !PasteKeys(terminal).Select(k=>(int)k.vk).SequenceEqual(new[]{17,16,86,86,16,17}) ||
+           !PasteKeys(Host.Console).Select(k=>(int)k.vk).SequenceEqual(new[]{17,86,86,17}))
+            throw new Exception("Terminal routing");
+    }
+    static bool WritableText(AutomationElement node){
+        try {
+            if(!node.Current.HasKeyboardFocus || !node.TryGetCurrentPattern(TextPattern.Pattern,out var p))return false;
+            var range=((TextPattern)p).GetSelection();
+            return range.Length==1 && range[0].GetAttributeValue(TextPattern.IsReadOnlyAttribute) is false;
+        } catch {return false;}
+    }
     static Editor Snapshot(AutomationElement node) {
         var data=node.Current;
         int[]? document=null;
@@ -77,13 +111,20 @@ static class Desktop {
             if(pid==Environment.ProcessId) return null;
             var element=AutomationElement.FocusedElement;
             if(element==null || !BelongsTo(element,window)) return null;
+            var name=new StringBuilder(128);
+            GetClassName(window,name,name.Capacity);
+            var app=App(window);
             var node=element;
             for(int depth=0;depth<5 && node!=null;depth++,node=TreeWalker.RawViewWalker.GetParent(node)) {
                 var data=node.Current;
                 if(data.IsPassword || !data.IsEnabled) return null;
+                var host=Identify(app,name.ToString(),data.ClassName??"",data.AutomationId??"",data.ControlType);
+                if(host!=Host.Editor && (depth==0 || (host==Host.WindowsTerminal && element.Current.ControlType==ControlType.Text)))
+                    return new Editor(node.GetRuntimeId(),null,data.AutomationId??"",data.ProcessId,host);
                 bool writable=node.TryGetCurrentPattern(ValuePattern.Pattern,out var pattern) &&
                               !((ValuePattern)pattern).Current.IsReadOnly;
                 bool editor=data.ControlType==ControlType.Edit ||
+                    (depth==0 && !Browser(app) && (data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane || data.ControlType==ControlType.Text) && WritableText(node)) ||
                     data.AutomationId=="prompt-textarea" ||
                     (data.ControlType==ControlType.Document && (writable || !Browser(App(window)))) ||
                     ((data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane ||
@@ -99,7 +140,7 @@ static class Desktop {
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
     static bool Same(nint window,Editor original) {
         var current=Target(window);
-        if(current==null || current.Pid!=original.Pid || GetForegroundWindow()!=window || KeysDown())return false;
+        if(current==null || current.Kind!=original.Kind || current.Pid!=original.Pid || GetForegroundWindow()!=window || KeysDown())return false;
         if(original.Document!=null && (current.Document==null || !original.Document.SequenceEqual(current.Document)))return false;
         if(original.Id.SequenceEqual(current.Id))return true;
         // Re-rendered web composer, same document and same specific DOM identity.
@@ -118,7 +159,11 @@ static class Desktop {
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
             if(!SafeText(text))return "Use Copy for this text";
-            if(original==null)return "No editor detected";
+            if(original==null)return "Unverified field · Use Copy";
+            if(original.Kind!=Host.Editor){
+                text=SingleLine(text);
+                if(text.Length==0)return "No text to insert";
+            }
             for(int i=0;i<40 && KeysDown();i++)await Task.Delay(40,token);
             token.ThrowIfCancellationRequested();
             if(KeysDown())return "Release shortcut keys";
@@ -128,7 +173,7 @@ static class Desktop {
                 await Task.Delay(100,token);
                 if(!Same(window,original))return "Focus changed";
             }
-            if(allowPaste && (Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
+            if(allowPaste && (original.Kind!=Host.Editor || Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
                 // Avoid replacing non-text clipboard formats. Never retry a dispatched paste.
                 uint before=GetClipboardSequenceNumber();
                 var previous=Clipboard.GetDataObject();
@@ -144,9 +189,9 @@ static class Desktop {
                         try {
                             token.ThrowIfCancellationRequested();
                             if(!Same(window,original) || GetClipboardSequenceNumber()!=ours || Clipboard.GetText()!=text)return "Paste cancelled";
-                            Input[] keys=[new(){type=1,vk=17},new(){type=1,vk=86},new(){type=1,vk=86,flags=2},new(){type=1,vk=17,flags=2}];
+                            var keys=PasteKeys(original.Kind);
                             if(GetForegroundWindow()!=window || KeysDown() || GetClipboardSequenceNumber()!=ours)return "Focus changed";
-                            if(SendInput(4,keys,40)!=4)return "Paste blocked";
+                            if(SendInput((uint)keys.Length,keys,40)!=keys.Length)return "Paste blocked";
                             await Task.Delay(650);
                             return "Paste sent";
                         } finally {

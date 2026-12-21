@@ -1,6 +1,6 @@
-# FlowVoice Windows 0.3.5 preview
+# FlowVoice Windows 0.3.6 preview
 
-Quit the portable preview from the tray, extract the installer ZIP and run FlowVoice-Setup-0.3.5-x64.exe. Search Start for FlowVoice. Settings → Record shortcut saves immediately. Uninstall through Installed apps. Existing history and preferences stay in the Windows profile.
+Quit the portable preview from the tray, extract the installer ZIP and run FlowVoice-Setup-0.3.6-x64.exe. Search Start for FlowVoice. Settings → Record shortcut saves immediately. Uninstall through Installed apps. Existing history and preferences stay in the Windows profile.
 
 On Windows 11 x64 with the .NET 10 SDK, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
 
@@ -11,3 +11,5 @@ Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking
 Enable local meeting suggestions in Settings. Try a Teams Meeting join window. Detection samples foreground app and selected window titles locally. No calendar, screenshot capture or automated recording. Notetaker captures the microphone plus default Windows playback unless disabled in Settings. Ask participants before starting. The 10-minute cooldown limits repeat prompts.
 
 Windows cloud account and sync are outside this preview. The active workflow packages and tests the installer. Before merging isolate the existing iOS release workflow from Windows-only changes.
+
+Windows Terminal uses Ctrl+Shift+V and classic console hosts use Ctrl+V when paste is enabled. Keep the same prompt focused and review the single-line text before pressing Enter. Avoid password prompts and programs with immediate single-key actions. Custom bindings and elevated windows may prevent insertion. Test with harmless text in an empty PowerShell prompt and clear it without submitting.

@@ -42,7 +42,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.5",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.6",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
@@ -88,7 +88,7 @@ sealed partial class Program {
             var item=new CheckBox{Content=label,IsChecked=store.Get(name,fallback)=="yes",Margin=new Thickness(7),Foreground=ink,FontSize=14};
             options.Children.Add(item);return item;
         }
-        var paste=Option("paste","Use paste for web editors and multiline text","yes");
+        var paste=Option("paste","Use paste for web editors, terminals and multiline text","yes");
         options.Children.Add(Text("Temporarily uses the clipboard. Restores plain text unless you copy something else. Switch off for direct typing only.",13,muted));
         var system=Option("system-audio","Include Windows playback in meeting notes","yes");
         options.Children.Add(Text("Records all audio on the default output. Use headphones to avoid echo. Dictation uses only the microphone.",13,muted));
