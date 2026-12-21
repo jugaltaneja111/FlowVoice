@@ -22,27 +22,11 @@ final class AppleSpeechEngine: OnDeviceSpeechEngine, @unchecked Sendable {
             throw FlowVoiceAIError.onDeviceUnavailable("Speech recognition is temporarily unavailable.")
         }
 
-        let preferOnDevice = requiresOnDevice && recognizer.supportsOnDeviceRecognition
-        do {
-            return try await recognize(
-                recognizer: recognizer,
-                audioFileURL: audioFileURL,
-                languageCode: resolved,
-                hints: hints,
-                requiresOnDevice: preferOnDevice
-            )
-        } catch {
-            if preferOnDevice {
-                return try await recognize(
-                    recognizer: recognizer,
-                    audioFileURL: audioFileURL,
-                    languageCode: resolved,
-                    hints: hints,
-                    requiresOnDevice: false
-                )
-            }
-            throw error
+        guard !requiresOnDevice || recognizer.supportsOnDeviceRecognition else {
+            throw FlowVoiceAIError.onDeviceUnavailable("Local speech is unavailable for this language. Choose another language or install its speech data.")
         }
+        return try await recognize(recognizer: recognizer, audioFileURL: audioFileURL,
+                                   languageCode: resolved, hints: hints, requiresOnDevice: requiresOnDevice)
     }
 
     private func recognize(

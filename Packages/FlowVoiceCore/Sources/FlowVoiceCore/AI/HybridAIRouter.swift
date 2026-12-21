@@ -119,7 +119,7 @@ public final class HybridAIRouter: @unchecked Sendable {
 
     public func cleanup(_ request: CleanupRequest) async throws -> CleanupResult {
         let decision = routingDecision()
-        if currentSettings().hybridMode == .cloudOnly {
+        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
             try ensureCloudReady(decision)
             return try await cloudCleanupProvider().cleanup(request)
         }
@@ -127,14 +127,14 @@ public final class HybridAIRouter: @unchecked Sendable {
             do {
                 return try await cloudCleanupProvider().cleanup(request)
             } catch {
-                if AppleFoundationCleanup.isAvailable {
-                    return try await appleCleanup.cleanup(request)
+                if AppleFoundationCleanup.isAvailable, let result = try? await appleCleanup.cleanup(request) {
+                    return result
                 }
                 return try await localCleanup.cleanup(request)
             }
         }
-        if AppleFoundationCleanup.isAvailable {
-            return try await appleCleanup.cleanup(request)
+        if AppleFoundationCleanup.isAvailable, let result = try? await appleCleanup.cleanup(request) {
+            return result
         }
         return try await localCleanup.cleanup(request)
     }
@@ -156,7 +156,7 @@ public final class HybridAIRouter: @unchecked Sendable {
 
     public func analyzeMeeting(_ request: MeetingAnalysisRequest) async throws -> MeetingAnalysisResult {
         let decision = routingDecision()
-        if currentSettings().hybridMode == .cloudOnly {
+        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
             try ensureCloudReady(decision)
             return try await cloudMeetingProvider().analyze(request)
         }
@@ -172,7 +172,7 @@ public final class HybridAIRouter: @unchecked Sendable {
 
     public func ask(_ request: AskAIRequest) async throws -> AskAIResult {
         let decision = routingDecision()
-        if currentSettings().hybridMode == .cloudOnly {
+        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
             try ensureCloudReady(decision)
             return try await cloudMeetingProvider().ask(request)
         }
@@ -199,7 +199,7 @@ public final class HybridAIRouter: @unchecked Sendable {
         if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             throw FlowVoiceAIError.missingAPIKey
         }
-        _ = decision
+        guard decision.useCloud, !settings.privacyMode else { throw FlowVoiceAIError.cloudOnlyUnavailable("Privacy Mode is enabled") }
     }
 
     private func cloudClient() throws -> OpenAICompatibleClient {

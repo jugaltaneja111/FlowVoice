@@ -104,10 +104,10 @@ final class KeyboardDirectDictation {
         try await Task.sleep(nanoseconds: 500_000_000)
         let duration = Date().timeIntervalSince(startedAt ?? Date())
         startedAt = nil
-        guard pcm.count > 1600 else {
+        guard pcm.count > 1600, !KeyboardSpeechOutcome.nearSilent(pcm) else {
             realtime?.close()
             realtime = nil
-            throw FlowVoiceAIError.onDeviceUnavailable("No speech was captured.")
+            throw FlowVoiceAIError.emptyTranscript
         }
         var realtimeText: String?
         if let realtime {
@@ -116,7 +116,7 @@ final class KeyboardDirectDictation {
             self.realtime = nil
         }
         let directory = AppGroupConstants.containerURL ?? FileManager.default.temporaryDirectory
-        let url = directory.appendingPathComponent("keyboard-dictation.wav")
+        let url = directory.appendingPathComponent("keyboard-dictation-\(UUID().uuidString).wav")
         try WAVWriter.write(pcm16le: pcm, sampleRate: Int(WebAudioCapture.sampleRate), to: url)
         return (url, max(duration, 0.4), pcm, realtimeText)
     }

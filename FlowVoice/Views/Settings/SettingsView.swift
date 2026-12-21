@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var elevenLabsKey = ""
     @State private var showLanguagePicker = false
     @State private var keyStatus = ""
+    @State private var confirmRemoval = false
     @State private var elevenLabsStatus = ""
     @State private var isTestingElevenLabs = false
     @State private var isRefreshingModels = false
@@ -17,6 +18,11 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    NavigationLink {
+                        DataSafetyView()
+                    } label: {
+                        Label("Backup, restore & storage", systemImage: "externaldrive")
+                    }
                     settingsGroup("NOTETAKER") {
                         settingsRow("Calendar", subtitle: "Connect a calendar later")
                         settingsRow("Maximum recording length", subtitle: "2 hours")
@@ -49,20 +55,31 @@ struct SettingsView: View {
                         Text("ElevenLabs falls back to on-device Apple Speech if the device is offline, the API key is missing, or Scribe returns an error.")
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
-                        if let note = model.router.lastSpeechFallbackNote() {
-                            Text(note)
-                                .font(.footnote)
-                                .foregroundStyle(FlowTheme.secondary)
-                        }
                         SecureField("ElevenLabs API key", text: $elevenLabsKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !elevenLabsStatus.isEmpty {
+                            Text(elevenLabsStatus).font(.footnote)
+                        }
                         HStack {
                             Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
                                 Task { await testElevenLabs() }
                             }
-                            .disabled(isTestingElevenLabs)
+                            .disabled(isTestingElevenLabs || model.settings.privacyMode)
                             Spacer()
                             Button("Save key") {
                                 saveElevenLabsKey()
+                            }
+                        }
+                        Button("Remove saved key", role: .destructive) {
+                            confirmRemoval = true
+                        }
+                        .confirmationDialog("Remove ElevenLabs key?", isPresented: $confirmRemoval) {
+                            Button("Remove", role: .destructive) {
+                                do {
+                                    try model.secrets.delete(account: KeychainAccount.elevenLabsAPIKey)
+                                    loadKeys()
+                                } catch { elevenLabsStatus = error.localizedDescription }
                             }
                         }
                         Picker("API region", selection: $model.settings.elevenLabs.region) {
@@ -70,6 +87,14 @@ struct SettingsView: View {
                                 Text(region.displayName).tag(region)
                             }
                         }
+                        .onChange(of: model.settings.elevenLabs.region) { _, _ in
+                            elevenLabsStatus = "Region changed. Test the connection again."
+                        }
+                        Text("Use Global for a standard account. India is a separate Enterprise workspace with its own keys.")
+                            .font(.footnote).foregroundStyle(FlowTheme.secondary)
+                        LabeledContent("Last keyboard transcription",
+                            value: AppGroupConstants.sharedDefaults.string(forKey: KeyboardSpeechOutcome.lastProviderKey) ?? "No result yet")
+                            .font(.footnote)
                         Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
                             ForEach(ElevenLabsKeyboardMode.allCases) { mode in
                                 Text(mode.displayName).tag(mode)
@@ -94,18 +119,13 @@ struct SettingsView: View {
                         Button(isRefreshingModels ? "Refreshing…" : "Refresh Models") {
                             Task { await refreshElevenLabsModels() }
                         }
-                        .disabled(isRefreshingModels)
+                        .disabled(isRefreshingModels || model.settings.privacyMode)
                         Toggle("Remove filler words (no_verbatim)", isOn: $model.settings.elevenLabs.removeFillerWords)
                         Toggle("Use Personal Dictionary as Keyterms", isOn: $model.settings.elevenLabs.usePersonalDictionaryAsKeyterms)
                         Text("Keyterms add about $0.05/hr on top of Scribe transcription.")
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
                         Toggle("Speaker Diarization in Notetaker", isOn: $model.settings.elevenLabs.speakerDiarizationInNotetaker)
-                        if !elevenLabsStatus.isEmpty {
-                            Text(elevenLabsStatus)
-                                .font(.footnote)
-                                .foregroundStyle(FlowTheme.secondary)
-                        }
                         Text("Resolved speech engine: \(model.router.activeSpeechEngineLabel())")
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
@@ -117,6 +137,7 @@ struct SettingsView: View {
                                 Text(mode.displayName).tag(mode)
                             }
                         }
+                        .disabled(model.settings.privacyMode)
                         Picker("Provider", selection: $model.settings.cloudProvider) {
                             ForEach(CloudProviderKind.allCases) { provider in
                                 Text(provider.displayName).tag(provider)
@@ -150,6 +171,7 @@ struct SettingsView: View {
                             AppGroupConstants.resolution.allCandidates.joined(separator: ", ")
                         )
                         diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
+                        diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
                         diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
                         diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
                         diagnostic("Microphone", PermissionService.microphoneStatusLabel)
@@ -263,31 +285,56 @@ struct SettingsView: View {
     private func loadKeys() {
         openAIKey = (try? model.secrets.get(account: KeychainAccount.openAIAPIKey)) ?? ""
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
-        elevenLabsKey = (try? model.secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
+        do {
+            elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? ""
+            elevenLabsStatus = elevenLabsKey.isEmpty ? "No saved key in this app." : "Key loaded from Keychain."
+            AppGroupConstants.sharedDefaults.set(!elevenLabsKey.isEmpty, forKey: "scribe.appHasKey")
+        } catch { elevenLabsStatus = "Cannot read Keychain. " + error.localizedDescription }
     }
 
-    private func saveElevenLabsKey() {
-        saveKey(elevenLabsKey, account: KeychainAccount.elevenLabsAPIKey)
-        elevenLabsStatus = keyStatus
-        model.router.updateSettings(model.settings)
+    @discardableResult
+    private func saveElevenLabsKey() -> Bool {
+        let value = elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else {
+            elevenLabsStatus = "Enter a key first. Your saved key is unchanged."
+            return false
+        }
+        do {
+            let account = KeychainAccount.elevenLabsAPIKey
+            try model.secrets.set(value, account: account)
+            guard try model.secrets.get(account: account) == value else { throw SecretStoreError.invalidData }
+            elevenLabsKey = value
+            AppGroupConstants.sharedDefaults.set(true, forKey: "scribe.appHasKey")
+            AppGroupConstants.sharedDefaults.removeObject(forKey: "keyboard.lastKeyCheck")
+            elevenLabsStatus = "Saved and verified in the app’s Keychain."
+            model.saveSettings()
+            return true
+        } catch {
+            elevenLabsStatus = "Key could not be saved. " + error.localizedDescription
+            return false
+        }
     }
 
     private func testElevenLabs() async {
-        saveElevenLabsKey()
+        let key = elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { elevenLabsStatus = "Enter a key first."; return }
+        let region = model.settings.elevenLabs.region
         isTestingElevenLabs = true
         defer { isTestingElevenLabs = false }
         do {
-            elevenLabsStatus = try await ElevenLabsClient().testConnection(
-                apiKey: elevenLabsKey,
-                region: model.settings.elevenLabs.region
-            )
+            let result = try await ElevenLabsClient().testConnection(apiKey: key, region: region)
+            guard region == model.settings.elevenLabs.region, key == elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+            if saveElevenLabsKey() { elevenLabsStatus = result }
         } catch {
-            elevenLabsStatus = error.localizedDescription
+            guard region == model.settings.elevenLabs.region else { return }
+            if case ScribeAccountError.rejected = error, region != .global {
+                elevenLabsStatus = "Key rejected in " + region.displayName + ". For a standard account, select Global and test again."
+            } else { elevenLabsStatus = error.localizedDescription }
         }
     }
 
     private func refreshElevenLabsModels() async {
-        saveElevenLabsKey()
+        guard saveElevenLabsKey() else { return }
         isRefreshingModels = true
         defer { isRefreshingModels = false }
         do {

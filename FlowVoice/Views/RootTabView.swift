@@ -21,6 +21,12 @@ struct RootTabView: View {
                 .tabItem { Label("Scratchpad", systemImage: "doc.plaintext") }
                 .tag(AppTab.scratchpad)
         }
+        .safeAreaInset(edge: .top) {
+            if model.saveFailed {
+                Button("Unsaved changes · Retry save") { model.saveChanges(modelContext) }
+                    .foregroundStyle(.red).padding(8)
+            }
+        }
         .tint(FlowTheme.ink)
         .toolbarBackground(.visible, for: .tabBar)
         .sheet(isPresented: $model.showSettings) {

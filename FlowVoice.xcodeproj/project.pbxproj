@@ -10,6 +10,7 @@
 		FE740F38F04CAFDCFFF4FFC1 /* FlowVoiceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowVoiceApp.swift; sourceTree = "<group>"; };
 		387C6A1F12C4945891224700 /* FlowVoiceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowVoiceIntents.swift; sourceTree = "<group>"; };
 		9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftDataModels.swift; sourceTree = "<group>"; };
+		9986C1B1B4DFE6E6C0221F62 /* DataSafetyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSafetyView.swift; sourceTree = "<group>"; };
 		2F87956C95142FBFA14A2FD4 /* AppleSpeechEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSpeechEngine.swift; sourceTree = "<group>"; };
 		ED0570869947FC0A819A899A /* AudioFileRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFileRecorder.swift; sourceTree = "<group>"; };
 		B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundAudioSessionController.swift; sourceTree = "<group>"; };
@@ -57,6 +58,7 @@
 		5088DA46E745A84DD278548D /* FlowVoiceApp.swift in build */ = {isa = PBXBuildFile; fileRef = FE740F38F04CAFDCFFF4FFC1 /* FlowVoiceApp.swift */; };
 		4D18CCD39C85915A262C7095 /* FlowVoiceIntents.swift in build */ = {isa = PBXBuildFile; fileRef = 387C6A1F12C4945891224700 /* FlowVoiceIntents.swift */; };
 		815DE2F73CBC6D6F533A84CE /* SwiftDataModels.swift in build */ = {isa = PBXBuildFile; fileRef = 9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */; };
+		818DE2F73CBC6D6F533A84CE /* DataSafetyView.swift in build */ = {isa = PBXBuildFile; fileRef = 9986C1B1B4DFE6E6C0221F62 /* DataSafetyView.swift */; };
 		C0FB29394FBCA56BBE451EBB /* AppleSpeechEngine.swift in build */ = {isa = PBXBuildFile; fileRef = 2F87956C95142FBFA14A2FD4 /* AppleSpeechEngine.swift */; };
 		1869F9035295353BBAC34C3A /* AudioFileRecorder.swift in build */ = {isa = PBXBuildFile; fileRef = ED0570869947FC0A819A899A /* AudioFileRecorder.swift */; };
 		160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in build */ = {isa = PBXBuildFile; fileRef = B10EBB300867694FD38077A5 /* BackgroundAudioSessionController.swift */; };
@@ -98,6 +100,7 @@
 			isa = PBXGroup;
 			children = (
 				9776C1B1B4DFE6E6C0221F62 /* SwiftDataModels.swift */,
+				9986C1B1B4DFE6E6C0221F62 /* DataSafetyView.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -273,6 +276,7 @@
 				5088DA46E745A84DD278548D /* FlowVoiceApp.swift in Sources */,
 				4D18CCD39C85915A262C7095 /* FlowVoiceIntents.swift in Sources */,
 				815DE2F73CBC6D6F533A84CE /* SwiftDataModels.swift in Sources */,
+				818DE2F73CBC6D6F533A84CE /* DataSafetyView.swift in Sources */,
 				C0FB29394FBCA56BBE451EBB /* AppleSpeechEngine.swift in Sources */,
 				1869F9035295353BBAC34C3A /* AudioFileRecorder.swift in Sources */,
 				160E7D26F2AB66B58AAFC899 /* BackgroundAudioSessionController.swift in Sources */,
@@ -406,11 +410,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -426,11 +430,11 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = FlowVoice/Supporting/FlowVoice.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoice/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -445,11 +449,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;
@@ -466,11 +470,11 @@
 
 				CODE_SIGN_ENTITLEMENTS = FlowVoiceKeyboard/Supporting/FlowVoiceKeyboard.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 9;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FlowVoiceKeyboard/Supporting/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.jugaltaneja.flowvoice.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				APPLICATION_EXTENSION_API_ONLY = YES;

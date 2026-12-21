@@ -103,6 +103,18 @@ final class HybridRoutingTests: XCTestCase {
         XCTAssertEqual(result.engine, .onDevice)
     }
 
+    func testPrivacyOverridesCloudOnlyWithoutRequestingCredentials() async throws {
+        let settings = FlowVoiceSettings(hybridMode: .cloudOnly, privacyMode: true)
+        let router = makeRouter(settings: settings, online: true, apiKey: nil)
+        let result = try await router.cleanup(CleanupRequest(rawText: "hello", tone: .casual))
+        XCTAssertEqual(result.engine, .onDevice)
+        for mode in [HybridMode.cloudOnly, .onDeviceOnly] {
+            var config = FlowVoiceSettings(hybridMode: mode, privacyMode: mode == .cloudOnly)
+            config.speechEngine = .elevenLabs
+            XCTAssertFalse(SpeechEngineResolver.resolve(settings: config, apiKey: "test", isOnline: true, forKeyboard: true).useElevenLabs)
+        }
+    }
+
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {
         let secrets = MemorySecretStore()
         if let apiKey {

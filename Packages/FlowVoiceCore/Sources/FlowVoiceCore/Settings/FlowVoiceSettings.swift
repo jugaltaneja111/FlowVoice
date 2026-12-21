@@ -102,7 +102,9 @@ public final class SettingsStore: @unchecked Sendable {
             settings.languageCode = LanguageCatalog.resolvedDefaultLanguageCode()
             return settings
         }
-        var settings = (try? JSONDecoder().decode(FlowVoiceSettings.self, from: data)) ?? .default
+        guard var settings = try? JSONDecoder().decode(FlowVoiceSettings.self, from: data) else {
+            return FlowVoiceSettings(privacyMode: true)
+        }
         settings.languageCode = LanguageCatalog.sanitizedLanguageCode(settings.languageCode)
         return settings
     }

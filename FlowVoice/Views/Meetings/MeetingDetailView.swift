@@ -13,6 +13,18 @@ struct MeetingDetailView: View {
 
     var body: some View {
         List {
+            if !meeting.processingState.hasPrefix("ready") {
+                Section("Processing") {
+                    Text(meeting.processingState)
+                    if model.processingIDs.contains(meeting.id) {
+                        ProgressView()
+                    } else if !model.recorder.isRecording {
+                        Button(meeting.segments.isEmpty ? "Retry transcription" : "Retry summary") {
+                            Task { await model.process(meeting: meeting, in: modelContext) }
+                        }
+                    }
+                }
+            }
             Section("Summary") {
                 Text(meeting.summary.isEmpty ? "Summary will appear after processing." : meeting.summary)
                 if !meeting.takeaways.isEmpty {
@@ -30,7 +42,7 @@ struct MeetingDetailView: View {
                 ForEach(meeting.actionItems) { item in
                     Toggle(isOn: Binding(
                         get: { item.isCompleted },
-                        set: { item.isCompleted = $0; try? modelContext.save() }
+                        set: { item.isCompleted = $0; model.saveChanges(modelContext) }
                     )) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title)

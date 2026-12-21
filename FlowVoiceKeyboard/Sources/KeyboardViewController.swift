@@ -147,8 +147,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
         idleView.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
-            self.settings = settings
-            self.settingsStore.save(settings)
+            var fresh = self.settingsStore.load()
+            fresh.defaultTone = settings.defaultTone
+            fresh.speechEngine = settings.speechEngine
+            self.settings = fresh
+            self.settingsStore.save(fresh)
         }
         idleView.onMenuChanged = { [weak self] in
             self?.refreshUI()
@@ -196,6 +199,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             isOnline: isOnline,
             forKeyboard: true
         )
+        AppGroupConstants.sharedDefaults.set(apiKey.isEmpty ? "Unavailable" : "Accessible", forKey: "keyboard.lastKeyCheck")
+        if apiKey.isEmpty, AppGroupConstants.sharedDefaults.bool(forKey: "scribe.appHasKey"),
+           settings.speechEngine == .elevenLabs, !settings.privacyMode, settings.hybridMode != .onDeviceOnly, isOnline {
+            return KeyboardDrawerStatus(summary: "ElevenLabs via FlowVoice", status: "The app will process your recording.")
+        }
         var statusParts: [String] = []
         statusParts.append(hasFullAccess ? "Full Access ready" : "Full Access needed")
         statusParts.append(AppGroupConstants.isAppGroupAvailable ? "App Group ready" : "App Group unavailable")
@@ -291,6 +299,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return
         }
 
+        // A new recording supersedes a retry pointer. Its file remains recoverable.
+        if store.loadPendingKeyboardAudio() != nil { store.clearPendingKeyboardAudio() }
         if snapshot.isContainerReady {
             usingDirectCapture = false
             let result = DictationFlow.keyboardMicTapped(
@@ -302,9 +312,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             )
             if let command = result.command {
                 store.saveCommand(command)
-                DarwinNotifier.post(DarwinNotificationName.command)
             }
             store.saveSnapshot(result.snapshot)
+            DarwinNotifier.post(DarwinNotificationName.command)
             snapshot = result.snapshot
             refreshUI()
             return
@@ -314,6 +324,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func startDirectDictation() {
+        settings = settingsStore.load()
         usingDirectCapture = true
         didInsertFinalResult = false
         snapshot.sessionID = UUID()
@@ -365,30 +376,61 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshUI()
         do {
             let captured = try await directDictation.finish()
+            settings = settingsStore.load()
             let personalization = store.loadPersonalization()
             let hints = DictionaryCorrector().hints(from: personalization.dictionary)
             do {
-                let raw = try await transcribeCapturedAudio(captured, hints: hints)
+                let (raw, provider) = try await transcribeCapturedAudio(captured, hints: hints)
+                guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
                 let cleaned = await cleanKeyboardTranscript(raw, personalization: personalization)
+                guard !cleaned.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw FlowVoiceAIError.emptyTranscript
+                }
+                AppGroupConstants.sharedDefaults.set(provider, forKey: KeyboardSpeechOutcome.lastProviderKey)
                 insertDirectResult(cleaned)
+                try? FileManager.default.removeItem(at: captured.url)
                 usingDirectCapture = false
             } catch {
                 usingDirectCapture = false
+                if KeyboardSpeechOutcome.isEmpty(error) {
+                    try? FileManager.default.removeItem(at: captured.url)
+                    return endSilentCapture()
+                }
                 store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
-                fallbackToContainerHandoff()
+                if case AppTranscription.required = error {
+                    failImmediately("The key is available in FlowVoice. Tap Open FlowVoice to transcribe this recording.")
+                } else {
+                    failImmediately("Couldn’t transcribe. Open FlowVoice to retry this recording.")
+                }
             }
         } catch {
             usingDirectCapture = false
-            fallbackToContainerHandoff()
+            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentCapture() }
+            failImmediately("Recording unavailable. Tap Retry or open FlowVoice.")
         }
+    }
+
+    private enum AppTranscription: Error { case required }
+
+    private func endSilentCapture() {
+        directDictation.cancel()
+        usingDirectCapture = false
+        snapshot.phase = .idle
+        snapshot.partialText = ""
+        snapshot.finalText = ""
+        snapshot.errorMessage = nil
+        snapshot.audioLevel = 0
+        snapshot.updatedAt = Date()
+        store.saveSnapshot(snapshot)
+        refreshUI()
     }
 
     private func transcribeCapturedAudio(
         _ captured: (url: URL, duration: TimeInterval, pcm: Data, realtimeText: String?),
         hints: [String]
-    ) async throws -> String {
+    ) async throws -> (String, String) {
         if let realtime = captured.realtimeText?.trimmingCharacters(in: .whitespacesAndNewlines), !realtime.isEmpty {
-            return realtime
+            return (realtime, "ElevenLabs · Realtime")
         }
         let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
         let resolution = SpeechEngineResolver.resolve(
@@ -397,6 +439,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             isOnline: isOnline,
             forKeyboard: true
         )
+        if apiKey.isEmpty, settings.speechEngine == .elevenLabs,
+           !settings.privacyMode, settings.hybridMode != .onDeviceOnly, isOnline,
+           AppGroupConstants.sharedDefaults.bool(forKey: "scribe.appHasKey"),
+           AppGroupConstants.isAppGroupAvailable {
+            // The app can transcribe this recording without exposing its private key.
+            throw AppTranscription.required
+        }
         if resolution.useElevenLabs {
             do {
                 let result = try await ElevenLabsClient().transcribeBatch(
@@ -408,16 +457,18 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                     diarize: false,
                     keyterms: hints
                 )
-                return result.text
+                return (result.text, "ElevenLabs · Batch")
             } catch {
+                if KeyboardSpeechOutcome.isEmpty(error) { throw error }
                 fallbackNote = "ElevenLabs was unavailable, so FlowVoice used on-device Apple Speech."
             }
         }
-        return try await KeyboardSpeechTranscriber.transcribe(
+        let localText = try await KeyboardSpeechTranscriber.transcribe(
             fileURL: captured.url,
             languageCode: settings.languageCode,
             hints: hints
         )
+        return (localText, "Apple Speech · On device")
     }
 
     private func cleanKeyboardTranscript(
@@ -451,29 +502,6 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         snapshot.partialText = trimmed
         store.saveSnapshot(snapshot)
         insertCompletedTextIfNeeded()
-    }
-
-    private func fallbackToContainerHandoff() {
-        usingDirectCapture = false
-        snapshot = store.loadSnapshot()
-        let result = DictationFlow.keyboardMicTapped(
-            snapshot: snapshot,
-            languageCode: settings.languageCode,
-            tone: settings.defaultTone,
-            context: settings.defaultContext,
-            quietMode: settings.quietModeDefault
-        )
-        if let command = result.command {
-            store.saveCommand(command)
-            DarwinNotifier.post(DarwinNotificationName.command)
-        }
-        var launching = result.snapshot
-        launching.phase = .launching
-        launching.updatedAt = Date()
-        store.saveSnapshot(launching)
-        snapshot = launching
-        refreshUI()
-        openContainerApp()
     }
 
     private func cancelDictation() {

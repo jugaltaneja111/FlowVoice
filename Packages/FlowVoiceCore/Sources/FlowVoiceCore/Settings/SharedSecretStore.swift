@@ -1,8 +1,6 @@
 import Foundation
 
-/// Reads and writes secrets through the shared Keychain, then mirrors them into
-/// the App Group so the keyboard can still load the ElevenLabs key when
-/// Flarestore rewrites keychain access groups.
+/// Migrate the previous shared preference only after verifying Keychain access.
 public final class SharedSecretStore: SecretStore, @unchecked Sendable {
     public static let elevenLabsAPIKeyDefaultsKey = "secrets.elevenlabs.apiKey"
 
@@ -16,45 +14,109 @@ public final class SharedSecretStore: SecretStore, @unchecked Sendable {
     }
 
     public static func makeDefault() -> SharedSecretStore {
-        SharedSecretStore(
-            keychain: SecretStoreFactory.makeDefault(),
-            defaults: AppGroupConstants.sharedDefaults
-        )
+        let defaults = AppGroupConstants.sharedDefaults
+        var stores: [SecretStore] = []
+        #if canImport(Security)
+        if AppGroupConstants.isAppGroupAvailable {
+            stores.append(KeychainSecretStore(accessGroup: AppGroupConstants.resolvedSuiteName))
+        }
+        #endif
+        stores.append(SecretStoreFactory.makeDefault())
+        #if canImport(Security)
+        stores.append(KeychainSecretStore(service: "com.jugaltaneja.flowvoice.local"))
+        #endif
+        return SharedSecretStore(keychain: VerifiedKeychains(stores: stores), defaults: defaults)
     }
 
     public func set(_ value: String, account: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        try? keychain.set(value, account: account)
+        try verifiedWrite(value, account: account)
+    }
+
+    private func verifiedWrite(_ value: String, account: String) throws {
+        try keychain.set(value, account: account)
+        guard try keychain.get(account: account) == value else { throw SecretStoreError.invalidData }
         if account == KeychainAccount.elevenLabsAPIKey {
-            defaults.set(value, forKey: Self.elevenLabsAPIKeyDefaultsKey)
-            defaults.synchronize()
+            defaults.removeObject(forKey: Self.elevenLabsAPIKeyDefaultsKey)
         }
     }
 
     public func get(account: String) throws -> String? {
         lock.lock()
         defer { lock.unlock() }
-        if let value = try? keychain.get(account: account),
-           !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let existing = try keychain.get(account: account)
+        if account == KeychainAccount.elevenLabsAPIKey,
+           let legacy = defaults.string(forKey: Self.elevenLabsAPIKeyDefaultsKey), !legacy.isEmpty {
+            let value = existing ?? legacy
+            try verifiedWrite(value, account: account)
             return value
         }
-        if account == KeychainAccount.elevenLabsAPIKey {
-            let fallback = defaults.string(forKey: Self.elevenLabsAPIKeyDefaultsKey)
-            if let fallback, !fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return fallback
-            }
-        }
-        return nil
+        return existing
     }
 
     public func delete(account: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        try? keychain.delete(account: account)
+        try keychain.delete(account: account)
         if account == KeychainAccount.elevenLabsAPIKey {
             defaults.removeObject(forKey: Self.elevenLabsAPIKeyDefaultsKey)
             defaults.synchronize()
         }
+    }
+}
+
+// Try the signed App Group, the legacy access group and finally the app's
+// default Keychain. No credential is written to shared preferences.
+struct VerifiedKeychains: SecretStore {
+    let stores: [SecretStore]
+
+    private func denied(_ error: Error) -> Bool {
+        if case SecretStoreError.unexpectedStatus(-34018) = error { return true }
+        return false
+    }
+
+    func get(account: String) throws -> String? {
+        var readable = false
+        for store in stores {
+            do {
+                let value = try store.get(account: account)
+                readable = true
+                if let value, !value.isEmpty { return value }
+            } catch { if !denied(error) { throw error } }
+        }
+        guard readable else { throw SecretStoreError.unexpectedStatus(-34018) }
+        return nil
+    }
+
+    func set(_ value: String, account: String) throws {
+        for (index, store) in stores.enumerated() {
+            do {
+                try store.set(value, account: account)
+                guard try store.get(account: account) == value else { throw SecretStoreError.invalidData }
+            } catch {
+                if denied(error) { continue }
+                throw error
+            }
+            // Clear obsolete copies only after a verified replacement.
+            for other in stores.dropFirst(index + 1) {
+                if (try? other.get(account: account)) != nil {
+                    try other.delete(account: account)
+                }
+            }
+            return
+        }
+        throw SecretStoreError.unexpectedStatus(-34018)
+    }
+
+    func delete(account: String) throws {
+        var accessible = false
+        for store in stores {
+            do {
+                try store.delete(account: account)
+                accessible = true
+            } catch { if !denied(error) { throw error } }
+        }
+        guard accessible else { throw SecretStoreError.unexpectedStatus(-34018) }
     }
 }

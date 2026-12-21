@@ -31,13 +31,13 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     private var deleteTimer: Timer?
     private var deleteHoldStarted: Date?
     private let checker = UITextChecker()
-    private let haptics = UIImpactFeedbackGenerator(style: .light)
 
     private let menuButton = UIButton(type: .system)
     private let micButton = UIButton(type: .system)
     private let suggestionBar = KeyboardSuggestionBar()
     private let drawer = KeyboardQuickDrawer()
     private let keysStack = UIStackView()
+    private weak var shiftKey: KeyboardKeyButton?
     private var letterButtons: [KeyboardKeyButton] = []
 
     override init(frame: CGRect) {
@@ -48,6 +48,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         apply(theme: .dark)
         refreshSuggestions()
         refreshAutoShift()
+        refreshLetterCase()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -60,7 +61,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     func apply(theme: KeyboardTheme) {
         self.theme = theme
         backgroundColor = isMenuVisible ? theme.drawer : theme.background
-        menuButton.setTitleColor(theme.text, for: .normal)
+        menuButton.tintColor = theme.text
         micButton.backgroundColor = theme.micFill
         micButton.tintColor = theme.micTint
         suggestionBar.apply(theme: theme)
@@ -74,17 +75,34 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         refreshSuggestions()
     }
 
+    // Extend taps into the gutters without moving the visible keycaps.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let target = super.hitTest(point, with: event)
+        guard target != nil, !(target is UIControl), !isMenuVisible, !keysStack.isHidden,
+              keysStack.frame.contains(point) else { return target }
+        for key in letterButtons {
+            let frame = key.convert(key.bounds, to: self)
+            if frame.insetBy(dx: -KeyboardMetrics.keySpacing / 2, dy: -KeyboardMetrics.rowSpacing / 2).contains(point) {
+                return key
+            }
+        }
+        return target
+    }
+
     private func configureHeader() {
         menuButton.translatesAutoresizingMaskIntoConstraints = false
         micButton.translatesAutoresizingMaskIntoConstraints = false
         suggestionBar.translatesAutoresizingMaskIntoConstraints = false
 
-        menuButton.setTitle("≡", for: .normal)
+        menuButton.setImage(UIImage(systemName: "line.3.horizontal"), for: .normal)
+        menuButton.accessibilityLabel = "Keyboard options"
+        micButton.accessibilityLabel = "Dictate"
+        micButton.layer.cornerRadius = 20
         menuButton.titleLabel?.font = .systemFont(ofSize: 26, weight: .medium)
         menuButton.addTarget(self, action: #selector(toggleMenu), for: .touchUpInside)
 
         micButton.setImage(UIImage(systemName: "mic.fill"), for: .normal)
-        micButton.layer.cornerRadius = 20
+        micButton.setPreferredSymbolConfiguration(.init(pointSize: 19, weight: .medium), forImageIn: .normal)
         micButton.addTarget(self, action: #selector(dictate), for: .touchUpInside)
 
         suggestionBar.onSelect = { [weak self] suggestion in
@@ -96,7 +114,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         addSubview(micButton)
         NSLayoutConstraint.activate([
             menuButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            menuButton.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            menuButton.topAnchor.constraint(equalTo: topAnchor, constant: 11),
             menuButton.widthAnchor.constraint(equalToConstant: 36),
             menuButton.heightAnchor.constraint(equalToConstant: 40),
             micButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
@@ -145,7 +163,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             keysStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: KeyboardMetrics.sideInset),
             keysStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -KeyboardMetrics.sideInset),
             keysStack.topAnchor.constraint(equalTo: topAnchor, constant: KeyboardMetrics.headerHeight + 4),
-            keysStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -KeyboardMetrics.bottomPadding)
+            keysStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -KeyboardMetrics.bottomPadding)
         ])
         rebuildKeys()
     }
@@ -209,6 +227,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         row.spacing = KeyboardMetrics.keySpacing
         row.distribution = .fill
         let shift = makeKey(title: "", alt: true, popup: false)
+        shiftKey = shift
         shift.setImage(UIImage(systemName: capsLock ? "capslock.fill" : (isShifted ? "shift.fill" : "shift")), for: .normal)
         shift.addTarget(self, action: #selector(shiftTapped), for: .touchUpInside)
         shift.widthAnchor.constraint(equalToConstant: 44).isActive = true
@@ -226,7 +245,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             letterButtons.append(button)
             letters.addArrangedSubview(button)
         }
+        row.setCustomSpacing(13, after: shift)
         row.addArrangedSubview(letters)
+        row.setCustomSpacing(13, after: letters)
         row.addArrangedSubview(makeDeleteKey())
         row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         return row
@@ -273,7 +294,6 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             self.page = toggleTitle == "123" ? .numbers : .letters
             self.rebuildKeys()
         }, for: .touchUpInside)
-        toggle.widthAnchor.constraint(equalToConstant: 88).isActive = true
 
         let space = makeKey(title: "FlowVoice", alt: false, popup: false)
         space.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
@@ -288,11 +308,15 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             self?.onReturn?()
             self?.refreshFromDocument()
         }, for: .touchUpInside)
-        ret.widthAnchor.constraint(equalToConstant: 88).isActive = true
 
         row.addArrangedSubview(toggle)
         row.addArrangedSubview(space)
         row.addArrangedSubview(ret)
+        // UIKit requires a shared view hierarchy before activating these constraints.
+        NSLayoutConstraint.activate([
+            toggle.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.237),
+            ret.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: 0.237)
+        ])
         row.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
         return row
     }
@@ -316,7 +340,6 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             button.titleLabel?.font = .systemFont(ofSize: 16, weight: .medium)
         }
         button.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyHeight).isActive = true
-        button.addTarget(self, action: #selector(keyTouchDown), for: .touchDown)
         return button
     }
 
@@ -327,6 +350,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
 
     private func refreshLetterCase() {
         guard page == .letters else { return }
+        let active = isShifted || capsLock
+        shiftKey?.setImage(UIImage(systemName: capsLock ? "capslock.fill" : (active ? "shift.fill" : "shift")), for: .normal)
+        shiftKey?.backgroundColor = active ? theme.keyAltPressed : theme.keyAlt
         let titles = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M"]
         for (button, title) in zip(letterButtons, titles) {
             button.setTitle(displayTitle(title, letters: true), for: .normal)
@@ -376,8 +402,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             guesses.append(contentsOf: checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? [])
             guesses.append(contentsOf: checker.guesses(forWordRange: range, in: word, language: "en_US") ?? [])
         } else {
-            guesses = ["I", "The", "I'm"]
+            guesses = []
         }
+        suggestionBar.isHidden = isMenuVisible || word.isEmpty
         suggestionBar.setSlots(KeyboardTypingHelpers.paddedSuggestions(guesses, currentWord: word))
     }
 
@@ -405,6 +432,7 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         keysStack.isHidden = visible
         menuButton.isHidden = visible
         suggestionBar.isHidden = visible
+        if !visible { refreshSuggestions() }
         micButton.isHidden = visible
         backgroundColor = visible ? theme.drawer : theme.background
         if visible { refreshDrawer() }
@@ -412,13 +440,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     }
 
     private func feedback() {
-        haptics.impactOccurred()
         UIDevice.current.playInputClick()
     }
 
-    @objc private func keyTouchDown() {
-        haptics.prepare()
-    }
 
     @objc private func toggleMenu() { setMenuVisible(!isMenuVisible) }
     @objc private func dictate() { onDictate?() }

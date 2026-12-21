@@ -13,22 +13,8 @@ public final class ElevenLabsClient: @unchecked Sendable {
     public func testConnection(apiKey: String, region: ElevenLabsRegion) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw FlowVoiceAIError.missingAPIKey }
-        do {
-            let user = try await getJSON(url: ElevenLabsProtocol.userURL(region: region), apiKey: key)
-            if let object = try JSONSerialization.jsonObject(with: user) as? [String: Any] {
-                if let subscription = object["subscription"] as? [String: Any],
-                   let tier = subscription["tier"] as? String {
-                    return "Connected · \(tier)"
-                }
-                if object["user_id"] != nil || object["xi_api_key"] != nil {
-                    return "Connected"
-                }
-            }
-            return "Connected"
-        } catch {
-            _ = try await listModels(apiKey: key, region: region)
-            return "Connected"
-        }
+        _ = try await getJSON(url: ElevenLabsProtocol.userURL(region: region), apiKey: key)
+        return "Account verified · " + region.displayName + ". Dictate to check speech access."
     }
 
     public func listModels(apiKey: String, region: ElevenLabsRegion) async throws -> [ElevenLabsDiscoveredModel] {
@@ -76,7 +62,9 @@ public final class ElevenLabsClient: @unchecked Sendable {
         guard let http = response as? HTTPURLResponse else { return }
         guard (200..<300).contains(http.statusCode) else {
             let body = String(data: data, encoding: .utf8) ?? ""
-            throw FlowVoiceAIError.providerFailed("ElevenLabs HTTP \(http.statusCode): \(body.prefix(240))")
+            if body.contains("invalid_api_key") { throw ScribeAccountError.rejected }
+            if http.statusCode == 403 || body.contains("missing_permissions") { throw ScribeAccountError.restricted }
+            throw FlowVoiceAIError.providerFailed("ElevenLabs request failed (HTTP \(http.statusCode)).")
         }
     }
 }

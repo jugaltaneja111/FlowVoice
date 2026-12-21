@@ -2,6 +2,21 @@ import XCTest
 @testable import FlowVoiceCore
 
 final class KeyboardTypingHelpersTests: XCTestCase {
+    // The package runs on macOS. Guard the extension's construction order here
+    // because UIKit raises an exception before the keyboard controller can load.
+    func testKeyboardRowAttachesKeysBeforeActivatingRelativeWidths() throws {
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let path = root.appendingPathComponent("FlowVoiceKeyboard/Sources/KeyboardViews.swift")
+        let source = try String(contentsOf: path, encoding: .utf8)
+        for key in ["toggle", "ret"] {
+            let attachment = try XCTUnwrap(source.range(of: "row.addArrangedSubview(\(key))"))
+            let width = try XCTUnwrap(source.range(of: "\(key).widthAnchor.constraint(equalTo: row.widthAnchor"))
+            XCTAssertLessThan(attachment.lowerBound, width.lowerBound)
+        }
+        XCTAssertFalse(source.contains("UIImpactFeedbackGenerator"))
+    }
+
     func testAutoCapAtStartAndAfterSentence() {
         XCTAssertTrue(KeyboardTypingHelpers.shouldAutoCapitalize(before: nil))
         XCTAssertTrue(KeyboardTypingHelpers.shouldAutoCapitalize(before: ""))

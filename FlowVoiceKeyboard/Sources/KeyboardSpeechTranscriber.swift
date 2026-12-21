@@ -20,7 +20,10 @@ enum KeyboardSpeechTranscriber {
 
         let request = SFSpeechURLRecognitionRequest(url: fileURL)
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw FlowVoiceAIError.onDeviceUnavailable("Local speech is unavailable for this language.")
+        }
+        request.requiresOnDeviceRecognition = true
         if !hints.isEmpty {
             request.contextualStrings = hints
         }

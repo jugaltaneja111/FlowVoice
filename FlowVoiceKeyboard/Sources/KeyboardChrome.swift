@@ -30,9 +30,9 @@ struct KeyboardTheme {
 
     static let dark = KeyboardTheme(
         isDark: true,
-        background: UIColor(red: 0.17, green: 0.17, blue: 0.18, alpha: 1),
-        key: UIColor(red: 0.42, green: 0.42, blue: 0.44, alpha: 1),
-        keyAlt: UIColor(red: 0.27, green: 0.27, blue: 0.29, alpha: 1),
+        background: UIColor(red: 0.125, green: 0.125, blue: 0.13, alpha: 1),
+        key: UIColor(red: 0.28, green: 0.28, blue: 0.29, alpha: 1),
+        keyAlt: UIColor(red: 0.28, green: 0.28, blue: 0.29, alpha: 1),
         keyPressed: UIColor(red: 0.55, green: 0.55, blue: 0.57, alpha: 1),
         keyAltPressed: UIColor(red: 0.38, green: 0.38, blue: 0.40, alpha: 1),
         text: .white,
@@ -68,14 +68,14 @@ struct KeyboardTheme {
 }
 
 enum KeyboardMetrics {
-    static let keyHeight: CGFloat = 44
-    static let keyRadius: CGFloat = 8.5
+    static let keyHeight: CGFloat = 43
+    static let keyRadius: CGFloat = 8
     static let keySpacing: CGFloat = 6
     static let rowSpacing: CGFloat = 11
-    static let sideInset: CGFloat = 3.5
-    static let headerHeight: CGFloat = 48
-    static let bottomPadding: CGFloat = 6
-    static let keyboardHeight: CGFloat = 336
+    static let sideInset: CGFloat = 6.5
+    static let headerHeight: CGFloat = 58
+    static let bottomPadding: CGFloat = 4
+    static let keyboardHeight: CGFloat = headerHeight + 4 + keyHeight * 4 + rowSpacing * 3 + bottomPadding
 }
 
 final class KeyboardKeyButton: UIButton {
@@ -95,7 +95,7 @@ final class KeyboardKeyButton: UIButton {
         layer.cornerCurve = .continuous
         layer.shadowOffset = CGSize(width: 0, height: 1)
         layer.shadowRadius = 0
-        layer.shadowOpacity = 1
+        layer.shadowOpacity = 0.18
         titleLabel?.font = .systemFont(ofSize: 22, weight: .regular)
         titleLabel?.adjustsFontSizeToFitWidth = true
         titleLabel?.minimumScaleFactor = 0.7

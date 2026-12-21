@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 import SwiftUI
 import AVFoundation
+import UIKit
 import FlowVoiceCore
 
 @MainActor
@@ -109,13 +110,111 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published private(set) var processingIDs: Set<UUID> = []
+    @Published var saveFailed = false
+
+    @discardableResult
+    func saveChanges(_ context: ModelContext) -> Bool {
+        do {
+            try context.save()
+            saveFailed = false
+            return true
+        } catch {
+            saveFailed = true
+            lastError = "Changes are unsaved. Keep FlowVoice open and retry. " + error.localizedDescription
+            return false
+        }
+    }
+
+    func process(meeting: Meeting, in modelContext: ModelContext) async {
+        guard !processingIDs.contains(meeting.id), !recorder.isRecording else { return }
+        processingIDs.insert(meeting.id)
+        defer { processingIDs.remove(meeting.id) }
+        do {
+            if meeting.segments.isEmpty {
+                guard let name = meeting.audioFileName, name == (name as NSString).lastPathComponent else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                let fileURL = AudioFileRecorder.directory.appendingPathComponent(name)
+                meeting.processingState = "Transcribing…"
+                let transcription = try await router.transcribe(
+                    TranscriptionRequest(
+                        audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: meeting.durationSeconds),
+                        languageCode: meeting.languageCode,
+                        dictionaryHints: router.dictionaryHints(from: dictionaryEntries()),
+                        diarize: settings.elevenLabs.speakerDiarizationInNotetaker
+                    )
+                )
+                guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !transcription.segments.isEmpty else {
+                    throw FlowVoiceAIError.onDeviceUnavailable("No speech recognised. The recording was kept.")
+                }
+                let segments: [TranscriptSegmentDTO]
+                if transcription.segments.isEmpty {
+                    segments = [
+                        TranscriptSegmentDTO(
+                            speakerLabel: "Speaker",
+                            text: transcription.text,
+                            startTime: 0,
+                            endTime: meeting.durationSeconds
+                        )
+                    ]
+                } else {
+                    segments = transcription.segments.map {
+                        TranscriptSegmentDTO(
+                            speakerLabel: $0.speakerLabel ?? "Speaker",
+                            text: $0.text,
+                            startTime: $0.startTime,
+                            endTime: $0.endTime
+                        )
+                    }
+                }
+                for part in segments {
+                    let stored = TranscriptSegment(speakerLabel: part.speakerLabel, text: part.text,
+                                                   startTime: part.startTime, endTime: part.endTime)
+                    meeting.segments.append(stored)
+                }
+            }
+            meeting.processingState = "Preparing summary…"
+            try modelContext.save()
+            let segments = meeting.dto.segments
+            let analysis = try await router.analyzeMeeting(
+                MeetingAnalysisRequest(
+                    title: meeting.title,
+                    transcript: segments.map(\.text).joined(separator: "\n"),
+                    segments: segments,
+                    dictionary: dictionaryEntries()
+                )
+            )
+            meeting.title = analysis.title
+            meeting.summary = analysis.summary
+            meeting.takeaways = analysis.takeaways
+            meeting.processingState = analysis.engine == .cloud ? "ready · cloud" : "ready · on-device"
+            meeting.actionItems.forEach { modelContext.delete($0) }
+            for item in analysis.actionItems {
+                let stored = ActionItem(
+                    title: item.title,
+                    owner: item.owner,
+                    dueDate: item.dueDate,
+                    sourceExcerpt: item.sourceExcerpt
+                )
+                meeting.actionItems.append(stored)
+            }
+            try modelContext.save()
+        } catch {
+            meeting.processingState = meeting.segments.isEmpty ? "Transcription interrupted" : "Summary interrupted"
+            lastError = error.localizedDescription
+            saveChanges(modelContext)
+        }
+    }
+
+    @discardableResult
     func persistDictation(
         raw: String,
         cleaned: String,
         duration: TimeInterval,
         engine: AIEngineKind
-    ) {
-        guard let modelContext else { return }
+    ) -> Bool {
+        guard let modelContext else { return false }
         let record = DictationRecord(
             rawText: raw,
             cleanedText: cleaned,
@@ -126,7 +225,7 @@ final class AppModel: ObservableObject {
             wordCount: cleaned.split { $0.isWhitespace }.count
         )
         modelContext.insert(record)
-        try? modelContext.save()
+        return saveChanges(modelContext)
     }
 
     func handleOpenURL(_ url: URL) {
@@ -142,7 +241,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var openingKeyboard = false
+
     func beginDictationSessionFromKeyboard() async {
+        guard !openingKeyboard else { return }
+        openingKeyboard = true
+        defer { openingKeyboard = false }
+        for _ in 0..<40 {
+            if UIApplication.shared.applicationState == .active { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            publishFailure("Open FlowVoice and keep it visible to start the microphone.")
+            return
+        }
+        if let name = ipcStore.loadPendingKeyboardAudio(),
+           name == (name as NSString).lastPathComponent, name.hasPrefix("keyboard-dictation"),
+           name.hasSuffix(".wav"), let container = AppGroupConstants.containerURL {
+            guard FileManager.default.fileExists(atPath: container.appendingPathComponent(name).path) else {
+                ipcStore.clearPendingKeyboardAudio()
+                publishFailure("The previous recording is unavailable. Tap the mic to start again.")
+                return
+            }
+            lastProcessedCommandID = ipcStore.loadCommand()?.id
+            await transcribePendingKeyboardAudio(container.appendingPathComponent(name))
+            return
+        }
+        guard !recorder.isRecording else { return }
         selectedTab = .dictation
         let granted = await PermissionService.requestAll()
         guard granted else {
@@ -158,14 +283,9 @@ final class AppModel: ObservableObject {
             )
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.state)
-            if let fileName = ipcStore.loadPendingKeyboardAudio(),
-               let container = AppGroupConstants.containerURL {
-                await transcribePendingKeyboardAudio(container.appendingPathComponent(fileName))
-                return
-            }
-            await processKeyboardCommandIfNeeded()
+            await processKeyboardCommandIfNeeded(fromLaunch: true)
         } catch {
-            publishFailure(error.localizedDescription)
+            handleAudioFailure(error)
         }
     }
 
@@ -177,14 +297,16 @@ final class AppModel: ObservableObject {
                 duration: 1,
                 language: ipcStore.loadSnapshot().languageCode,
                 tone: ipcStore.loadSnapshot().tone,
-                context: ipcStore.loadCommand()?.context ?? settings.defaultContext
+                context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
+                keyboard: true
             )
-            persistDictation(
+            guard persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: 1,
                 engine: processed.engine
-            )
+            ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
+            try? FileManager.default.removeItem(at: fileURL)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
             snapshot.finalText = processed.cleaned
@@ -196,13 +318,24 @@ final class AppModel: ObservableObject {
             DarwinNotifier.post(DarwinNotificationName.result)
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
+            if KeyboardSpeechOutcome.isEmpty(error) {
+                ipcStore.clearPendingKeyboardAudio()
+                return endSilentKeyboardSession(fileURL)
+            }
             publishFailure(error.localizedDescription)
         }
     }
 
-    func processKeyboardCommandIfNeeded() async {
+    func processKeyboardCommandIfNeeded(fromLaunch: Bool = false) async {
         guard let command = ipcStore.loadCommand() else { return }
         if command.id == lastProcessedCommandID { return }
+        if command.kind == .start {
+            let state = ipcStore.loadSnapshot()
+            guard ipcStore.loadPendingKeyboardAudio() == nil,
+                  !recorder.isRecording,
+                  fromLaunch || (!openingKeyboard && audioSession.isActive && state.phase == .recording && state.isContainerReady)
+            else { return }
+        }
         lastProcessedCommandID = command.id
         switch command.kind {
         case .start:
@@ -228,8 +361,7 @@ final class AppModel: ObservableObject {
 
     private func startKeyboardDictation(_ command: DictationCommand) async {
         do {
-            try audioSession.activate(quietMode: command.quietMode)
-            _ = try recorder.start(quietMode: command.quietMode)
+            _ = try recorder.start(quietMode: command.quietMode, sessionPrepared: true)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.sessionID = command.id
             snapshot.languageCode = command.languageCode
@@ -244,14 +376,14 @@ final class AppModel: ObservableObject {
             startMeterPublishing()
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
-            publishFailure(error.localizedDescription)
+            handleAudioFailure(error)
         }
     }
 
     private func finishKeyboardDictation() async {
         stopMeterPublishing()
         guard let result = recorder.stop() else {
-            publishFailure("No audio was captured.")
+            endSilentKeyboardSession(nil)
             return
         }
         publishPhase(.processing, partial: "Cleaning up...")
@@ -261,14 +393,16 @@ final class AppModel: ObservableObject {
                 duration: result.duration,
                 language: ipcStore.loadSnapshot().languageCode,
                 tone: ipcStore.loadSnapshot().tone,
-                context: ipcStore.loadCommand()?.context ?? settings.defaultContext
+                context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
+                keyboard: true
             )
-            persistDictation(
+            guard persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: result.duration,
                 engine: processed.engine
-            )
+            ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
+            try? FileManager.default.removeItem(at: result.url)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
             snapshot.finalText = processed.cleaned
@@ -280,8 +414,22 @@ final class AppModel: ObservableObject {
             DarwinNotifier.post(DarwinNotificationName.result)
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
+            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentKeyboardSession(result.url) }
             publishFailure(error.localizedDescription)
         }
+    }
+
+    private func endSilentKeyboardSession(_ url: URL?) {
+        if let url { try? FileManager.default.removeItem(at: url) }
+        var state = ipcStore.loadSnapshot()
+        state.phase = .idle
+        state.finalText = ""
+        state.partialText = ""
+        state.errorMessage = nil
+        state.audioLevel = 0
+        state.updatedAt = Date()
+        ipcStore.saveSnapshot(state)
+        DarwinNotifier.post(DarwinNotificationName.state)
     }
 
     func transcribeAndClean(
@@ -289,19 +437,21 @@ final class AppModel: ObservableObject {
         duration: TimeInterval,
         language: String,
         tone: ToneStyle,
-        context: ContextPreset
+        context: ContextPreset,
+        keyboard: Bool = false
     ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult]) {
         let languageCode = LanguageCatalog.sanitizedLanguageCode(language)
         let hints = router.dictionaryHints(from: dictionaryEntries())
         let transcription = try await router.transcribe(
             TranscriptionRequest(
-                audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: duration),
+                audio: AudioPayload(fileURL: fileURL, mimeType: fileURL.pathExtension == "wav" ? "audio/wav" : "audio/m4a", durationSeconds: duration),
                 languageCode: languageCode,
                 dictionaryHints: hints,
                 quietMode: settings.quietModeDefault,
                 diarize: false
             )
         )
+        guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
         let cleanup = try await router.cleanup(
             CleanupRequest(
                 rawText: transcription.text,
@@ -312,6 +462,10 @@ final class AppModel: ObservableObject {
                 languageCode: languageCode
             )
         )
+        if keyboard {
+            guard !cleanup.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
+            AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
+        }
         return (transcription.text, cleanup.text, cleanup.engine, transcription.segments)
     }
 
@@ -366,6 +520,16 @@ final class AppModel: ObservableObject {
         DarwinNotifier.post(DarwinNotificationName.state)
     }
 
+    private func handleAudioFailure(_ error: Error) {
+        audioSession.deactivate()
+        if (error as NSError).code == 560557684 {
+            lastProcessedCommandID = nil
+            publishFailure("iOS interrupted the microphone. End any call, then tap Open FlowVoice and keep it visible until recording starts.")
+        } else {
+            publishFailure(error.localizedDescription)
+        }
+    }
+
     private func publishFailure(_ message: String) {
         lastError = message
         var snapshot = ipcStore.loadSnapshot()
@@ -381,19 +545,22 @@ final class AppModel: ObservableObject {
             modelContext = modelContainer.mainContext
         }
         guard let modelContext else { return [] }
-        return (try? modelContext.fetch(descriptor)) ?? []
+        do { return try modelContext.fetch(descriptor) } catch { lastError = error.localizedDescription; return [] }
     }
 
     private func seedIfNeeded(context: ModelContext) {
-        let dictionaryCount = (try? context.fetchCount(FetchDescriptor<DictionaryEntry>())) ?? 0
+        guard let dictionaryCount = try? context.fetchCount(FetchDescriptor<DictionaryEntry>()),
+              let snippetCount = try? context.fetchCount(FetchDescriptor<VoiceSnippet>()) else {
+            lastError = "Could not read your dictionary. Reopen FlowVoice to retry."
+            return
+        }
         if dictionaryCount == 0 {
             context.insert(DictionaryEntry(term: "FlowVoice", spokenForms: ["flow voice"]))
         }
-        let snippetCount = (try? context.fetchCount(FetchDescriptor<VoiceSnippet>())) ?? 0
         if snippetCount == 0 {
             context.insert(VoiceSnippet(triggerPhrase: "my email", templateText: "hello@example.com"))
         }
-        try? context.save()
+        saveChanges(context)
         publishPersonalizationCache()
     }
 
