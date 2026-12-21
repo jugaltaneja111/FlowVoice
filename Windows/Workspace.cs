@@ -50,7 +50,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.8",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.9",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}

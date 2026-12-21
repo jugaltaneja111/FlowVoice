@@ -44,7 +44,7 @@ sealed partial class Program : Application {
                 var app=new Program(true);
                 app.Render();
                 if(app.nav.Children.Count!=0 || app.content.Children.Count==0 || app.activeId!=0)return 11;
-                app.token="local-ui-test";app.account="test@example.invalid";
+                app.TestLogin();app.token="local-ui-test";app.account="test@example.invalid";
                 app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
                 app.main.Show();
                 app.main.WindowState=WindowState.Maximized;
@@ -150,7 +150,7 @@ sealed partial class Program : Application {
         bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
         bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
         bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
-        Open("Home");
+        if(RestoreLogin())UnlockWorkspace();else Open("Home");
     }
     void UnlockWorkspace(){
         if(!SignedIn || exiting)return;
