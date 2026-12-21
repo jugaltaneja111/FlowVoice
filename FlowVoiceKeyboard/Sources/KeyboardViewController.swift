@@ -153,6 +153,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
             var fresh = self.settingsStore.load()
+            KeyboardAutomation.set(nil)
             fresh.writingMode = settings.writingMode
             fresh.defaultTone = settings.defaultTone
             fresh.speechEngine = settings.speechEngine
@@ -165,7 +166,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.onOpenSettings = { [weak self] in
             self?.openSettings()
         }
-        idleView.apply(settings: settings)
+        idleView.apply(settings: displaySettings)
 
         listeningView.onCancel = { [weak self] in
             self?.cancelDictation()
@@ -194,7 +195,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         view.backgroundColor = theme.background
         idleView.apply(theme: theme)
         listeningView.apply(theme: theme)
-        idleView.apply(settings: settings)
+        idleView.apply(settings: displaySettings)
     }
 
     private func drawerSummary() -> KeyboardDrawerStatus {
@@ -283,7 +284,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             || snapshot.phase == .failed
         idleView.isHidden = listening
         listeningView.isHidden = !listening
-        idleView.apply(settings: settings)
+        idleView.apply(settings: displaySettings)
         listeningView.apply(snapshot: snapshot)
         heightConstraint?.constant = snapshot.phase == .failed ? 392 : KeyboardMetrics.keyboardHeight
     }
@@ -490,21 +491,20 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         return (localText, "Apple Speech · On device")
     }
 
+    private var displaySettings: FlowVoiceSettings {
+        var value = settings
+        value.writingMode = KeyboardAutomation.current() ?? settings.writingMode
+        return value
+    }
+
     private func cleanKeyboardTranscript(
         _ raw: String,
         personalization: (dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO])
     ) async -> String {
-        let plan = WritingPlan(raw, mode: settings.writingMode, commands: settings.voiceCommands,
+        let plan = WritingPlan(raw, mode: displaySettings.writingMode, commands: settings.voiceCommands,
                                tone: settings.defaultTone, context: settings.defaultContext)
-        if let literal = plan.commandResult { return literal }
-        if plan.mode == .verbatim { return plan.text }
-        let request = plan.request(dictionary: personalization.dictionary, snippets: personalization.snippets,
-                                   language: settings.languageCode)
-        if AppleFoundationCleanup.isAvailable, plan.mode != .hinglish,
-           let result = try? await AppleFoundationCleanupProvider().cleanup(request) {
-            return plan.finish(result.text)
-        }
-        return plan.finish(LocalCleanupEngine().cleanup(request).text)
+        return await plan.cleanLocally(dictionary: personalization.dictionary, snippets: personalization.snippets,
+                                       language: settings.languageCode, instructions: settings.writingInstructions)
     }
 
     private func insertDirectResult(_ text: String) {

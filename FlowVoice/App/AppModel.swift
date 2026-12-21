@@ -7,6 +7,10 @@ import FlowVoiceCore
 
 @MainActor
 final class AppModel: ObservableObject {
+    static weak var current: AppModel?
+    @Published var shortcutStatus: String?
+    var finishShortcut = false
+    var cancelShortcut = false
     @Published var settings: FlowVoiceSettings
     @Published var selectedTab: AppTab = .dictation
     @Published var showSettings = false
@@ -51,6 +55,7 @@ final class AppModel: ObservableObject {
         self.keyboardSeen = ipcStore.keyboardHasBeenSeen()
         ipcStore.publishAppGroupProbe("flowvoice-app-ready")
         startIPCObservers()
+        Self.current = self
     }
 
     func attach(container: ModelContainer) {
@@ -272,7 +277,7 @@ final class AppModel: ObservableObject {
     private var openingKeyboard = false
 
     func beginDictationSessionFromKeyboard() async {
-        guard !openingKeyboard else { return }
+        guard shortcutStatus == nil, !openingKeyboard else { return }
         openingKeyboard = true
         defer { openingKeyboard = false }
         for _ in 0..<40 {
@@ -358,6 +363,7 @@ final class AppModel: ObservableObject {
     }
 
     func processKeyboardCommandIfNeeded(fromLaunch: Bool = false) async {
+        guard shortcutStatus == nil else { return }
         guard let command = ipcStore.loadCommand() else { return }
         if command.id == lastProcessedCommandID { return }
         if command.kind == .start {
@@ -470,7 +476,7 @@ final class AppModel: ObservableObject {
         tone: ToneStyle,
         context: ContextPreset,
         keyboard: Bool = false
-    ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult], skippedCleanup: Bool) {
+    ) async throws -> (raw: String, cleaned: String, engine: AIEngineKind, segments: [TranscriptionSegmentResult]) {
         let languageCode = LanguageCatalog.sanitizedLanguageCode(language)
         let hints = router.dictionaryHints(from: dictionaryEntries())
         let transcription = try await router.transcribe(
@@ -484,27 +490,13 @@ final class AppModel: ObservableObject {
         )
         guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
         let selected = keyboard ? settingsStore.load() : settings
-        let plan = WritingPlan(transcription.text, mode: selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes),
+        let plan = WritingPlan(transcription.text, mode: (keyboard ? KeyboardAutomation.current() : nil) ?? selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes),
                                tone: tone, context: context)
-        var skippedCleanup = false
-        let cleanup: CleanupResult
-        if let literal = plan.commandResult {
-            cleanup = CleanupResult(text: literal, engine: .onDevice)
-        } else if plan.mode == .verbatim {
-            cleanup = CleanupResult(text: plan.text, engine: .onDevice)
-        } else {
-            let request = plan.request(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode)
-            if let result = try await router.cleanupDictation(request) {
-                cleanup = CleanupResult(text: plan.finish(result.text), engine: result.engine)
-            } else {
-                skippedCleanup = true
-                cleanup = CleanupResult(text: transcription.text, engine: transcription.engine)
-            }
-        }
+        let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
         if keyboard {
             AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
         }
-        return (transcription.text, cleanup.text, cleanup.engine, transcription.segments, skippedCleanup)
+        return (transcription.text, cleaned, .onDevice, transcription.segments)
     }
 
     private func startIPCObservers() {

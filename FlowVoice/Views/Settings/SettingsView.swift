@@ -35,7 +35,7 @@ struct SettingsView: View {
                         } label: { Label("Transcription", systemImage: "waveform") }
                     }
                     NavigationLink { keyboard } label: { Label("Keyboard & history", systemImage: "keyboard") }
-                    NavigationLink { cleanup } label: { Label("Text cleanup", systemImage: "wand.and.stars") }
+                    NavigationLink { cleanup } label: { Label("AI processing", systemImage: "wand.and.stars") }
                 }
                 Section("Services") {
                     NavigationLink { account } label: {
@@ -94,6 +94,32 @@ struct SettingsView: View {
                 Toggle("Voice commands", isOn: $model.settings.voiceCommands)
             } footer: {
                 Text("Start with Flow, then a mode and your message. Try “Flow professional please send the report”. Say “Flow new line”, “Flow new paragraph” or “Flow bullet” alone to insert formatting. Verbatim ignores commands.")
+            }
+            Section {
+                ForEach(WritingMode.allCases) { mode in
+                    Button {
+                        if model.settings.favourites.contains(mode) {
+                            model.settings.favourites.removeAll { $0 == mode }
+                        } else { model.settings.favourites.append(mode) }
+                    } label: {
+                        Label(mode.rawValue, systemImage: model.settings.favourites.contains(mode) ? "star.fill" : "star")
+                    }
+                }
+            } header: { Text("Favourite presets") } footer: {
+                Text("Starred styles appear first in the Dictation menu.")
+            }
+            Section {
+                TextField("Use British spelling and short sentences", text: $model.settings.writingInstructions, axis: .vertical)
+                    .lineLimit(2...6)
+                    .onChange(of: model.settings.writingInstructions) { _, value in
+                        if value.count > 400 { model.settings.writingInstructions = String(value.prefix(400)) }
+                    }
+                Text(AppleFoundationCleanup.statusLabel).font(.caption)
+            } header: { Text("Writing instructions") } footer: {
+                Text("Up to 400 characters. Applied during Apple Intelligence cleanup on supported devices. Basic cleanup, Hinglish and Verbatim skip these instructions.")
+            }
+            Section("App automations") {
+                Text("In Shortcuts, add an App automation for Is Opened and choose Set FlowVoice Keyboard Style. Add Is Closed with My default to reset. The override applies across the keyboard until reset or 30 minutes pass.")
             }
             Section("Personal dictionary") {
                 Text("Open a dictation’s menu and choose Edit & rewrite. Correct a word or short phrase to review a dictionary suggestion before saving.")
@@ -268,9 +294,9 @@ struct SettingsView: View {
             Section {
                 Text(model.router.routingDecision().reason)
             } footer: {
-                Text("ElevenLabs handles speech. Cloud text cleanup uses a separate provider key. Auto allows on-device cleanup when that key is missing. Cloud Only keeps the original dictation without cleanup if the key is missing.")
+                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries and Ask AI use a separate text provider key. On-Device Only also turns off cloud speech.")
             }
-        }.navigationTitle("Text cleanup")
+        }.navigationTitle("AI processing")
     }
 
     private var services: some View {

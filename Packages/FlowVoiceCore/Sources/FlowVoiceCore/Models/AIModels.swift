@@ -83,6 +83,7 @@ public struct TranscriptionResult: Sendable, Hashable, Codable {
 }
 
 public struct CleanupRequest: Sendable {
+    public var localInstructions = ""
     public var writingMode: WritingMode = .natural
     public var rawText: String
     public var tone: ToneStyle
@@ -215,7 +216,7 @@ public enum FlowVoiceAIError: Error, LocalizedError, Sendable, Equatable {
         case .offline:
             return "The device is offline."
         case .missingAPIKey:
-            return "The cloud text provider needs its own API key. Check Settings → Text cleanup. The ElevenLabs key is for speech."
+            return "The cloud text provider needs its own API key. Check Settings → AI processing. The ElevenLabs key is for speech."
         case .cloudOnlyUnavailable(let reason):
             return "Cloud-only mode cannot continue: \(reason)"
         case .onDeviceUnavailable(let reason):

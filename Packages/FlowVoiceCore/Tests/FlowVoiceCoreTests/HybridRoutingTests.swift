@@ -115,25 +115,67 @@ final class HybridRoutingTests: XCTestCase {
         }
     }
 
-    func testSpeechKeyAlonePreservesDictationWithoutCloudOnlyCleanup() async throws {
-        let secrets = MemorySecretStore()
-        try secrets.set("speech-only", account: KeychainAccount.elevenLabsAPIKey)
-        let router = HybridAIRouter(settings: FlowVoiceSettings(hybridMode: .cloudOnly),
-                                    secrets: secrets, network: StaticNetworkStatus(isOnline: true),
-                                    onDeviceSpeech: MockSpeechEngine(text: "device"))
-        let request = CleanupRequest(rawText: "Keep my words", tone: .casual)
-        let result = try await router.cleanupDictation(request)
-        XCTAssertNil(result)
-        do {
-            _ = try await router.cleanup(request)
-            XCTFail("Explicit cloud rewrite should still require a text key")
-        } catch FlowVoiceAIError.missingAPIKey {}
+    func testLocalDictationNeedsNoProvider() async {
+        let plan = WritingPlan("Flow new line", mode: .natural, commands: true, tone: .casual, context: .none)
+        let result = await plan.cleanLocally(dictionary: [], snippets: [], language: "en")
+        XCTAssertEqual(result, "\n")
+        let literal = WritingPlan("Flow new line", mode: .verbatim, commands: true, tone: .casual, context: .none)
+        let raw = await literal.cleanLocally(dictionary: [], snippets: [], language: "en")
+        XCTAssertEqual(raw, "Flow new line")
     }
 
-    func testAutoDictationStillCleansWithoutTextKey() async throws {
-        let router = makeRouter(settings: FlowVoiceSettings(hybridMode: .auto), online: true, apiKey: nil)
-        let result = try await router.cleanupDictation(CleanupRequest(rawText: "Hello world", tone: .casual))
-        XCTAssertNotNil(result)
+    func testActivityWindows() {
+        let now = Date()
+        func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: now)! }
+        let report = DictationActivity(entries: [(now, 5), (day(-6), 2), (day(-7), 4), (day(-14), 10), (day(1), 8)], fortnight: false, now: now)
+        XCTAssertEqual(report.daily, [2,0,0,0,0,0,5])
+        XCTAssertEqual(report.previous, 4)
+        XCTAssertEqual(report.activeDays, 2)
+    }
+
+    func testShortcutClipDuration() {
+        for seconds in [0.0, -1, .nan, .infinity, 61] {
+            XCTAssertFalse(FlowVoiceSettings.acceptsShortcutClip(seconds: seconds))
+        }
+        XCTAssertTrue(FlowVoiceSettings.acceptsShortcutClip(seconds: 60))
+        XCTAssertTrue(FlowVoiceSettings.acceptsShortcutClip(seconds: 1))
+    }
+
+    func testShortcutPrivacyAndPreferences() throws {
+        var settings = FlowVoiceSettings()
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.speechEngine = .elevenLabs
+        XCTAssertTrue(settings.allowsShortcutSpeech)
+        settings.privacyMode = true
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.privacyMode = false
+        settings.hybridMode = .onDeviceOnly
+        XCTAssertFalse(settings.allowsShortcutSpeech)
+        settings.favourites = [.email]
+        settings.writingInstructions = "Short sentences"
+        let copy = try JSONDecoder().decode(FlowVoiceSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(copy.orderedModes.first, .email)
+        XCTAssertEqual(copy.writingInstructions, settings.writingInstructions)
+    }
+
+    func testTemporaryStyleExpiry() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let now = Date()
+        KeyboardAutomation.set(.chat, defaults: defaults, now: now)
+        XCTAssertEqual(KeyboardAutomation.current(defaults: defaults, now: now), .chat)
+        XCTAssertNil(KeyboardAutomation.current(defaults: defaults, now: now.addingTimeInterval(1800)))
+        KeyboardAutomation.set(nil, defaults: defaults)
+        XCTAssertNil(KeyboardAutomation.current(defaults: defaults, now: now))
+    }
+
+    func testMonthlyEstimate() {
+        let now = Date()
+        let earlier = Calendar.current.date(byAdding: .day, value: -30, to: now)!
+        let report = DictationActivity(entries: [(now, 400), (earlier, 100)], fortnight: false, month: true, now: now)
+        XCTAssertEqual(report.daily.count, 30)
+        XCTAssertEqual(report.previous, 100)
+        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 120), 8)
+        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 900), 0)
     }
 
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {
