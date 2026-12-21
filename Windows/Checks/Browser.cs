@@ -1,0 +1,80 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Automation;
+namespace FlowVoice;
+class BrowserCheck {
+    [STAThread] static int Main() {
+        var app=new Application();
+        app.Startup+=async (_,_)=>{
+            try {app.Shutdown(await Test());}
+            catch(Exception ex){Console.WriteLine(ex);app.Shutdown(1);}
+        };
+        return app.Run();
+    }
+    static async Task<int> Test(){
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return 2;
+        var folder=Directory.CreateTempSubdirectory();
+        var token=Guid.NewGuid().ToString("N");
+        var path=Path.Combine(folder.FullName,"index.html");
+        File.WriteAllText(path,"<title>"+token+"</title>"+"""
+        <div contenteditable="true" id="prompt-textarea" role="textbox"> </div>
+        <dialog><label>Description<textarea id="description"></textarea></label><button>Save</button></dialog><input id="next"><input type="password" id="secret">
+        <script>
+        const t=document.title; let box=document.querySelector('div');
+        box.focus();
+        setTimeout(()=>{
+          const fresh=box.cloneNode(true); box.replaceWith(fresh); box=fresh; box.focus();
+          document.title=t+'-redrawn';
+        },1500);
+        document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
+        document.addEventListener('input',()=>{
+          if(document.querySelector('textarea').value==='Local sample description'){document.title=t+'-verified';return;}
+          if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
+            document.title=t+'-pasted';
+            setTimeout(()=>document.querySelector('#next').focus(),150);
+            setTimeout(()=>document.querySelector('#secret').focus(),2300);
+            setTimeout(()=>{document.querySelector('dialog').showModal();document.querySelector('textarea').focus();document.title=t+'-dialog';},5000);
+          }
+        });
+        </script>
+        """);
+        string edge=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Microsoft/Edge/Application/msedge.exe");
+        using var proc=Process.Start(edge,$"--no-first-run --disable-sync --no-default-browser-check --force-renderer-accessibility --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
+        try {
+            for(int i=0;i<50;i++){
+                await Task.Delay(250);
+                var h=Desktop.GetForegroundWindow();
+                if(h==0 || Desktop.App(h).ToLowerInvariant()!="msedge")continue;
+                var window=AutomationElement.FromHandle(h);
+                if(!window.Current.Name.Contains(token))continue;
+                var field=Desktop.Target(h);
+                if(field==null)continue;
+                for(int wait=0;wait<40 && !window.Current.Name.Contains(token+"-redrawn");wait++)await Task.Delay(100);
+                var refreshed=Desktop.Target(h);
+                if(refreshed==null || refreshed.FieldId!="prompt-textarea" || refreshed.Document==null)return 7;
+                Console.WriteLine("Redrawn prompt in same document. Runtime identity changed: "+!System.Linq.Enumerable.SequenceEqual(field.Id,refreshed.Id));
+                Clipboard.SetText("Previous");
+                string result=await Desktop.Insert(h,field,"FlowTest\nsecond",true,CancellationToken.None);
+                Console.WriteLine(result);
+                if(result!="Paste sent" || !window.Current.Name.Contains(token+"-pasted") || Clipboard.GetText()!="Previous")return 3;
+                if(await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None)!="Focus changed")return 4;
+                await Task.Delay(2400);
+                if(!AutomationElement.FocusedElement.Current.IsPassword || Desktop.Target(h)!=null)return 5;
+                for(int i2=0;i2<60 && !window.Current.Name.Contains(token+"-dialog");i2++)await Task.Delay(100);
+                var description=await Desktop.InitialTarget(h);
+                if(description==null || description.FieldId!="description")return 8;
+                if(await Desktop.Insert(h,description,"Local sample description",true,CancellationToken.None)!="Paste sent" ||
+                   !window.Current.Name.Contains(token+"-verified") || Clipboard.GetText()!="Previous")return 9;
+                Console.WriteLine("Verified dialog textarea insertion");
+                Console.WriteLine("Passed multiline paste, clipboard restoration, changed focus and password checks");
+                return 0;
+            }
+            Console.WriteLine("No focused editor in the runner desktop");return 6;
+        } finally {if(!proc.HasExited)proc.Kill(true);}
+    }
+}

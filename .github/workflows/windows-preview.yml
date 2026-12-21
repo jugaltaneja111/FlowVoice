@@ -1,0 +1,49 @@
+name: Windows preview
+on:
+  pull_request:
+    paths: ['Windows/**', '.github/workflows/windows-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish Windows/FlowVoice.csproj -c Release -r win-x64 --self-contained true -o preview
+      - name: Check desktop behaviour
+        shell: pwsh
+        run: |
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--check' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Desktop checks failed" }
+      - name: Check a local Edge editor
+        timeout-minutes: 3
+        run: dotnet run --project Windows/Checks/Browser.csproj -c Release
+      - name: Package and test per-user installation
+        shell: pwsh
+        run: |
+          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $compiler)) { choco install innosetup --version=6.4.3 -y --no-progress }
+          & $compiler Windows\Setup.iss
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          $installer = (Get-Item .\installer\FlowVoice-Setup*.exe).FullName
+          $app = "$env:LOCALAPPDATA\Programs\FlowVoice\FlowVoice.exe"
+          $link = [IO.Path]::Combine([Environment]::GetFolderPath('Programs'),'FlowVoice.lnk')
+          foreach ($attempt in 1,2) {
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or !(Test-Path $app) -or !(Test-Path $link)) { throw "Installation failed $($p.ExitCode)" }
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            if ($shortcut.TargetPath -ne $app) { throw 'Incorrect Start menu target' }
+            $p = Start-Process $app -ArgumentList '--check' -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw 'Installed checks failed' }
+          }
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\FlowVoice\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path $app)) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlowVoice-Setup-x64
+          path: installer/*.exe
+          if-no-files-found: error

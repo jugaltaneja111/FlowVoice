@@ -1,0 +1,318 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using NAudio.Wave;
+using Forms=System.Windows.Forms;
+
+namespace FlowVoice;
+sealed partial class Program : Application {
+    [STAThread] static int Main(string[] args) {
+        if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
+        if(args.Contains("--check")) {
+            try {
+                using var logo=TrayLogo();
+                if(!Desktop.Browser("brave") || !Desktop.Browser("ChatGPT") || Desktop.Browser("notepad") ||
+                   !Desktop.SafeText("Line one\nLine two") || Desktop.SafeText("bad\0text"))return 5;
+                if(logo.Width<16 || Chord.Read("6:68").ToString()!="Ctrl + Shift + D" || new Chord(0,65).Valid || Chord.Read("bad")!=Chord.Default)return 4;
+                if(!Chord.Default.Held(k=>k is 16 or 17 or 68) ||
+                   Chord.Default.Held(k=>k!=68) || Chord.Default.Held(k=>k!=16) ||
+                   Chord.Default.Held(k=>k!=17) || !new Chord(3,32).Held(k=>k is 18 or 17 or 32))return 7;
+                using var check=new Store(true);
+                using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:")){
+                    connection.Open();
+                    if(Version.Parse(connection.ServerVersion)<new Version(3,50,2))return 6;
+                }
+                check.Put("entry-1","sample");
+                if(check.Get(check.Entries().Single())!="sample") return 1;
+                check.Remove("entry-1");
+                if(check.Entries().Length!=0 || Core.Meeting("ms-teams","Meeting join | Microsoft Teams meeting")!="Teams"
+                    || Core.Meeting("ms-teams","Chat")!="" || Core.Meeting("chrome","Meet - abc")!="Google Meet"
+                    || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
+                    || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
+                    || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
+                Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
+                var app=new Program(true);
+                app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
+                app.main.Show();
+                app.main.WindowState=WindowState.Maximized;
+                app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-dict","Sample dictation");
+                app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-note","Sample note");
+                foreach(string view in new[]{"Home","Settings","Notetaker","Style","Snippets","Dictionary"}){
+                    app.Open(view);if(app.main.WindowState!=WindowState.Maximized)return 9;
+                    app.content.Measure(new Size(620,double.PositiveInfinity));
+                    app.content.Arrange(new Rect(0,0,620,app.content.DesiredSize.Height));
+                }
+                app.hover=true;app.Draw();app.hover=false;app.Draw();
+                app.note=true;app.clip=new Capture(new WaveFormat(16000,16,1),300);app.Draw();app.ClearClip();
+                app.main.Hide();
+                app.store.Dispose(); app.tray.Dispose();
+                return 0;
+            } catch(Exception e) { File.WriteAllText("check-error.txt",e.ToString()); return 3; }
+        }
+        using var mutex=new Mutex(true,@"Local\FlowVoiceDesktopPreview",out var first);
+        using var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlowVoiceReopen");
+        if(!first) {reopen.Set();return 0;}
+        try { return new Program().Run(); }
+        catch(Exception e) { MessageBox.Show(e.Message,"FlowVoice"); return 1; }
+    }
+
+    readonly Store store;
+    Program(bool test=false){store=new Store(test);}
+    readonly Window main=new(){Title="FlowVoice",Width=1080,Height=750,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+    readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
+        ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
+    readonly Forms.NotifyIcon tray=new();
+    readonly StackPanel content=new(),nav=new();
+    readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(400)};
+    readonly Brush ink=Paint("#1B1B31"),purple=Paint("#5943D7"),muted=Paint("#62647A");
+    static Brush Paint(string c)=>(Brush)new BrushConverter().ConvertFromString(c)!;
+    string page="Home",prompt="",last="",notice="",recordStyle="";
+    DateTime until,snooze;
+    bool hover,busy,note,cancel,exiting,stopping,offerCopy,lastWasNote;
+    string phase="Transcribing…";
+    nint handle,source;
+    Task<Desktop.Editor?>? target;
+    WaveInEvent? mic;
+    Capture? clip;
+    Meeting? meeting;
+    bool SystemAudio=>store.Get("system-audio","yes")=="yes";
+    string Sources=>SystemAudio?"Mic + PC audio":"Mic only";
+    void Recover(){
+        note=true;recordStyle="Natural";offerCopy=false;
+        try {
+            var restored=store.ReadMeeting();
+            ClearClip();clip=restored;notice="Recovered meeting";
+        } catch {ClearClip();notice="Could not open saved audio. Restart to retry.";}
+        Draw();
+    }
+    bool reachedLimit;
+    bool Waiting=>clip!=null && mic==null && !busy;
+    readonly System.Diagnostics.Stopwatch clock=new();
+    WindowState restoreState=WindowState.Normal;
+    CancellationTokenSource? pending;
+    int level;
+    static TextBlock Text(string t,double size=15,Brush? color=null,bool bold=false)=>new(){
+        Text=t,FontSize=size,Foreground=color??Brushes.Black,TextWrapping=TextWrapping.Wrap,
+        FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Margin=new Thickness(6,5,6,5),VerticalAlignment=VerticalAlignment.Center};
+    static StackPanel Row()=>new(){Orientation=Orientation.Horizontal};
+    Button Btn(string label,Action action,bool accent=false) {
+        var b=new Button{Content=label,FontSize=14,FontWeight=FontWeights.SemiBold,Cursor=System.Windows.Input.Cursors.Hand,
+            Margin=new Thickness(4),Padding=new Thickness(14,9,14,9),BorderThickness=new Thickness(0),
+            Background=accent?purple:Paint("#F0EFF9"),Foreground=accent?Brushes.White:ink};
+        var template=new ControlTemplate(typeof(Button));
+        var edge=new FrameworkElementFactory(typeof(Border));
+        edge.SetValue(Border.CornerRadiusProperty,new CornerRadius(10));
+        edge.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
+        edge.SetBinding(Border.PaddingProperty,new System.Windows.Data.Binding("Padding"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
+        var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
+        edge.AppendChild(presenter);template.VisualTree=edge;b.Template=template;
+        b.MouseEnter+=(_,_)=>b.Opacity=.8;b.MouseLeave+=(_,_)=>b.Opacity=1;
+        b.Click+=(_,_)=>action();return b;
+    }
+    protected override void OnStartup(StartupEventArgs e) {
+        ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        MainWindow=main;
+        var signal=EventWaitHandle.OpenExisting(@"Local\FlowVoiceReopen");
+        ThreadPool.RegisterWaitForSingleObject(signal,(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{
+            if(exiting)return;
+            if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;
+            main.Show();main.Activate();
+        })),null,Timeout.Infinite,false);
+        main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
+        main.Background=Paint("#F5F5FA");main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
+        var root=new DockPanel{Margin=new Thickness(16)};
+        nav.Width=196;DockPanel.SetDock(nav,Dock.Left);root.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        root.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(24),Padding=new Thickness(28,22,28,22),
+            Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
+        main.Content=root;
+        main.StateChanged+=(_,_)=>{if(main.WindowState!=WindowState.Minimized)restoreState=main.WindowState;};
+        main.Closing+=(_,args)=>{if(!exiting){args.Cancel=true;main.Hide();}};
+        tray.Icon=TrayLogo();
+        tray.Text="FlowVoice";tray.Visible=true;
+        var menu=new Forms.ContextMenuStrip();
+        menu.Items.Add("Open FlowVoice",null,(_,_)=>Open("Home"));
+        menu.Items.Add("Quit",null,(_,_)=>Quit());
+        tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Open("Home");
+        bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
+        bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
+        bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
+        Draw();bar.Show();
+        handle=new WindowInteropHelper(bar).Handle;
+        Desktop.KeepInactive(handle);
+        HwndSource.FromHwnd(handle)!.AddHook(Hook);
+        holdMode=store.Get("hotkey-mode","hold")=="hold";
+        chord=Chord.Read(store.Get("shortcut"));
+        ApplyShortcut(chord,false);
+        releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
+        timer.Tick+=(_,_)=>Tick();timer.Start();
+        if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(store.Get("key")==""?"Settings":"Home");
+    }
+    nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
+        if(msg==0x21){handled=true;return 3;}
+        if(msg==0x312 && activeId!=0 && w==activeId){handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(new Action(ShortcutPressed));}
+        return 0;
+    }
+    static System.Drawing.Icon TrayLogo() {
+        using var stream=typeof(Program).Assembly.GetManifestResourceStream("FlowVoice.ico")!;
+        using var sourceIcon=new System.Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize);
+        return (System.Drawing.Icon)sourceIcon.Clone();
+    }
+    void Quit() {
+        if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        exiting=true;releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
+    }
+    void Open(string name) {if(page!=name)query="";page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
+    async void InsertAgain(){
+        if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
+        if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
+        var field=Desktop.Target(source);
+        if(field==null){Notify("Click the field, then Insert");return;}
+        busy=true;phase="Inserting…";Draw();
+        string result;
+        try {result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
+        finally {busy=false;}
+        if(!exiting)Notify(result);
+    }
+    void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
+
+    void Tick() {
+        var now=DateTime.UtcNow;
+        if(mic!=null) {
+            var elapsed=clock.Elapsed;
+            UpdateMeter(elapsed);
+            if(!stopping && elapsed>=Capture.Limit(note)){reachedLimit=true;Stop(false);}
+            return;
+        }
+        if(busy || Waiting) return;
+        if(now>=until && (notice!="" || prompt!="")) {notice="";prompt="";Draw();}
+        if(now<snooze || notice!="" || prompt!="" || store.Get("detect")!="yes") return;
+        prompt=Desktop.Meeting(Desktop.GetForegroundWindow());
+        if(prompt!="") {until=now.AddSeconds(18);snooze=now.AddMinutes(10);Draw();}
+    }
+    void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
+    void Toggle(bool meeting,bool fromHold=false) {
+        if(busy || Waiting) return;
+        if(mic!=null) {Stop(false);return;}
+        prompt=notice="";offerCopy=false;
+        if(store.Get("key")=="") {Open("Settings");Draw();return;}
+        if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
+        bool playback=meeting && SystemAudio;
+        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally and sends audio to ElevenLabs when you finish.","Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        note=meeting;
+        source=Desktop.GetForegroundWindow();
+        target=null;
+        recordStyle=Core.Style(Desktop.App(source),store.Get("Style"),store.Get("mode","Natural"));
+        cancel=stopping=reachedLimit=false;level=0;
+        try {
+            mic=new WaveInEvent{WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=100};
+            clip=new Capture(mic.WaveFormat,note?300:610);
+            var current=mic;
+            if(note){
+                var db=new Store();
+                try {
+                    this.meeting=new Meeting(playback,db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})));
+                    this.meeting.Begin();
+                }catch{db.Dispose();throw;}
+            }
+            var session=this.meeting;
+            mic.DataAvailable+=(_,e)=>{
+                if(session==null)clip?.Write(e.Buffer,e.BytesRecorded);
+                else if(!session.Append(e.Buffer,e.BytesRecorded))
+                    Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);}));
+                int max=0;
+                for(int i=0;i+1<e.BytesRecorded;i+=2) max=Math.Max(max,Math.Abs((int)BitConverter.ToInt16(e.Buffer,i)));
+                level=max/1200;
+            };
+            mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Complete(e.Exception);}));
+            if(fromHold && !chord.Held(Desktop.Down)){Reset();Notify("Hold "+hotkey+" while speaking");return;}
+            clock.Restart();mic.StartRecording();
+            if(fromHold)releaseTimer.Start();
+            if(!note)target=Desktop.InitialTarget(source);
+            Draw();
+            if(main.IsActive && page is "Home" or "Notetaker") Render();
+        } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
+    }
+    void Stop(bool discard) {
+        if(discard && note && MessageBox.Show("Discard this meeting and its recovery audio?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        releaseTimer.Stop();
+        if(stopping || mic==null) return;
+        cancel=discard;stopping=true;mic.StopRecording();
+    }
+    void ClearClip(){clip?.Dispose();clip=null;}
+    void Reset() {releaseTimer.Stop();clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
+    void Discard(){
+        if(!Waiting || MessageBox.Show("Discard the unsaved recording?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(note)store.ForgetMeeting();ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker")Render();
+    }
+    void Complete(Exception? issue) {
+        if(exiting || mic==null || clip==null) return;
+        releaseTimer.Stop();clock.Stop();mic.Dispose();mic=null;
+        if(meeting!=null){
+            var session=meeting;meeting=null;session.Dispose();
+            if(cancel)store.ForgetMeeting();
+            else if(store.HasMeeting()){
+                Recover();
+                if(clip==null || clip.Length==0 || session.Failure!=""){
+                    notice=session.Failure!=""?session.Failure:"Unable to read meeting. Restart to retry.";
+                    Draw();Render();return;
+                }
+            }else if(session.Failure!=""){ClearClip();Notify(session.Failure);Render();return;}
+        }
+        if(cancel || clip.Length==0 || (!note && clip.Length<8000)) {
+            ClearClip();Notify(cancel?"Cancelled":"No usable audio");if(page is "Home" or "Notetaker")Render();return;
+        }
+        clip.Seal();
+        if(issue!=null || !stopping || reachedLimit){
+            notice=reachedLimit?"Time limit reached":"Recording interrupted";
+            Draw();if(page is "Home" or "Notetaker")Render();return;
+        }
+        SubmitClip();
+    }
+    async void SubmitClip() {
+        if(!Waiting || clip==null)return;
+        var apiKey=store.Get("key");
+        if(apiKey==""){Open("Settings");return;}
+        busy=true;phase="Transcribing…";pending=new();Draw();
+        if(page is "Home" or "Notetaker") Render();
+        try {
+            string raw=await clip.Finish((part,ct)=>Core.Transcribe(part,apiKey,ct),(index,total)=>{
+                phase=total>1?$"Transcribing {index} of {total}":"Transcribing…";Draw();
+            },pending.Token);
+            pending.Token.ThrowIfCancellationRequested();
+            if(exiting)return;
+            if(raw.Length==0 && !note)ClearClip();
+            if(raw.Length==0){if(note)Recover();notice="No speech detected";return;}
+            lastWasNote=note;
+            last=Core.Format(raw,recordStyle,store.Get("Dictionary"),store.Get("Snippets"));
+            if(store.Get("save","yes")=="yes") store.Put("entry-"+DateTime.UtcNow.Ticks+(note?"-note":"-dict"),last);
+            if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
+            if(note && store.Get("save","yes")!="yes" && MessageBox.Show("History is off. Remove recovery audio now? Choose No to keep it for the next launch.","Meeting transcribed",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)store.ForgetMeeting();
+            ClearClip();offerCopy=true;
+            if(note)notice="Note ready";
+            else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
+            else {
+                phase="Inserting…";Draw();
+                notice=await Desktop.Insert(source,target==null?null:await target,last,store.Get("paste","yes")=="yes",pending.Token);
+            }
+
+        } catch(OperationCanceledException){notice="Cancelled or timed out";}
+        catch(InvalidOperationException ex){notice=ex.Message;}
+        catch {notice="Could not finish. Check network and storage.";}
+        finally {
+            busy=false;pending.Dispose();pending=null;
+            if(!exiting){if(Waiting)Draw();else Notify(notice);if(offerCopy)until=DateTime.UtcNow.AddSeconds(notice is "Paste sent" or "Typing sent"?3:15);if(page is "Home" or "Notetaker") Render();}
+        }
+    }
+}

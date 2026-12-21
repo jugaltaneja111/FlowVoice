@@ -1,0 +1,170 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Security.Cryptography;
+using NAudio.Wave;
+
+namespace FlowVoice;
+sealed partial class Store {
+    internal bool HasMeeting(){
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT EXISTS(SELECT 1 FROM meeting)";
+        return Convert.ToInt64(cmd.ExecuteScalar())!=0;
+    }
+    internal void SaveBlock(byte[] block){
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="INSERT INTO meeting(pcm) VALUES($p)";
+        cmd.Parameters.AddWithValue("$p",ProtectedData.Protect(block,null,DataProtectionScope.CurrentUser));
+        cmd.ExecuteNonQuery();
+    }
+    internal Capture ReadMeeting(){
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT pcm FROM meeting ORDER BY id";
+        using var rows=cmd.ExecuteReader();
+        var result=new Capture(new WaveFormat(16000,16,1),300);
+        while(rows.Read()){
+            var pcm=ProtectedData.Unprotect((byte[])rows[0],null,DataProtectionScope.CurrentUser);
+            result.Write(pcm,pcm.Length);
+        }
+        result.Seal();
+        return result;
+    }
+    internal void ForgetMeeting(){
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="DELETE FROM meeting";
+        cmd.ExecuteNonQuery();
+    }
+}
+
+// The microphone provides the timeline. Missing playback callbacks represent silence.
+sealed class Meeting : IDisposable {
+    readonly Store journal;
+    readonly WasapiLoopbackCapture? output;
+    readonly Stopwatch clock=new();
+    readonly short[] ring=new short[16000*6];
+    readonly MemoryStream voice=new();
+    readonly object gate=new();
+    int start,previousEnd;
+    volatile bool closed;
+    internal bool SystemSound=>output!=null;
+    internal string Failure {get;private set;}="";
+    internal Meeting(bool sound,Store journal,Action fault){
+        this.journal=journal;
+        if(!sound)return;
+        output=new WasapiLoopbackCapture();
+        var fmt=output.WaveFormat;
+        if(fmt.Encoding!=WaveFormatEncoding.IeeeFloat || fmt.BitsPerSample!=32){
+            output.Dispose();throw new InvalidOperationException();
+        }
+        output.DataAvailable+=(_,e)=>{
+            if(!closed) Playback(e.Buffer,e.BytesRecorded,fmt,(int)(clock.Elapsed.TotalSeconds*16000));
+        };
+        output.RecordingStopped+=(_,_)=>{
+            if(!closed){Failure="Playback device stopped";fault();}
+        };
+    }
+    internal void Begin(){clock.Start();output?.StartRecording();}
+    void Playback(byte[] data,int length,WaveFormat fmt,int end){
+        int frames=length/fmt.BlockAlign;
+        int count=(int)Math.Round(frames*16000.0/fmt.SampleRate);
+        int first=end-count;
+        lock(ring){
+            if(Math.Abs(first-previousEnd)<480)first=previousEnd;
+            previousEnd=first+count;
+            for(int i=0;i<count;i++){
+                int a=(int)((long)i*frames/count),b=Math.Max(a+1,(int)((long)(i+1)*frames/count));
+                double sum=0;
+                for(int j=a;j<b;j++)for(int c=0;c<fmt.Channels;c++)
+                    sum+=BitConverter.ToSingle(data,j*fmt.BlockAlign+c*4);
+                if(first+i>=0)ring[(first+i)%ring.Length]=(short)Math.Clamp(sum*32767/((b-a)*fmt.Channels),-32767,32767);
+            }
+        }
+    }
+    internal bool Append(byte[] bytes,int length){
+        lock(gate){
+            if(closed || Failure!="")return false;
+            voice.Write(bytes,0,length);
+            if(voice.Length>=40000)return Commit(32000);
+            return true;
+        }
+    }
+    bool Commit(int length){
+        var data=voice.GetBuffer();
+        var mixed=new byte[length];
+        lock(ring){
+            for(int i=0;i<length;i+=2){
+                int slot=(start+i/2)%ring.Length;
+                int sample=Math.Clamp(BitConverter.ToInt16(data,i)+(int)ring[slot],-32768,32767);
+                mixed[i]=(byte)sample;mixed[i+1]=(byte)(sample>>8);
+            }
+        }
+        try {journal.SaveBlock(mixed);}
+        catch {Failure="Storage error · Check free space";return false;}
+        lock(ring)for(int i=0;i<length/2;i++)ring[(start+i)%ring.Length]=0;
+        start+=length/2;
+        int rest=(int)voice.Length-length;
+        Buffer.BlockCopy(data,length,data,0,rest);voice.SetLength(rest);voice.Position=rest;
+        return true;
+    }
+    public void Dispose(){
+        lock(gate){
+            if(closed)return;
+            closed=true;
+            try {output?.StopRecording();output?.Dispose();}catch {Failure="Playback interrupted";}
+            if(voice.Length>0)Commit((int)voice.Length);
+            voice.Dispose();journal.Dispose();
+        }
+    }
+    static string Fixture(Guid id)=>Path.Combine(Path.GetTempPath(),"FlowVoice-"+id.ToString("N")+".db");
+    internal static int SimulateExit(Guid id){
+        var path=Fixture(id);
+        using(new FileStream(path,FileMode.CreateNew,FileAccess.Write)){}
+        var session=new Meeting(false,new Store(true,path),()=>{});
+        var bytes=new byte[40000];bytes[1]=19;
+        if(!session.Append(bytes,bytes.Length))return 1;
+        // End without stopping the recording, sealing a WAV or closing the connection.
+        Environment.Exit(0);
+        return 1;
+    }
+    static void CheckRestart(){
+        var id=Guid.NewGuid();
+        var path=Fixture(id);
+        try {
+            using var worker=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--meeting-fixture "+id){UseShellExecute=false})!;
+            if(!worker.WaitForExit(20000) || worker.ExitCode!=0)throw new Exception("Checkpoint writer");
+            using(var reader=new Store(true,path)){
+                using var recovered=reader.ReadMeeting();
+                if(recovered.Length!=32000)throw new Exception("Missing committed audio");
+                recovered.Finish((wav,ct)=>{
+                    using var file=new WaveFileReader(new MemoryStream(wav));
+                    var pair=new byte[2];
+                    if(file.Read(pair,0,2)!=2 || pair[0]!=0 || pair[1]!=19)throw new Exception("Wrong recovered audio");
+                    return System.Threading.Tasks.Task.FromResult("verified");
+                },(_,_)=>{},default).GetAwaiter().GetResult();
+                reader.ForgetMeeting();
+            }
+            using var reopened=new Store(true,path);
+            if(reopened.HasMeeting())throw new Exception("Recovery not cleared");
+        } finally {File.Delete(path);}
+    }
+    internal static void Check(){
+        CheckRestart();
+        using var db=new Store(true);
+        using var test=new Meeting(false,db,()=>{});
+        var stereo=new float[96000];Array.Fill(stereo,.25f);
+        var bytes=new byte[stereo.Length*4];Buffer.BlockCopy(stereo,0,bytes,0,bytes.Length);
+        test.Playback(bytes,bytes.Length,WaveFormat.CreateIeeeFloatWaveFormat(48000,2),16000);
+        var mic=new byte[72000];mic[1]=4;mic[32001]=4;
+        test.Append(mic,40000);test.Append(new byte[32000],32000);
+        using var clip=db.ReadMeeting();
+        if(clip.Length!=64000)throw new Exception("Recovery length");
+        clip.Finish((wav,ct)=>{
+            using var file=new WaveFileReader(new MemoryStream(wav));
+            var pcm=new byte[64000];file.Read(pcm,0,pcm.Length);
+            if(BitConverter.ToInt16(pcm,0)!=9215 || BitConverter.ToInt16(pcm,32000)!=1024)
+                throw new Exception("Mix or silence");
+            return System.Threading.Tasks.Task.FromResult("ok");
+        },(_,_)=>{},default).GetAwaiter().GetResult();
+        db.ForgetMeeting();if(db.HasMeeting())throw new Exception("Discard");
+    }
+}
