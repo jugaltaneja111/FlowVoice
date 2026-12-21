@@ -9,7 +9,7 @@ readonly record struct Chord(uint Mods,uint KeyCode) {
     internal static readonly Chord Default=new(6,0x44);
     internal bool Held(Func<int,bool> down)=>down((int)KeyCode) &&
         ((Mods&1)==0 || down(18)) && ((Mods&2)==0 || down(17)) && ((Mods&4)==0 || down(16));
-    internal bool Valid=>Mods is 3 or 5 or 6 or 7 && (KeyCode is >=65 and <=90 or >=48 and <=57 or >=112 and <=122 or 32);
+    internal bool Valid=>Mods is >=1 and <=7 && (KeyCode is >=65 and <=90 or >=48 and <=57 or >=112 and <=122 or 32);
     internal static Chord Read(string value) {
         var parts=value.Split(':');
         if(parts.Length==2 && uint.TryParse(parts[0],out var m) && uint.TryParse(parts[1],out var k)){
@@ -71,7 +71,7 @@ sealed partial class Program {
             if(capturing){End();return;}
             if(mic!=null || busy){status.Text="Finish dictation first.";return;}
             record.Focus();capturing=true;record.Content="Cancel";
-            status.Text="Press two or more of Ctrl, Alt, Shift plus a letter, digit, Space or F1–F11. Esc cancels.";
+            status.Text="Press Ctrl, Alt or Shift (or a combination) plus a letter, digit, Space or F1–F11. Esc cancels.";
         };
         record.LostKeyboardFocus+=(_,_)=>{if(capturing)End();};
         record.PreviewKeyDown+=(_,e)=>{
@@ -81,7 +81,11 @@ sealed partial class Program {
             if(k==Key.Escape){End();return;}
             if(e.IsRepeat || k is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift)return;
             var next=new Chord((uint)Keyboard.Modifiers,(uint)KeyInterop.VirtualKeyFromKey(k));
-            if(!next.Valid){status.Text="Use at least two modifiers (Ctrl, Alt, Shift) and a letter, digit, Space or F1–F11.";return;}
+            if(!next.Valid){status.Text="Use at least one modifier (Ctrl, Alt, Shift) and a letter, digit, Space or F1–F11.";return;}
+            if(next.Mods is 1 or 2 or 4) {
+                End();
+                if(MessageBox.Show(main,$"Use {next} across Windows? This can override typing or an existing app command while FlowVoice runs.","Confirm global shortcut",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            }
             Assign(next);
         };
         content.Children.Add(status);

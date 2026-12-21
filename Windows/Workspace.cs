@@ -9,7 +9,7 @@ namespace FlowVoice;
 sealed partial class Program {
     string query="";
     Border Card(UIElement child,string fill="#F7F7FB")=>new(){
-        Background=Paint(fill),CornerRadius=new CornerRadius(16),Child=child,Padding=new Thickness(14),
+        BorderBrush=Paint("#E9E8F2"),BorderThickness=new Thickness(1),Background=Paint(fill),CornerRadius=new CornerRadius(16),Child=child,Padding=new Thickness(14),
         Margin=new Thickness(0,6,0,10)};
     TextBlock Small(string text)=>Text(text,11,muted,true);
     TextBlock Glyph(string code,Brush color,int size=16) {
@@ -27,7 +27,7 @@ sealed partial class Program {
         AutomationProperties.SetName(b,title);nav.Children.Add(b);
     }
     void Render() {
-        capturing=false;nav.Children.Clear();content.Children.Clear();
+        content.MaxWidth=page=="Settings"?780:1060;capturing=false;nav.Children.Clear();content.Children.Clear();
         var brand=Row();brand.Margin=new Thickness(5,10,0,27);
         brand.Children.Add(new Border{Width=37,Height=37,CornerRadius=new CornerRadius(10),Background=new ImageBrush(main.Icon)});
         brand.Children.Add(Text("FlowVoice",21,ink,true));nav.Children.Add(brand);
@@ -42,7 +42,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.3",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.4",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
@@ -65,17 +65,17 @@ sealed partial class Program {
         content.Children.Add(Card(options));
     }
     void Settings() {
-        var keys=new StackPanel();keys.Children.Add(Small("GLOBAL SHORTCUT"));
+        var keys=new StackPanel();keys.Children.Add(Text("Dictation shortcut",17,ink,true));
         ShortcutEditor(keys);
         var hold=new RadioButton{Content="Hold to talk",IsChecked=holdMode,Margin=new Thickness(8),FontSize=14};
-        var toggle=new RadioButton{Content="Press once to start, again to stop",IsChecked=!holdMode,Margin=new Thickness(8),FontSize=14};
+        var toggle=new RadioButton{Content="Press to toggle",IsChecked=!holdMode,Margin=new Thickness(8),FontSize=14};
         var choices=Row();choices.Children.Add(hold);choices.Children.Add(toggle);
         choices.IsEnabled=mic==null && !busy;
         hold.Checked+=(_,_)=>{store.Put("hotkey-mode","hold");holdMode=true;};
         toggle.Checked+=(_,_)=>{store.Put("hotkey-mode","toggle");holdMode=false;};
         keys.Children.Add(choices);
-        keys.Children.Add(Text("Shortcut and mode save immediately. The floating mic always uses click to start and click to finish.",13,muted));
-        content.Children.Add(Card(keys,"#F0EEFF"));
+        keys.Children.Add(Text("Saved automatically. Click the floating mic to start or finish.",13,muted));
+        content.Children.Add(Card(keys,"#F6F5FF"));
         var account=new StackPanel();
         account.Children.Add(Text("ElevenLabs   /   Global",17,ink,true));
         account.Children.Add(Text("Finish sends microphone audio to Scribe. Your key stays protected under your Windows account.",14,muted));
@@ -83,6 +83,7 @@ sealed partial class Program {
         AutomationProperties.SetName(key,"ElevenLabs key");
         account.Children.Add(key);content.Children.Add(Card(account));
         var options=new StackPanel();
+        options.Children.Add(Text("Typing and privacy",17,ink,true));
         CheckBox Option(string name,string label,string fallback) {
             var item=new CheckBox{Content=label,IsChecked=store.Get(name,fallback)=="yes",Margin=new Thickness(7),Foreground=ink,FontSize=14};
             options.Children.Add(item);return item;
@@ -109,16 +110,20 @@ sealed partial class Program {
         header.Children.Add(Text(notes?"Notetaker":"Dictation",28,ink,true));
         content.Children.Add(header);
         var hero=new DockPanel{Margin=new Thickness(6)};
-        var action=Btn(busy?"Working…":mic!=null?"Finish":notes?"Record note":"Dictate here",()=>Toggle(notes),true);
+        if(Waiting){
+            var discard=Btn("Discard",Discard);discard.VerticalAlignment=VerticalAlignment.Center;
+            DockPanel.SetDock(discard,Dock.Right);hero.Children.Add(discard);
+        }
+        var action=Btn(Waiting?"Transcribe":busy?"Working…":mic!=null?"Finish":notes?"Record note":"Dictate here",()=>{if(Waiting)SubmitClip();else Toggle(notes);},true);
         action.IsEnabled=!busy;action.VerticalAlignment=VerticalAlignment.Center;
         action.Padding=new Thickness(18,13,18,13);DockPanel.SetDock(action,Dock.Right);hero.Children.Add(action);
         var copy=new StackPanel();
-        copy.Children.Add(Text(mic!=null?"Listening…":busy?phase:notes?"Microphone only":activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
-        copy.Children.Add(Text(notes?"Ask for consent. Computer audio is excluded.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
-        copy.Children.Add(Text("Finish within 10 minutes or the clip is discarded.",12,Paint("#CBC8EF")));
+        copy.Children.Add(Text(Waiting?"Unsaved recording":mic!=null?"Listening…":busy?phase:notes?"Microphone only":activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
+        copy.Children.Add(Text(Waiting?"Transcribe before quitting to keep the text.":notes?"Ask for consent. Computer audio is excluded.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
+        copy.Children.Add(Text(((mic!=null || Waiting || busy?note:notes)?"2 hours":"10 minutes")+" max  ·  Stops for review at the limit",12,Paint("#CBC8EF")));
         hero.Children.Add(copy);
         var heroCard=Card(hero);
-        heroCard.Background=new LinearGradientBrush(Color.FromRgb(29,26,62),Color.FromRgb(68,54,142),18);
+        heroCard.Background=new LinearGradientBrush(Color.FromRgb(29,26,62),notes?Color.FromRgb(20,103,111):Color.FromRgb(68,54,142),18);
         content.Children.Add(heroCard);
         var stats=new System.Windows.Controls.Primitives.UniformGrid{Columns=3};
         void Stat(string label,string value){
