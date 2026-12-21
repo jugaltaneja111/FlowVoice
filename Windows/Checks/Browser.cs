@@ -25,10 +25,14 @@ class BrowserCheck {
         <div contenteditable="true" id="prompt-textarea" role="textbox"> </div>
         <input id="next"><input type="password" id="secret">
         <script>
-        const t=document.title, box=document.querySelector('div');
+        const t=document.title; let box=document.querySelector('div');
         box.focus();
-        box.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
-        box.addEventListener('input',()=>{
+        setTimeout(()=>{
+          const fresh=box.cloneNode(true); box.replaceWith(fresh); box=fresh; box.focus();
+          document.title=t+'-redrawn';
+        },1500);
+        document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
+        document.addEventListener('input',()=>{
           if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
             document.title=t+'-pasted';
             setTimeout(()=>document.querySelector('#next').focus(),150);
@@ -48,6 +52,10 @@ class BrowserCheck {
                 if(!window.Current.Name.Contains(token))continue;
                 var field=Desktop.Target(h);
                 if(field==null)continue;
+                for(int wait=0;wait<40 && !window.Current.Name.Contains(token+"-redrawn");wait++)await Task.Delay(100);
+                var refreshed=Desktop.Target(h);
+                if(refreshed==null || refreshed.FieldId!="prompt-textarea" || refreshed.Document==null)return 7;
+                Console.WriteLine("Redrawn prompt in same document. Runtime identity changed: "+!System.Linq.Enumerable.SequenceEqual(field.Id,refreshed.Id));
                 Clipboard.SetText("Previous");
                 string result=await Desktop.Insert(h,field,"FlowTest\nsecond",true,CancellationToken.None);
                 Console.WriteLine(result);

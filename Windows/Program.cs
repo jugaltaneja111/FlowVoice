@@ -22,6 +22,9 @@ sealed partial class Program : Application {
                 if(!Desktop.Browser("brave") || !Desktop.Browser("ChatGPT") || Desktop.Browser("notepad") ||
                    !Desktop.SafeText("Line one\nLine two") || Desktop.SafeText("bad\0text"))return 5;
                 if(logo.Width<16 || Chord.Read("6:68").ToString()!="Ctrl + Shift + D" || new Chord(0,65).Valid || Chord.Read("bad")!=Chord.Default)return 4;
+                if(!Chord.Default.Held(k=>k is 16 or 17 or 68) ||
+                   Chord.Default.Held(k=>k!=68) || Chord.Default.Held(k=>k!=16) ||
+                   Chord.Default.Held(k=>k!=17) || !new Chord(3,32).Held(k=>k is 18 or 17 or 32))return 7;
                 using var check=new Store(true);
                 using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:")){
                     connection.Open();
@@ -69,7 +72,7 @@ sealed partial class Program : Application {
     bool hover,busy,note,cancel,exiting,stopping,offerCopy,lastWasNote;
     string phase="Transcribing…";
     nint handle,source;
-    AutomationElement? target;
+    Desktop.Editor? target;
     WaveInEvent? mic;
     MemoryStream? buffer;
     WaveFileWriter? wav;
@@ -122,15 +125,18 @@ sealed partial class Program : Application {
         bar.MouseLeave+=(_,_)=>{if(hover){hover=false;Draw();}};
         Draw();bar.Show();
         handle=new WindowInteropHelper(bar).Handle;
+        Desktop.KeepInactive(handle);
         HwndSource.FromHwnd(handle)!.AddHook(Hook);
+        holdMode=store.Get("hotkey-mode","hold")=="hold";
         chord=Chord.Read(store.Get("shortcut"));
         ApplyShortcut(chord,false);
+        releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();timer.Start();
         Open(store.Get("key")==""?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
-        if(msg==0x312 && activeId!=0 && w==activeId){handled=true;if(!capturing)Dispatcher.BeginInvoke(new Action(()=>Toggle(false)));}
+        if(msg==0x312 && activeId!=0 && w==activeId){handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(new Action(ShortcutPressed));}
         return 0;
     }
     static System.Drawing.Icon TrayLogo() {
@@ -139,7 +145,7 @@ sealed partial class Program : Application {
         return (System.Drawing.Icon)sourceIcon.Clone();
     }
     void Quit() {
-        exiting=true;timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();wav?.Dispose();
+        exiting=true;releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();wav?.Dispose();
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name)query="";page=name;Render();main.Show();main.WindowState=WindowState.Normal;main.Activate();}
@@ -168,7 +174,7 @@ sealed partial class Program : Application {
             line.Children.Add(Btn("Open",()=>Open(note?"Notetaker":"Home")));
         } else if(hover) {
             var button=Btn("\uE720",()=>Toggle(false),true);
-            button.FontFamily=new FontFamily("Segoe MDL2 Assets");button.ToolTip="Dictate · "+hotkey;
+            button.FontFamily=new FontFamily("Segoe MDL2 Assets");button.ToolTip=(holdMode?"Hold ":"Toggle · ")+hotkey;
             line.Children.Add(button);line.Children.Add(Btn("Notetaker",()=>Toggle(true)));line.Children.Add(Btn("•••",()=>Open("Home")));
         } else line.Children.Add(new Border{Width=50,Height=8,CornerRadius=new CornerRadius(4),Background=Paint("#EB232331")});
         bar.Content=new Border{Child=line,Background=line.Children.Count>1?Paint("#F3222230"):Brushes.Transparent,
@@ -189,14 +195,14 @@ sealed partial class Program : Application {
         if(prompt!="") {until=now.AddSeconds(18);snooze=now.AddMinutes(10);Draw();}
     }
     void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
-    void Toggle(bool meeting) {
+    void Toggle(bool meeting,bool fromHold=false) {
         if(busy) return;
         if(mic!=null) {Stop(false);return;}
         prompt=notice="";offerCopy=false;
         if(store.Get("key")=="") {Open("Settings");Draw();return;}
         note=meeting;
         source=Desktop.GetForegroundWindow();
-        target=note?null:Desktop.Target(source);
+        target=null;
         recordStyle=Core.Style(Desktop.App(source),store.Get("Style"),store.Get("mode","Natural"));
         cancel=stopping=false;level=0;
         try {
@@ -210,15 +216,20 @@ sealed partial class Program : Application {
                 level=max/1200;
             };
             mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>Complete(e.Exception)));
-            since=DateTime.UtcNow;meter.Text="● Listening";mic.StartRecording();Draw();
-            if(page is "Home" or "Notetaker") Render();
+            if(fromHold && !chord.Held(Desktop.Down)){Reset();Notify("Hold "+hotkey+" while speaking");return;}
+            since=DateTime.UtcNow;meter.Text="● Listening";mic.StartRecording();
+            if(fromHold)releaseTimer.Start();
+            if(!note)target=Desktop.Target(source);
+            Draw();
+            if(main.IsActive && page is "Home" or "Notetaker") Render();
         } catch { Reset();Notify("Microphone unavailable"); }
     }
     void Stop(bool discard) {
+        releaseTimer.Stop();
         if(stopping || mic==null) return;
         cancel=discard;stopping=true;mic.StopRecording();
     }
-    void Reset() {mic?.Dispose();mic=null;wav?.Dispose();wav=null;buffer?.Dispose();buffer=null;}
+    void Reset() {releaseTimer.Stop();mic?.Dispose();mic=null;wav?.Dispose();wav=null;buffer?.Dispose();buffer=null;}
     async void Complete(Exception? issue) {
         if(exiting || mic==null) return;
         wav?.Dispose();wav=null;

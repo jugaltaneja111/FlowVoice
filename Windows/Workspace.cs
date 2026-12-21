@@ -42,7 +42,7 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.2",12,muted));
+        nav.Children.Add(Text("Windows   /   0.3.3",12,muted));
         if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
@@ -67,7 +67,14 @@ sealed partial class Program {
     void Settings() {
         var keys=new StackPanel();keys.Children.Add(Small("GLOBAL SHORTCUT"));
         ShortcutEditor(keys);
-        keys.Children.Add(Text("Changes save immediately. Use the same keys to start and finish.",13,muted));
+        var hold=new RadioButton{Content="Hold to talk",IsChecked=holdMode,Margin=new Thickness(8),FontSize=14};
+        var toggle=new RadioButton{Content="Press once to start, again to stop",IsChecked=!holdMode,Margin=new Thickness(8),FontSize=14};
+        var choices=Row();choices.Children.Add(hold);choices.Children.Add(toggle);
+        choices.IsEnabled=mic==null && !busy;
+        hold.Checked+=(_,_)=>{store.Put("hotkey-mode","hold");holdMode=true;};
+        toggle.Checked+=(_,_)=>{store.Put("hotkey-mode","toggle");holdMode=false;};
+        keys.Children.Add(choices);
+        keys.Children.Add(Text("Shortcut and mode save immediately. The floating mic always uses click to start and click to finish.",13,muted));
         content.Children.Add(Card(keys,"#F0EEFF"));
         var account=new StackPanel();
         account.Children.Add(Text("ElevenLabs   /   Global",17,ink,true));
@@ -107,7 +114,7 @@ sealed partial class Program {
         action.Padding=new Thickness(18,13,18,13);DockPanel.SetDock(action,Dock.Right);hero.Children.Add(action);
         var copy=new StackPanel();
         copy.Children.Add(Text(mic!=null?"Listening…":busy?phase:notes?"Microphone only":activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
-        copy.Children.Add(Text(notes?"Ask for consent. Computer audio is excluded.":activeId==0?"Open Settings to record a new shortcut.":"Dictate directly into the field you’re editing.",14,Paint("#D9D5FF")));
+        copy.Children.Add(Text(notes?"Ask for consent. Computer audio is excluded.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
         copy.Children.Add(Text("Finish within 10 minutes or the clip is discarded.",12,Paint("#CBC8EF")));
         hero.Children.Add(copy);
         var heroCard=Card(hero);

@@ -50,7 +50,27 @@ static class Desktop {
         }
         return false;
     }
-    internal static AutomationElement? Target(nint window) {
+    [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] static extern nint GetStyle(nint window,int index);
+    [DllImport("user32.dll",EntryPoint="SetWindowLongPtrW")] static extern nint SetStyle(nint window,int index,nint style);
+    internal static void KeepInactive(nint window)=>SetStyle(window,-20,GetStyle(window,-20)|0x08000000);
+    internal static bool Down(int key)=>GetAsyncKeyState(key)<0;
+
+    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid);
+    static Editor Snapshot(AutomationElement node) {
+        var data=node.Current;
+        int[]? document=null;
+        var parent=node;
+        for(int depth=0;depth<40 && parent!=null;depth++) {
+            if(parent.Current.ControlType==ControlType.Document) {
+                document=parent.GetRuntimeId();
+                break;
+            }
+            if(parent.Current.ControlType==ControlType.Window)break;
+            parent=TreeWalker.RawViewWalker.GetParent(parent);
+        }
+        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId);
+    }
+    internal static Editor? Target(nint window) {
         try {
             if(window==0 || window!=GetForegroundWindow())return null;
             GetWindowThreadProcessId(window,out uint pid);
@@ -68,7 +88,8 @@ static class Desktop {
                     (data.ControlType==ControlType.Document && (writable || !Browser(App(window)))) ||
                     ((data.ControlType==ControlType.Custom || data.ControlType==ControlType.Pane ||
                       data.ControlType==ControlType.Group) && writable);
-                if(editor && !(pattern is ValuePattern vp && vp.Current.IsReadOnly)) return node;
+                if(editor && (data.AutomationId=="prompt-textarea" || !(pattern is ValuePattern vp && vp.Current.IsReadOnly)))
+                    return Snapshot(node);
                 if(data.ControlType==ControlType.Edit)break;
                 if(data.ControlType==ControlType.Document || data.ControlType==ControlType.Window) break;
             }
@@ -76,11 +97,16 @@ static class Desktop {
         return null;
     }
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
-    static bool Same(nint window,AutomationElement original) {
+    static bool Same(nint window,Editor original) {
         var current=Target(window);
-        return current!=null && Automation.Compare(original,current) && GetForegroundWindow()==window && !KeysDown();
+        if(current==null || current.Pid!=original.Pid || GetForegroundWindow()!=window || KeysDown())return false;
+        if(original.Document!=null && (current.Document==null || !original.Document.SequenceEqual(current.Document)))return false;
+        if(original.Id.SequenceEqual(current.Id))return true;
+        // Re-rendered web composer, same document and same specific DOM identity.
+        return original.Document!=null && original.FieldId=="prompt-textarea" &&
+               current.FieldId==original.FieldId && Browser(App(window));
     }
-    static bool Type(nint window,AutomationElement original,string text) {
+    static bool Type(nint window,Editor original,string text) {
         if(text.Any(char.IsControl) || text.Length>5000)return false;
         var input=new Input[text.Length*2]; int i=0;
         foreach(char c in text) {
@@ -89,15 +115,20 @@ static class Desktop {
         }
         return Same(window,original) && SendInput((uint)i,input,40)==i;
     }
-    internal static async Task<string> Insert(nint window,AutomationElement? original,string text,bool allowPaste,CancellationToken token) {
+    internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
             if(!SafeText(text))return "Use Copy for this text";
             if(original==null)return "No editor detected";
             for(int i=0;i<40 && KeysDown();i++)await Task.Delay(40,token);
             token.ThrowIfCancellationRequested();
             if(KeysDown())return "Release shortcut keys";
-            if(!Same(window,original))return "Focus changed";
-            if(allowPaste && (Browser(App(window)) || text.Any(char.IsControl))) {
+            if(window!=GetForegroundWindow())return "Window changed";
+            if(!Same(window,original)){
+                // Some editors briefly lose their accessibility peer when a shortcut is released.
+                await Task.Delay(100,token);
+                if(!Same(window,original))return "Focus changed";
+            }
+            if(allowPaste && (Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
                 // Avoid replacing non-text clipboard formats. Never retry a dispatched paste.
                 uint before=GetClipboardSequenceNumber();
                 var previous=Clipboard.GetDataObject();
@@ -130,7 +161,8 @@ static class Desktop {
                     }
                 }
             }
-            return Type(window,original,text)?"Typing sent":"Use Copy";
+            if(text.Any(char.IsControl))return allowPaste?"Clipboard in use":"Paste is off";
+            return Type(window,original,text)?"Typing sent":"Typing blocked";
         } catch(OperationCanceledException){throw;}
           catch {return "Editor unavailable";}
     }

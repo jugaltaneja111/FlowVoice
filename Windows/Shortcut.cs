@@ -7,6 +7,8 @@ using System.Windows.Media;
 namespace FlowVoice;
 readonly record struct Chord(uint Mods,uint KeyCode) {
     internal static readonly Chord Default=new(6,0x44);
+    internal bool Held(Func<int,bool> down)=>down((int)KeyCode) &&
+        ((Mods&1)==0 || down(18)) && ((Mods&2)==0 || down(17)) && ((Mods&4)==0 || down(16));
     internal bool Valid=>Mods is 3 or 5 or 6 or 7 && (KeyCode is >=65 and <=90 or >=48 and <=57 or >=112 and <=122 or 32);
     internal static Chord Read(string value) {
         var parts=value.Split(':');
@@ -23,6 +25,15 @@ readonly record struct Chord(uint Mods,uint KeyCode) {
 }
 
 sealed partial class Program {
+    bool holdMode=true;
+    readonly System.Windows.Threading.DispatcherTimer releaseTimer=new(System.Windows.Threading.DispatcherPriority.Input) {
+        Interval=TimeSpan.FromMilliseconds(16)
+    };
+    void ShortcutPressed(){
+        if(busy || capturing || exiting || releaseTimer.IsEnabled)return;
+        if(mic!=null){Stop(false);return;}
+        Toggle(false,holdMode);
+    }
     Chord chord;
     int activeId;
     bool capturing;
