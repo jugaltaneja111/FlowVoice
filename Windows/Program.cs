@@ -23,6 +23,10 @@ sealed partial class Program : Application {
                    !Desktop.SafeText("Line one\nLine two") || Desktop.SafeText("bad\0text"))return 5;
                 if(logo.Width<16 || Chord.Read("6:68").ToString()!="Ctrl + Shift + D" || new Chord(0,65).Valid || Chord.Read("bad")!=Chord.Default)return 4;
                 using var check=new Store(true);
+                using(var connection=new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:")){
+                    connection.Open();
+                    if(Version.Parse(connection.ServerVersion)<new Version(3,50,2))return 6;
+                }
                 check.Put("entry-1","sample");
                 if(check.Get(check.Entries().Single())!="sample") return 1;
                 check.Remove("entry-1");
