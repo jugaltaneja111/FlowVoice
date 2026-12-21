@@ -14,10 +14,18 @@ public final class SharedSecretStore: SecretStore, @unchecked Sendable {
     }
 
     public static func makeDefault() -> SharedSecretStore {
-        SharedSecretStore(
-            keychain: SecretStoreFactory.makeDefault(),
-            defaults: AppGroupConstants.sharedDefaults
-        )
+        let defaults = AppGroupConstants.sharedDefaults
+        var stores: [SecretStore] = []
+        #if canImport(Security)
+        if AppGroupConstants.isAppGroupAvailable {
+            stores.append(KeychainSecretStore(accessGroup: AppGroupConstants.resolvedSuiteName))
+        }
+        #endif
+        stores.append(SecretStoreFactory.makeDefault())
+        #if canImport(Security)
+        stores.append(KeychainSecretStore(service: "com.jugaltaneja.flowvoice.local"))
+        #endif
+        return SharedSecretStore(keychain: VerifiedKeychains(stores: stores), defaults: defaults)
     }
 
     public func set(_ value: String, account: String) throws {
@@ -55,5 +63,60 @@ public final class SharedSecretStore: SecretStore, @unchecked Sendable {
             defaults.removeObject(forKey: Self.elevenLabsAPIKeyDefaultsKey)
             defaults.synchronize()
         }
+    }
+}
+
+// Try the signed App Group, the legacy access group and finally the app's
+// default Keychain. No credential is written to shared preferences.
+struct VerifiedKeychains: SecretStore {
+    let stores: [SecretStore]
+
+    private func denied(_ error: Error) -> Bool {
+        if case SecretStoreError.unexpectedStatus(-34018) = error { return true }
+        return false
+    }
+
+    func get(account: String) throws -> String? {
+        var readable = false
+        for store in stores {
+            do {
+                let value = try store.get(account: account)
+                readable = true
+                if let value, !value.isEmpty { return value }
+            } catch { if !denied(error) { throw error } }
+        }
+        guard readable else { throw SecretStoreError.unexpectedStatus(-34018) }
+        return nil
+    }
+
+    func set(_ value: String, account: String) throws {
+        for (index, store) in stores.enumerated() {
+            do {
+                try store.set(value, account: account)
+                guard try store.get(account: account) == value else { throw SecretStoreError.invalidData }
+            } catch {
+                if denied(error) { continue }
+                throw error
+            }
+            // Clear obsolete copies only after a verified replacement.
+            for other in stores.dropFirst(index + 1) {
+                if (try? other.get(account: account)) != nil {
+                    try other.delete(account: account)
+                }
+            }
+            return
+        }
+        throw SecretStoreError.unexpectedStatus(-34018)
+    }
+
+    func delete(account: String) throws {
+        var accessible = false
+        for store in stores {
+            do {
+                try store.delete(account: account)
+                accessible = true
+            } catch { if !denied(error) { throw error } }
+        }
+        guard accessible else { throw SecretStoreError.unexpectedStatus(-34018) }
     }
 }

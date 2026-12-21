@@ -200,6 +200,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             forKeyboard: true
         )
         AppGroupConstants.sharedDefaults.set(apiKey.isEmpty ? "Unavailable" : "Accessible", forKey: "keyboard.lastKeyCheck")
+        if apiKey.isEmpty, AppGroupConstants.sharedDefaults.bool(forKey: "scribe.appHasKey"),
+           settings.speechEngine == .elevenLabs, !settings.privacyMode, settings.hybridMode != .onDeviceOnly, isOnline {
+            return KeyboardDrawerStatus(summary: "ElevenLabs via FlowVoice", status: "The app will process your recording.")
+        }
         var statusParts: [String] = []
         statusParts.append(hasFullAccess ? "Full Access ready" : "Full Access needed")
         statusParts.append(AppGroupConstants.isAppGroupAvailable ? "App Group ready" : "App Group unavailable")
@@ -306,9 +310,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             )
             if let command = result.command {
                 store.saveCommand(command)
-                DarwinNotifier.post(DarwinNotificationName.command)
             }
             store.saveSnapshot(result.snapshot)
+            DarwinNotifier.post(DarwinNotificationName.command)
             snapshot = result.snapshot
             refreshUI()
             return
@@ -407,6 +411,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             isOnline: isOnline,
             forKeyboard: true
         )
+        if apiKey.isEmpty, settings.speechEngine == .elevenLabs,
+           !settings.privacyMode, settings.hybridMode != .onDeviceOnly, isOnline,
+           AppGroupConstants.sharedDefaults.bool(forKey: "scribe.appHasKey"),
+           AppGroupConstants.isAppGroupAvailable {
+            // The app can transcribe this recording without exposing its private key.
+            throw FlowVoiceAIError.onDeviceUnavailable("Opening FlowVoice for transcription.")
+        }
         if resolution.useElevenLabs {
             do {
                 let result = try await ElevenLabsClient().transcribeBatch(
@@ -466,6 +477,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private func fallbackToContainerHandoff() {
         usingDirectCapture = false
         snapshot = store.loadSnapshot()
+        snapshot.phase = .idle
         let result = DictationFlow.keyboardMicTapped(
             snapshot: snapshot,
             languageCode: settings.languageCode,
@@ -473,10 +485,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             context: settings.defaultContext,
             quietMode: settings.quietModeDefault
         )
-        if let command = result.command {
-            store.saveCommand(command)
-            DarwinNotifier.post(DarwinNotificationName.command)
-        }
+        // A cold launch is consumed by the URL handler once the app is active.
+        if let command = result.command { store.saveCommand(command) }
         var launching = result.snapshot
         launching.phase = .launching
         launching.updatedAt = Date()

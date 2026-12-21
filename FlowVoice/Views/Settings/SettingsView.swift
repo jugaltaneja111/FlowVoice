@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var elevenLabsKey = ""
     @State private var showLanguagePicker = false
     @State private var keyStatus = ""
+    @State private var confirmRemoval = false
     @State private var elevenLabsStatus = ""
     @State private var isTestingElevenLabs = false
     @State private var isRefreshingModels = false
@@ -54,12 +55,12 @@ struct SettingsView: View {
                         Text("ElevenLabs falls back to on-device Apple Speech if the device is offline, the API key is missing, or Scribe returns an error.")
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
-                        if let note = model.router.lastSpeechFallbackNote() {
-                            Text(note)
-                                .font(.footnote)
-                                .foregroundStyle(FlowTheme.secondary)
-                        }
                         SecureField("ElevenLabs API key", text: $elevenLabsKey)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !elevenLabsStatus.isEmpty {
+                            Text(elevenLabsStatus).font(.footnote)
+                        }
                         HStack {
                             Button(isTestingElevenLabs ? "Testing…" : "Test Connection") {
                                 Task { await testElevenLabs() }
@@ -68,6 +69,17 @@ struct SettingsView: View {
                             Spacer()
                             Button("Save key") {
                                 saveElevenLabsKey()
+                            }
+                        }
+                        Button("Remove saved key", role: .destructive) {
+                            confirmRemoval = true
+                        }
+                        .confirmationDialog("Remove ElevenLabs key?", isPresented: $confirmRemoval) {
+                            Button("Remove", role: .destructive) {
+                                do {
+                                    try model.secrets.delete(account: KeychainAccount.elevenLabsAPIKey)
+                                    loadKeys()
+                                } catch { elevenLabsStatus = error.localizedDescription }
                             }
                         }
                         Picker("API region", selection: $model.settings.elevenLabs.region) {
@@ -106,11 +118,6 @@ struct SettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
                         Toggle("Speaker Diarization in Notetaker", isOn: $model.settings.elevenLabs.speakerDiarizationInNotetaker)
-                        if !elevenLabsStatus.isEmpty {
-                            Text(elevenLabsStatus)
-                                .font(.footnote)
-                                .foregroundStyle(FlowTheme.secondary)
-                        }
                         Text("Resolved speech engine: \(model.router.activeSpeechEngineLabel())")
                             .font(.footnote)
                             .foregroundStyle(FlowTheme.secondary)
@@ -270,18 +277,38 @@ struct SettingsView: View {
     private func loadKeys() {
         openAIKey = (try? model.secrets.get(account: KeychainAccount.openAIAPIKey)) ?? ""
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
-        do { elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? "" }
-        catch { elevenLabsStatus = error.localizedDescription }
+        do {
+            elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? ""
+            elevenLabsStatus = elevenLabsKey.isEmpty ? "No saved key in this app." : "Key loaded from Keychain."
+            AppGroupConstants.sharedDefaults.set(!elevenLabsKey.isEmpty, forKey: "scribe.appHasKey")
+        } catch { elevenLabsStatus = "Cannot read Keychain. " + error.localizedDescription }
     }
 
-    private func saveElevenLabsKey() {
-        saveKey(elevenLabsKey, account: KeychainAccount.elevenLabsAPIKey)
-        elevenLabsStatus = keyStatus
-        model.router.updateSettings(model.settings)
+    @discardableResult
+    private func saveElevenLabsKey() -> Bool {
+        let value = elevenLabsKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else {
+            elevenLabsStatus = "Enter a key first. Your saved key is unchanged."
+            return false
+        }
+        do {
+            let account = KeychainAccount.elevenLabsAPIKey
+            try model.secrets.set(value, account: account)
+            guard try model.secrets.get(account: account) == value else { throw SecretStoreError.invalidData }
+            elevenLabsKey = value
+            AppGroupConstants.sharedDefaults.set(true, forKey: "scribe.appHasKey")
+            AppGroupConstants.sharedDefaults.removeObject(forKey: "keyboard.lastKeyCheck")
+            elevenLabsStatus = "Saved and verified in the app’s Keychain."
+            model.saveSettings()
+            return true
+        } catch {
+            elevenLabsStatus = "Key could not be saved. " + error.localizedDescription
+            return false
+        }
     }
 
     private func testElevenLabs() async {
-        saveElevenLabsKey()
+        guard saveElevenLabsKey() else { return }
         isTestingElevenLabs = true
         defer { isTestingElevenLabs = false }
         do {
@@ -295,7 +322,7 @@ struct SettingsView: View {
     }
 
     private func refreshElevenLabsModels() async {
-        saveElevenLabsKey()
+        guard saveElevenLabsKey() else { return }
         isRefreshingModels = true
         defer { isRefreshingModels = false }
         do {

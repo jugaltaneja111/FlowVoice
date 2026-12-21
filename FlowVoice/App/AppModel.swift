@@ -2,6 +2,7 @@ import Foundation
 import SwiftData
 import SwiftUI
 import AVFoundation
+import UIKit
 import FlowVoiceCore
 
 @MainActor
@@ -240,7 +241,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var openingKeyboard = false
+
     func beginDictationSessionFromKeyboard() async {
+        guard !openingKeyboard else { return }
+        openingKeyboard = true
+        defer { openingKeyboard = false }
+        for _ in 0..<40 {
+            if UIApplication.shared.applicationState == .active { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            publishFailure("Open FlowVoice and keep it visible to start the microphone.")
+            return
+        }
+        if let name = ipcStore.loadPendingKeyboardAudio(),
+           name == (name as NSString).lastPathComponent, name.hasPrefix("keyboard-dictation"),
+           name.hasSuffix(".wav"), let container = AppGroupConstants.containerURL {
+            guard FileManager.default.fileExists(atPath: container.appendingPathComponent(name).path) else {
+                ipcStore.clearPendingKeyboardAudio()
+                publishFailure("The previous recording is unavailable. Tap the mic to start again.")
+                return
+            }
+            lastProcessedCommandID = ipcStore.loadCommand()?.id
+            await transcribePendingKeyboardAudio(container.appendingPathComponent(name))
+            return
+        }
+        guard !recorder.isRecording else { return }
         selectedTab = .dictation
         let granted = await PermissionService.requestAll()
         guard granted else {
@@ -256,14 +283,9 @@ final class AppModel: ObservableObject {
             )
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.state)
-            if let fileName = ipcStore.loadPendingKeyboardAudio(), fileName == (fileName as NSString).lastPathComponent, fileName.hasPrefix("keyboard-dictation"), fileName.hasSuffix(".wav"),
-               let container = AppGroupConstants.containerURL {
-                await transcribePendingKeyboardAudio(container.appendingPathComponent(fileName))
-                return
-            }
-            await processKeyboardCommandIfNeeded()
+            await processKeyboardCommandIfNeeded(fromLaunch: true)
         } catch {
-            publishFailure(error.localizedDescription)
+            handleAudioFailure(error)
         }
     }
 
@@ -299,9 +321,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func processKeyboardCommandIfNeeded() async {
+    func processKeyboardCommandIfNeeded(fromLaunch: Bool = false) async {
         guard let command = ipcStore.loadCommand() else { return }
         if command.id == lastProcessedCommandID { return }
+        if command.kind == .start {
+            let state = ipcStore.loadSnapshot()
+            guard ipcStore.loadPendingKeyboardAudio() == nil,
+                  !recorder.isRecording,
+                  fromLaunch || (!openingKeyboard && audioSession.isActive && state.phase == .recording && state.isContainerReady)
+            else { return }
+        }
         lastProcessedCommandID = command.id
         switch command.kind {
         case .start:
@@ -327,8 +356,7 @@ final class AppModel: ObservableObject {
 
     private func startKeyboardDictation(_ command: DictationCommand) async {
         do {
-            try audioSession.activate(quietMode: command.quietMode)
-            _ = try recorder.start(quietMode: command.quietMode)
+            _ = try recorder.start(quietMode: command.quietMode, sessionPrepared: true)
             var snapshot = ipcStore.loadSnapshot()
             snapshot.sessionID = command.id
             snapshot.languageCode = command.languageCode
@@ -343,7 +371,7 @@ final class AppModel: ObservableObject {
             startMeterPublishing()
             DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
-            publishFailure(error.localizedDescription)
+            handleAudioFailure(error)
         }
     }
 
@@ -395,7 +423,7 @@ final class AppModel: ObservableObject {
         let hints = router.dictionaryHints(from: dictionaryEntries())
         let transcription = try await router.transcribe(
             TranscriptionRequest(
-                audio: AudioPayload(fileURL: fileURL, mimeType: "audio/m4a", durationSeconds: duration),
+                audio: AudioPayload(fileURL: fileURL, mimeType: fileURL.pathExtension == "wav" ? "audio/wav" : "audio/m4a", durationSeconds: duration),
                 languageCode: languageCode,
                 dictionaryHints: hints,
                 quietMode: settings.quietModeDefault,
@@ -464,6 +492,16 @@ final class AppModel: ObservableObject {
         snapshot.updatedAt = Date()
         ipcStore.saveSnapshot(snapshot)
         DarwinNotifier.post(DarwinNotificationName.state)
+    }
+
+    private func handleAudioFailure(_ error: Error) {
+        audioSession.deactivate()
+        if (error as NSError).code == 560557684 {
+            lastProcessedCommandID = nil
+            publishFailure("iOS interrupted the microphone. End any call, then tap Open FlowVoice and keep it visible until recording starts.")
+        } else {
+            publishFailure(error.localizedDescription)
+        }
     }
 
     private func publishFailure(_ message: String) {

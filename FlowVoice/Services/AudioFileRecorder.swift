@@ -15,9 +15,9 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     private var startedAt: Date?
     private var accumulated: TimeInterval = 0
 
-    func start(quietMode: Bool) throws -> URL {
+    func start(quietMode: Bool, sessionPrepared: Bool = false) throws -> URL {
         guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
-        try configureSession(quietMode: quietMode)
+        if !sessionPrepared { try configureSession(quietMode: quietMode) }
         let url = Self.makeRecordingURL()
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
