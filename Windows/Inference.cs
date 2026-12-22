@@ -78,7 +78,7 @@ static class Inference {
             }
             WhisperFactory? whisper=null;OfflineRecognizer? parakeet=null;
             LLamaWeights? weights=null;ModelParams? options=null;
-            if(model==Model.Whisper)whisper=WhisperFactory.FromPath(model.PathAt(0));
+            if(model==Model.Whisper || model==Model.Turbo)whisper=WhisperFactory.FromPath(model.PathAt(0));
             else if(model==Model.Parakeet){
                 var config=new OfflineRecognizerConfig();
                 config.FeatConfig.SampleRate=16000;config.FeatConfig.FeatureDim=80;
@@ -97,22 +97,32 @@ static class Inference {
             while(await input.ReadLineAsync() is string line){
                 var req=JsonSerializer.Deserialize<InferenceRequest>(line)!;
                 var result=new StringBuilder();
+                var heard=new List<Segment>();
                 if(whisper!=null){
-                    using var processor=whisper.CreateBuilder().WithThreads(Model.Threads).WithLanguage(req.Language==""?"auto":req.Language).Build();
+                    var builder=whisper.CreateBuilder().WithThreads(Model.Threads).WithLanguage(req.Language==""?"auto":req.Language);
+                    if(req.Prompt!="")builder=builder.WithPrompt(req.Prompt);
+                    using var processor=builder.Build();
                     using var wav=new MemoryStream(req.Audio!);
-                    await foreach(var segment in processor.ProcessAsync(wav))result.Append(segment.Text.Trim()).Append(' ');
+                    await foreach(var segment in processor.ProcessAsync(wav)){
+                        result.Append(segment.Text.Trim()).Append(' ');
+                        heard.Add(new(segment.Start.TotalSeconds,segment.End.TotalSeconds,segment.Text.Trim()));
+                    }
                 }else if(parakeet!=null){
                     using var wav=new WaveFileReader(new MemoryStream(req.Audio!));
                     if(wav.WaveFormat.SampleRate!=16000 || wav.WaveFormat.Channels!=1 || wav.WaveFormat.BitsPerSample!=16)return 3;
-                    var pcm=new byte[16000*2*25];
-                    while(wav.Position<wav.Length){
-                        int size=(int)Math.Min(wav.Length-wav.Position,pcm.Length);
-                        wav.ReadExactly(pcm,0,size);
-                        var floats=new float[size/2];
-                        for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,2*i)/32768f;
+                    var pcm=new byte[wav.Length];wav.ReadExactly(pcm,0,pcm.Length);
+                    foreach(var (from,to) in Conversation.Windows(pcm)){
+                        var floats=new float[(to-from)/2];
+                        for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,from+2*i)/32768f;
                         using var stream=parakeet.CreateStream();
                         stream.AcceptWaveform(16000,floats);parakeet.Decode(stream);
-                        result.Append(stream.Result.Text.Trim()).Append(' ');
+                        var part=stream.Result;
+                        result.Append(part.Text.Trim()).Append(' ');
+                        double offset=from/32000d,length=(to-from)/32000d;
+                        var times=part.Timestamps;var tokens=part.Tokens;
+                        if(times!=null && tokens!=null && times.Length==tokens.Length && times.Length>0)
+                            heard.AddRange(Conversation.Group(tokens.Select((t,i)=>(offset+times[i],offset+times[i]+.1,t.Replace('▁',' ')))));
+                        else if(part.Text.Trim()!="")heard.Add(new(offset,offset+length,part.Text.Trim()));
                     }
                 }else{
                     var executor=new StatelessExecutor(weights!,options!){ApplyTemplate=false};
@@ -124,7 +134,8 @@ static class Inference {
                     }
                     if(result.ToString().Contains("<think>"))return 5;
                 }
-                await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(result.ToString().Trim()));
+                await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(model==Model.Qwen?result.ToString().Trim():
+                    JsonSerializer.Serialize(new Heard(result.ToString().Trim(),heard.ToArray()))));
                 GC.KeepAlive(locks);
             }
             return 0;

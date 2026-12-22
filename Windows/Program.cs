@@ -40,18 +40,18 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
-                if(app.nav.Children.Count!=0 || app.content.Children.Count==0 || app.activeId!=0)return 11;
+                if(app.nav.Children.Count==0 || app.SignedIn || app.content.Children.Count==0 || app.activeId!=0)return 11;
                 app.TestLogin();app.token="local-ui-test";app.account="test@example.invalid";
                 app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
                 app.main.Show();
                 app.main.WindowState=WindowState.Maximized;
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-dict","Sample dictation");
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-note","Sample note");
-                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Models","Style","Snippets","Dictionary"}){
+                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Models","Compare","Style","Snippets","Dictionary"}){
                     app.Open(view);if(app.main.WindowState!=WindowState.Maximized)return 9;
                     app.content.Measure(new Size(620,double.PositiveInfinity));
                     app.content.Arrange(new Rect(0,0,620,app.content.DesiredSize.Height));
@@ -160,10 +160,10 @@ sealed partial class Program : Application {
         bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
         bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
         bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
-        if(RestoreLogin())UnlockWorkspace();else Open("Home");
+        RestoreLogin();OpenWorkspace();
     }
-    void UnlockWorkspace(){
-        if(!SignedIn || exiting)return;
+    void OpenWorkspace(){
+        if(exiting)return;
         Draw();bar.Show();
         handle=new WindowInteropHelper(bar).Handle;
         Desktop.KeepInactive(handle);
@@ -188,7 +188,7 @@ sealed partial class Program : Application {
     }
     void Quit() {
         if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        exiting=true;downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -206,7 +206,6 @@ sealed partial class Program : Application {
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
 
     void Tick() {
-        if(!SignedIn)return;
         var now=DateTime.UtcNow;
         if(mic!=null) {
             var elapsed=clock.Elapsed;
@@ -223,13 +222,13 @@ sealed partial class Program : Application {
     void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false) {
-        if(!SignedIn || busy || Waiting || editing || benchmarking) return;
+        if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
         if(mic!=null) {Stop(false);return;}
         prompt=notice="";offerCopy=false;
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish.":"Transcription stays on this PC."),"Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."),"Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         note=meeting;scratchCapture=scratch;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -242,7 +241,7 @@ sealed partial class Program : Application {
             if(note){
                 var db=new Store();
                 try {
-                    this.meeting=new Meeting(playback,db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})));
+                    this.meeting=new Meeting(playback,store.Get("speakers","yes")=="yes",db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})));
                     this.meeting.Begin();
                 }catch{db.Dispose();throw;}
             }
@@ -310,7 +309,10 @@ sealed partial class Program : Application {
         if(page is "Home" or "Notetaker" or "Scratchpad") Render();
         try {
             var speech=SpeechOptions.Read(store);
-            string raw=await clip.Finish((part,ct)=>route.Recognize(part,apiKey,speech,id=>{usedBackup=id;phase="Transcribing · "+id;Draw();},ct),(index,total)=>{
+            Action<string> backup=id=>{usedBackup=id;phase="Transcribing · "+id;Draw();};
+            string raw=await clip.Finish(async (part,ct)=>clip.Channels==2
+                ?await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct))
+                :(await route.Recognize(part,apiKey,speech,backup,ct)).Text,(index,total)=>{
                 phase=total>1?$"Transcribing {index} of {total}":"Transcribing…";Draw();
             },pending.Token);
             pending.Token.ThrowIfCancellationRequested();

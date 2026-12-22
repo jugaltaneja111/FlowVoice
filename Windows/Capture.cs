@@ -18,6 +18,7 @@ sealed class Capture : IDisposable {
     WaveFileWriter? writer;
     int size;
     internal long Length {get;private set;}
+    internal int Channels=>format.Channels;
     internal int Remaining=>parts.Count;
 
     internal Capture(WaveFormat format,int seconds) {

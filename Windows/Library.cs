@@ -65,10 +65,11 @@ sealed partial class Program {
             link.HorizontalAlignment=HorizontalAlignment.Left;info.Children.Add(link);
             row.Children.Add(info);content.Children.Add(Card(row));
         }
+        content.Children.Add(Btn("Compare engines with my voice",()=>Open("Compare")));
         content.Children.Add(Btn("Choose engines in Settings",()=>Open("Settings"),true));
     }
     async void InstallModel(Model m){
-        if(downloads!=null || !SignedIn || benchmarking)return;
+        if(downloads!=null || benchmarking)return;
         downloads=new();transferring=m;downloaded=0;progressMessage="Downloading "+m.Title;Render();
         try{
             var progress=new Progress<double>(p=>{
@@ -83,7 +84,7 @@ sealed partial class Program {
         finally{downloads.Dispose();downloads=null;transferring=null;if(!exiting && page=="Models")Render();}
     }
     async void Benchmark(Model m){
-        if(!SignedIn || busy || mic!=null || Waiting || benchmarking || editing)return;
+        if(busy || mic!=null || Waiting || benchmarking || editing)return;
         benchmarking=true;progressMessage="Testing "+m.Title+" on this PC…";Render();
         var watch=Stopwatch.StartNew();
         try{

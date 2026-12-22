@@ -7,6 +7,8 @@ using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Linq;
+using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
 
 namespace FlowVoice;
@@ -20,7 +22,16 @@ sealed record SpeechOptions(string Region,string Model,string Language) {
     internal static SpeechOptions Read(Store s)=>new(s.Get("region","Global"),s.Get("scribe","scribe_v3"),s.Get("language"));
 }
 
+sealed record Segment(double Start,double End,string Text);
+sealed record Heard(string Text,Segment[] Segments);
+
 static class Core {
+    // Correct spellings from the dictionary, offered to the speech engine as hints.
+    // Over 100 terms ElevenLabs applies a minimum charge per request.
+    internal static string[] Terms(string dictionary)=>dictionary.Split('\n')
+        .Select(line=>line.Split('=',2,StringSplitOptions.TrimEntries)).Where(pair=>pair.Length==2).Select(pair=>pair[1])
+        .Where(t=>t.Length is >1 and <=50 && t.IndexOfAny(['<','>','{','}','[',']','\\'])<0 && t.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length<=5)
+        .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
     internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Hinglish","Verbatim"];
     internal static string Meeting(string app,string title) {
         app=app.ToLowerInvariant(); title=title.ToLowerInvariant();
@@ -56,10 +67,11 @@ static class Core {
         return fallback;
     }
     static readonly HttpClient client=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(120)};
-    internal static async Task<string> Transcribe(byte[] audio,string key,SpeechOptions speech,CancellationToken token) {
+    internal static async Task<Heard> Transcribe(byte[] audio,string key,SpeechOptions speech,string[] terms,CancellationToken token) {
         using var body=new MultipartFormDataContent();
         body.Add(new StringContent(speech.Model),"model_id");
         if(speech.Language!="")body.Add(new StringContent(speech.Language),"language_code");
+        foreach(string term in terms)body.Add(new StringContent(term),"keyterms");
         var file=new ByteArrayContent(audio);
         file.Headers.ContentType=new("audio/wav");
         body.Add(file,"file","clip.wav");
@@ -68,7 +80,17 @@ static class Core {
         using var result=await client.SendAsync(request,token);
         if(!result.IsSuccessStatusCode) throw new InvalidOperationException($"ElevenLabs returned {(int)result.StatusCode}. Check your Global key and Scribe access.");
         using var doc=JsonDocument.Parse(await result.Content.ReadAsStringAsync(token));
-        return doc.RootElement.GetProperty("text").GetString()?.Trim()??"";
+        return Read(doc.RootElement);
+    }
+    internal static Heard Read(JsonElement root) {
+        string text=root.GetProperty("text").GetString()?.Trim()??"";
+        var words=new List<(double,double,string)>();
+        if(root.TryGetProperty("words",out var list) && list.ValueKind==JsonValueKind.Array)
+            foreach(var w in list.EnumerateArray())
+                if(w.TryGetProperty("start",out var a) && w.TryGetProperty("end",out var b) &&
+                   a.ValueKind==JsonValueKind.Number && b.ValueKind==JsonValueKind.Number)
+                    words.Add((a.GetDouble(),b.GetDouble(),w.GetProperty("text").GetString()??""));
+        return new(text,Conversation.Group(words));
     }
 }
 sealed partial class Store : IDisposable {

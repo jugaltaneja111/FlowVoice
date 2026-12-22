@@ -4,7 +4,6 @@ import FlowVoiceCore
 
 @main
 @MainActor struct FlowVoiceApp: App {
-    @StateObject private var identity = DevicePilot.shared
     @AppStorage("flowvoice.appearance") private var appearance = "system"
     @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
@@ -20,9 +19,7 @@ import FlowVoiceCore
 
     var body: some Scene {
         WindowGroup {
-            if identity.email == nil {
-                FlowVoiceSignIn(pilot: identity)
-            } else if let container {
+            if let container {
             RootTabView()
                 .disabled(model.shortcutStatus != nil)
                 .overlay {

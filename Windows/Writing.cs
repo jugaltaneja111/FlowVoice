@@ -32,17 +32,23 @@ static class Writing {
         }
         return result.ToString().Normalize();
     }
-    internal static string Local(Store s,string raw,string mode){
-        if(mode=="Verbatim")return raw;
+    // "a new line of business" and "the comma" are words, not commands.
+    const string NotCommand=@"(?<!\b(?:a|an|the|this|that|each|every|any|no|my|our|your|of|for|with|without)\s)";
+    // Filler and voice-command settings. Every engine, Qwen included, starts from this text.
+    internal static string Prepare(Store s,string raw){
         string text=raw;
         if(s.Get("fillers")=="yes")text=Regex.Replace(text,@"(?i)\b(?:um+|uh+|erm+)\b[ ,]*","").Trim();
         if(s.Get("commands")=="yes"){
-            text=Regex.Replace(text,@"(?i) *\bnew paragraph\b *","\n\n");
-            text=Regex.Replace(text,@"(?i) *\bnew line\b *","\n");
-            text=Regex.Replace(text,@"(?i) *\bquestion mark\b","?");
-            text=Regex.Replace(text,@"(?i) *\bcomma\b",",");
+            text=Regex.Replace(text,@"(?i) *"+NotCommand+@"\bnew paragraph\b *","\n\n");
+            text=Regex.Replace(text,@"(?i) *"+NotCommand+@"\bnew line\b *","\n");
+            text=Regex.Replace(text,@"(?i) *"+NotCommand+@"\bquestion mark\b","?");
+            text=Regex.Replace(text,@"(?i) *"+NotCommand+@"\bcomma\b",",");
         }
-        if(string.IsNullOrWhiteSpace(text))text=raw;
+        return string.IsNullOrWhiteSpace(text)?raw:text;
+    }
+    internal static string Local(Store s,string raw,string mode){
+        if(mode=="Verbatim")return raw;
+        string text=Prepare(s,raw);
         if(mode=="Hinglish")text=Latin(text);
         return Core.Format(text,mode,s.Get("Dictionary"),s.Get("Snippets"));
     }
@@ -52,7 +58,7 @@ static class Writing {
         string target=outputLanguage??s.Get("translation","Original");
         if(mode!="Verbatim" && (provider=="Qwen" || target!="Original")){
             try{
-                string source=Core.Format(raw,"Natural",s.Get("Dictionary"),s.Get("Snippets"));
+                string source=Core.Format(Prepare(s,raw),"Natural",s.Get("Dictionary"),s.Get("Snippets"));
                 var result=await Route.Rewrite(source,mode,target=="Original" && mode=="Hinglish"?"Hinglish":target,s.Get("instructions"),Route.Read(s).Gpu,ct);
                 return(result,false);
             }catch when(!ct.IsCancellationRequested){return(local,true);}

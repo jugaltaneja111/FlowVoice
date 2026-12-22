@@ -11,12 +11,14 @@ sealed partial class Program {
         var box=new StackPanel();
         box.Children.Add(Text("Speech & privacy",19,ink,true));
         var plan=Route.Read(store);
-        var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs","Whisper","Parakeet"],plan.Engine);
-        var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None","Whisper","Parakeet"],plan.Backup);
+        var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs",..Route.LocalSpeech],plan.Engine);
+        var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None",..Route.LocalSpeech],plan.Backup);
         var strict=new CheckBox{Content="Strict offline processing · block cloud audio and text",IsChecked=plan.Strict,Margin=new Thickness(6)};
         var gpu=new CheckBox{Content="Use Vulkan for Qwen when available · CPU fallback",IsChecked=plan.Gpu && VulkanLoader,IsEnabled=VulkanLoader,Margin=new Thickness(6)};
-        box.Children.Add(strict);box.Children.Add(gpu);
-        box.Children.Add(Text("Account sign-in and explicit model downloads still need internet. Parakeet does not support Hindi. Leave language blank for mixed speech.",13,muted));
+        var hints=new CheckBox{Content="Send dictionary spellings to the speech engine",IsChecked=store.Get("hints","yes")=="yes",Margin=new Thickness(6)};
+        box.Children.Add(strict);box.Children.Add(gpu);box.Children.Add(hints);
+        box.Children.Add(Text("Helps with names and terms in Whisper and ElevenLabs. ElevenLabs adds 20% to its transcription price when hints are sent. Parakeet does not use them.",13,muted));
+        box.Children.Add(Text("Optional sign-in and model downloads need internet. Parakeet does not support Hindi. Leave language blank for mixed speech.",13,muted));
         content.Children.Add(Card(box));box=new StackPanel();
         box.Children.Add(Text("Transcription  ·  ElevenLabs",18,ink,true));
         box.Children.Add(Text("Only ElevenLabs mode sends audio to the selected ElevenLabs region. Use the region assigned to your key.",13,muted));
@@ -42,7 +44,7 @@ sealed partial class Program {
         box.Children.Add(Text("Local uses rules on this PC. Selecting OpenAI or Groq sends formatted dictation text, expanded snippets and writing preferences to that provider for cleanup. Meetings and Verbatim skip AI. Provider charges may apply. Keys stay protected on this PC.",14,muted));
         var provider=Choice(box,"PROCESSING",["Local","Qwen","OpenAI","Groq"],store.Get("cleanup","Local"));
         var target=Choice(box,"QWEN TRANSLATION · DICTATION AND REWRITES",["Original","English","Hindi","Hinglish"],store.Get("translation","Original"));
-        box.Children.Add(Text("Local means built-in rules. Translation uses Qwen on this PC. Verbatim skips cleanup and translation. Long passages may fall back to rules.",13,muted));
+        box.Children.Add(Text("Local means built-in rules. Translation uses Qwen on this PC. Verbatim skips cleanup and translation. Long passages are rewritten in parts.",13,muted));
         var open=Secret("OpenAIKey","OPENAI KEY");
         var om=Input(box,"OPENAI CHAT MODEL",store.Get("OpenAIModel","gpt-5-mini"));
         var groq=Secret("GroqKey","GROQ KEY");
@@ -56,7 +58,7 @@ sealed partial class Program {
             string primary=(string)engine.SelectedItem,second=(string)backup.SelectedItem,language=(string)target.SelectedItem;
             bool offline=strict.IsChecked==true;
             if(offline && (primary=="ElevenLabs" || name=="OpenAI" || name=="Groq")){
-                MessageBox.Show("Select Whisper or Parakeet and Local or Qwen for offline processing.");return false;}
+                MessageBox.Show("Select a Whisper or Parakeet model and Local or Qwen for offline processing.");return false;}
             if(primary==second || (primary!="ElevenLabs" && !Model.For(primary).Ready) || (second!="None" && !Model.For(second).Ready)){
                 MessageBox.Show("Download your selected speech models in Models and choose a different backup.");return false;}
             if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){MessageBox.Show("Download Qwen in Models first.");return false;}
@@ -68,7 +70,7 @@ sealed partial class Program {
                (name=="Groq" && (groq.Password.Trim()=="" || gm.Text.Trim()==""))){
                 MessageBox.Show("Supply a key and model for the selected provider or choose Local.");return false;}
             store.Put("engine",primary);store.Put("backup",second);store.Put("translation",language);
-            store.Put("offline",offline?"yes":"no");store.Put("vulkan",gpu.IsChecked==true?"yes":"no");
+            store.Put("hints",hints.IsChecked==true?"yes":"no");store.Put("offline",offline?"yes":"no");store.Put("vulkan",gpu.IsChecked==true?"yes":"no");
             store.Put("key",api.Password.Trim());store.Put("region",(string)region.SelectedItem);
             store.Put("scribe",model.Text.Trim());store.Put("language",code);
             store.Put("OpenAIKey",open.Password.Trim());store.Put("OpenAIModel",om.Text.Trim());
@@ -91,7 +93,9 @@ sealed partial class Program {
            Writing.Latin("भारत १२")!="bharat 12" || SpeechOptions.Read(db).Host!="api.elevenlabs.io")throw new Exception("Writing check failed");
         db.Put("fillers","yes");db.Put("commands","yes");
         if(Writing.Local(db,"Um, hello new line world","Natural")!="hello\nworld" ||
-           Writing.Local(db,"Um, hello","Verbatim")!="Um, hello")throw new Exception("Commands failed");
+           Writing.Local(db,"Um, hello","Verbatim")!="Um, hello" || Writing.Prepare(db,"Um, dear sir new line please pay")!="dear sir\nplease pay" ||
+           Writing.Prepare(db,"They began a new line of business")!="They began a new line of business" ||
+           !Core.Terms("you din=UDIN\nudin=UDIN\nbad=<x>\nbroken").SequenceEqual(["UDIN"]))throw new Exception("Commands failed");
         db.Put("cleanup","Groq");
         if(!Writing.Clean(db,"sample","Natural",default).GetAwaiter().GetResult().Fallback)throw new Exception("Fallback failed");
     }

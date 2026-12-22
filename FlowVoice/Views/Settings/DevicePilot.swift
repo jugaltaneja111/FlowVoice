@@ -176,29 +176,14 @@ struct DevicePilotPanel: View {
                 Button("Send and check test ID") { Task { await pilot.probe() } }
                 Button("Sign out") { pilot.logout() }
             } else {
+                Text("Optional. FlowVoice works on this iPhone without an account. The first account you use is linked to this iPhone.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Button("Sign in with Google") { pilot.login() }
             }
             if pilot.working { ProgressView() }
             Text(pilot.message).font(.footnote).foregroundStyle(.secondary)
+            Link("Privacy policy", destination: URL(string:"https://flowvoice.jtlab.in/privacy")!)
+            Link("Terms of service", destination: URL(string:"https://flowvoice.jtlab.in/terms")!)
         }.disabled(pilot.working)
-    }
-}
-struct FlowVoiceSignIn: View {
-    @ObservedObject var pilot: DevicePilot
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
-                Image(systemName: "waveform").font(.system(size: 52)).foregroundStyle(.indigo)
-                Text("FlowVoice").font(.largeTitle.bold())
-                Text("Sign in to open your workspace").font(.title3.weight(.medium))
-                Text("The first account you use on this iPhone will be linked to its existing local data. Use the same account each time.")
-                Button("Sign in with Google") { pilot.login() }
-                    .buttonStyle(.borderedProminent).controlSize(.large).tint(.indigo).disabled(pilot.working)
-                if pilot.working { ProgressView() }
-                Text(pilot.message).font(.footnote).foregroundStyle(.secondary)
-                Link("Privacy policy", destination: URL(string:"https://flowvoice.jtlab.in/privacy")!)
-                Link("Terms of service", destination: URL(string:"https://flowvoice.jtlab.in/terms")!)
-            }.multilineTextAlignment(.center).padding(30).padding(.top,65)
-        }
     }
 }

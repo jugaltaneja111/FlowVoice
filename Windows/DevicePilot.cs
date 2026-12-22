@@ -64,26 +64,24 @@ sealed partial class Program {
         if(RestoreLogin())throw new Exception("Logout failed");
     }
     bool SignedIn=>!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(account);
-    void LockWorkspace(){
-        downloads?.Cancel();Inference.Stop();
-        try{store.Put(LoginKey,"");}catch{syncMessage="Could not sign out. Check disk space and retry.";Render();return;}
+    // Signing out ends account features only. Local data and any recording in progress stay available.
+    void SignOut(){
+        try{store.Put(LoginKey,"");}catch{syncMessage="Could not sign out. Check disk space and retry.";return;}
         if(token!=null)_=Revoke(token);
-        saved=null;token=account=null;timer.Stop();releaseTimer.Stop();
-        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);
-        activeId=0;bar.Hide();query=last=notice=prompt="";offerCopy=false;
-        syncMessage="Signed out on this device.";Render();
+        saved=null;token=account=null;
+        syncMessage="Signed out. Your data stays on this PC.";
     }
     void CloudPanel(){
         var box=new StackPanel();
         box.Children.Add(Text(SignedIn?"Device sync preview":"Google account",17,ink,true));
-        box.Children.Add(Text(account??"Sign in with the same Google account on both devices.",14,muted));
+        box.Children.Add(Text(account??"Optional. FlowVoice works on this PC without an account. To try device sync, use the same Google account on both devices. The first account you use is linked to this PC.",14,muted));
         box.Children.Add(Text(syncMessage,13,muted));
         if(string.IsNullOrEmpty(PublicKey)){box.Children.Add(Text("Awaiting Supabase setup",13,muted));content.Children.Add(Card(box));return;}
         var buttons=Row();buttons.IsEnabled=!syncing;
         if(token==null)buttons.Children.Add(Btn("Sign in with Google",()=>SyncPilot(true),true));
         else {
             buttons.Children.Add(Btn("Send and check test ID",()=>SyncPilot(false),true));
-            buttons.Children.Add(Btn("Sign out",()=>{if(mic!=null || busy || Waiting || benchmarking){syncMessage="Finish or discard the recording before signing out.";Render();return;}LockWorkspace();}));
+            buttons.Children.Add(Btn("Sign out",()=>{SignOut();Render();}));
         }
         box.Children.Add(buttons);content.Children.Add(Card(box));
     }
@@ -126,7 +124,6 @@ sealed partial class Program {
                 using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
                 if(exiting)return;
                 try{SaveLogin(doc.RootElement);}catch(UnauthorizedAccessException){syncMessage="Use the Google account linked to this PC.";return;}
-                UnlockWorkspace();
                 syncMessage="Signed in on this device. Only test IDs are shared.";
                 return;
             }
@@ -135,8 +132,7 @@ sealed partial class Program {
                 using var renewed=await http.PostAsJsonAsync("/auth/v1/token?grant_type=refresh_token",new{refresh_token=saved.Refresh},ct);
                 if(exiting)return;
                 if((int)renewed.StatusCode is 400 or 401 or 403){
-                    if(mic==null && !busy && !Waiting)LockWorkspace();
-                    syncMessage="Session ended. Sign in again.";return;
+                    SignOut();syncMessage="Session ended. Sign in again to sync.";return;
                 }
                 renewed.EnsureSuccessStatusCode();
                 using var fresh=JsonDocument.Parse(await renewed.Content.ReadAsStringAsync(ct));
@@ -156,6 +152,6 @@ sealed partial class Program {
             var peer=rows.RootElement.GetArrayLength()==0?"Waiting for iPhone":rows.RootElement[0].GetProperty("sample").GetGuid().ToString()[..8];
             syncMessage="Windows  "+sample[..8]+"     iPhone  "+peer;
         } catch {if(login){token=account=null;}syncMessage=login?"Sign-in failed or cancelled. Try again.":"Check your connection or sign in again.";}
-        finally {syncing=false;if(!exiting && (!SignedIn || page=="Settings"))Render();}
+        finally {syncing=false;if(!exiting && page=="Settings")Render();}
     }
 }

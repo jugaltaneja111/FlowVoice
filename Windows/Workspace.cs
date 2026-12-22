@@ -16,7 +16,7 @@ sealed partial class Program {
         var icon=Text(code,size,color);icon.FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");return icon;
     }
     void Nav(string title,string code,Action click) {
-        var active=page==title;if(title=="Home")title="Dictation";
+        var active=page==title || (page=="Compare" && title=="Models");if(title=="Home")title="Dictation";
         var b=Btn(title,click);
         var row=Row();
         row.Children.Add(Glyph(code,active?purple:muted));
@@ -29,14 +29,6 @@ sealed partial class Program {
     void Render() {
         ApplyAppearance();wave=null;meter=null;transferLabel=null;
         content.MaxWidth=page=="Settings"?780:1060;capturing=false;nav.Children.Clear();content.Children.Clear();
-        if(!SignedIn){
-            content.MaxWidth=510;content.Children.Add(new Border{Height=86});
-            content.Children.Add(Text("FlowVoice",34,ink,true));
-            content.Children.Add(Text("Sign in to open your workspace",20,ink,true));
-            content.Children.Add(Text("The first account you use on this PC will be linked to its existing local data. Use the same account each time.",14,muted));
-            CloudPanel();
-            content.Children.Add(Btn("Quit",Quit));return;
-        }
         var brand=Row();brand.Margin=new Thickness(5,10,0,27);
         brand.Children.Add(new Border{Width=37,Height=37,CornerRadius=new CornerRadius(10),Background=new ImageBrush(main.Icon)});
         brand.Children.Add(Text("FlowVoice",21,ink,true));nav.Children.Add(brand);
@@ -53,10 +45,11 @@ sealed partial class Program {
         Nav("Models","\uE896",()=>Open("Models"));
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        var profile=Btn(account??"Account",()=>{page="Settings";settingsTab="Account";Render();});
-        profile.Content=Text(account??"Account",12,muted);profile.Padding=new Thickness(3);profile.Margin=new Thickness(0,8,12,0);nav.Children.Add(profile);
-        nav.Children.Add(Text("Windows   /   0.5.2",12,muted));
+        var profile=Btn(account??"Not signed in",()=>{page="Settings";settingsTab="Account";Render();});
+        profile.Content=Text(account??"Not signed in",12,muted);profile.Padding=new Thickness(3);profile.Margin=new Thickness(0,8,12,0);nav.Children.Add(profile);
+        nav.Children.Add(Text("Windows   /   "+typeof(Program).Assembly.GetName().Version!.ToString(3),12,muted));
         if(page=="Models"){ModelPage();return;}
+        if(page=="Compare"){ComparePage();return;}
         if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Preferences();return;}
@@ -97,13 +90,15 @@ sealed partial class Program {
         var paste=Option("paste","Use paste for web editors, terminals and multiline text","yes");
         options.Children.Add(Text("Temporarily uses the clipboard. Restores plain text unless you copy something else. Switch off for direct typing only.",13,muted));
         var system=Option("system-audio","Include Windows playback in meeting notes","yes");
+        var speakers=Option("speakers","Label Me and Others in meeting notes","yes");
+        options.Children.Add(Text("Keeps your microphone and PC audio separate. Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.",13,muted));
         options.Children.Add(Text("Records all audio on the default output. Use headphones to avoid echo. Dictation uses only the microphone.",13,muted));
         var detect=Option("detect","Suggest Notetaker for Teams, Zoom and Meet","no");
         var save=Option("save","Keep history on this PC","yes");
         content.Children.Add(Card(options));
         var button=Btn("Save settings",()=>{
 
-            store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("save",save.IsChecked==true?"yes":"no");
+            store.Put("speakers",speakers.IsChecked==true?"yes":"no");store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("save",save.IsChecked==true?"yes":"no");
             store.Put("paste",paste.IsChecked==true?"yes":"no");store.Put("detect",detect.IsChecked==true?"yes":"no");
             prompt="";Draw();Open("Home");},true);
         button.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(button);
