@@ -268,9 +268,10 @@ static class Desktop {
                             await Task.Delay(650);
                             return "Paste sent";
                         } finally {
-                            for(int attempt=0;attempt<4 && GetClipboardSequenceNumber()==ours;attempt++) {
+                            // Another program, such as a clipboard manager, may have stored our text again. It is still ours to replace.
+                            for(int attempt=0;attempt<4;attempt++) {
                                 try {
-                                    if(Clipboard.GetText()!=text || GetClipboardSequenceNumber()!=ours) break;
+                                    if(Clipboard.GetText().Replace("\r","")!=text.Replace("\r","")) break;
                                     if(old==null)Clipboard.Clear();else Clipboard.SetText(old);
                                     break;
                                 } catch {await Task.Delay(60);}

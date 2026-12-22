@@ -65,6 +65,13 @@ class BrowserCheck {
                 string result=await Desktop.Insert(h,field,"FlowTest\nsecond",true,CancellationToken.None);
                 Console.WriteLine(result);
                 Console.WriteLine("Page: "+window.Current.Name.Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
+                if(!window.Current.Name.Contains(token+"-pasted") || Clipboard.GetText()!="Previous"){
+                    // Say what happened, so an occasional failure can be explained.
+                    string held=Clipboard.GetText();var seen=AutomationElement.FocusedElement?.Current;
+                    Console.WriteLine($"Clipboard: {held.Replace("\n","|")} · focus: {seen?.AutomationId}/{seen?.ClassName} in {Desktop.App(Desktop.GetForegroundWindow())}");
+                    await Task.Delay(2000);
+                    Console.WriteLine("Two seconds later: "+window.Current.Name.Replace(token,"")+" · field: "+Desktop.Read(h,field)?.Replace("\n","|"));
+                }
                 if(result!="Paste sent" || !window.Current.Name.Contains(token+"-pasted") || Clipboard.GetText()!="Previous")return 3;
                 string wrong=await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None);
                 Console.WriteLine("Insert after focus moved: "+wrong);

@@ -50,30 +50,6 @@ sealed partial class Program {
         string Hex(Brush b)=>((SolidColorBrush)b).Color.ToString();
         string xaml=$$"""
         <ResourceDictionary {{Space}}>
-          <Style x:Key="SlimBar" TargetType="ScrollBar">
-            <Setter Property="OverridesDefaultStyle" Value="True"/><Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-              <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
-                <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" IsTabStop="False"/></Track.DecreaseRepeatButton>
-                <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" IsTabStop="False"/></Track.IncreaseRepeatButton>
-                <Track.Thumb><Thumb MinHeight="36"><Thumb.Template><ControlTemplate TargetType="Thumb">
-                  <Border Background="Transparent"><Border x:Name="grip" Background="{{(dark?"#4A4A54":"#C9C9D2")}}" CornerRadius="3" Margin="2,2"/></Border>
-                  <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="grip" Property="Background" Value="{{(dark?"#6A6A76":"#A5A5B0")}}"/></Trigger></ControlTemplate.Triggers>
-                </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-              </Track></Grid>
-            </ControlTemplate></Setter.Value></Setter>
-          </Style>
-          <Style x:Key="SlimScroll" TargetType="ScrollViewer">
-            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollViewer">
-              <Grid Background="{TemplateBinding Background}">
-                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"
-                    Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
-                <ScrollBar x:Name="PART_VerticalScrollBar" Style="{StaticResource SlimBar}" HorizontalAlignment="Right" Cursor="Arrow" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
-                    Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset,Mode=OneWay,RelativeSource={RelativeSource TemplatedParent} }"/>
-              </Grid>
-            </ControlTemplate></Setter.Value></Setter>
-          </Style>
-          <Style TargetType="ScrollViewer" BasedOn="{StaticResource SlimScroll}"/>
           <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{{Hex(ink)}}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
@@ -118,9 +94,29 @@ sealed partial class Program {
         Resources["ControlCornerRadius"]=new CornerRadius(9);
     }
 
-    // A scroll area with the thin bar. It refers to the style by name, because the main one exists before the theme does.
+    // A scroll area with a thin bar over the page edge. Set directly, because a style for scroll areas is not picked up here.
+    static readonly Lazy<ControlTemplate> slimFace=new(()=>(ControlTemplate)XamlReader.Parse($$"""
+        <ControlTemplate {{Space}} TargetType="ScrollViewer">
+          <Grid Background="{TemplateBinding Background}">
+            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Width="10" MinWidth="10" Cursor="Arrow" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset,Mode=OneWay,RelativeSource={RelativeSource TemplatedParent} }">
+              <ScrollBar.Template><ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
+                  <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" IsTabStop="False"/></Track.DecreaseRepeatButton>
+                  <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False" IsTabStop="False"/></Track.IncreaseRepeatButton>
+                  <Track.Thumb><Thumb MinHeight="36"><Thumb.Template><ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent"><Border x:Name="grip" Background="#8C8C9A" Opacity=".5" CornerRadius="3" Margin="2,2"/></Border>
+                    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="grip" Property="Opacity" Value=".9"/></Trigger></ControlTemplate.Triggers>
+                  </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                </Track></Grid>
+              </ControlTemplate></ScrollBar.Template>
+            </ScrollBar>
+          </Grid>
+        </ControlTemplate>
+        """));
     static ScrollViewer Slim(ScrollViewer area){
-        area.SetResourceReference(FrameworkElement.StyleProperty,"SlimScroll");
+        area.Template=slimFace.Value;
         area.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;area.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;return area;
     }
 

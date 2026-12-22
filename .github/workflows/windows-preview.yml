@@ -96,3 +96,18 @@ jobs:
           path: files
       - name: Publish the Windows installer
         run: bash scripts/publish-windows.sh files
+  # Repeats the browser check on request, to study a failure that happens only sometimes.
+  repeat:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
+      - run: |
+          $failed = 0
+          1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release; if ($LASTEXITCODE -ne 0) { $failed++ } }
+          "Failed $failed of 8"
+          if ($failed) { exit 1 }
