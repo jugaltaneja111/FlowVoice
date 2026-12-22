@@ -442,8 +442,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                     return endSilentCapture()
                 }
                 store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
-                if case AppTranscription.required = error {
-                    failImmediately("The key is available in FlowVoice. Tap Open FlowVoice to transcribe this recording.")
+                if case AppTranscription.required(let message) = error {
+                    failImmediately(message)
                 } else {
                     failImmediately("Couldn’t transcribe. Open FlowVoice to retry this recording.")
                 }
@@ -455,7 +455,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
     }
 
-    private enum AppTranscription: Error { case required }
+    private enum AppTranscription: Error { case required(String) }
 
     private func endSilentCapture() {
         directDictation.cancel()
@@ -489,7 +489,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
            AppGroupConstants.sharedDefaults.bool(forKey: "scribe.appHasKey"),
            AppGroupConstants.isAppGroupAvailable {
             // The app can transcribe this recording without exposing its private key.
-            throw AppTranscription.required
+            throw AppTranscription.required("The key is available in FlowVoice. Tap Open FlowVoice to transcribe this recording.")
         }
         if resolution.useElevenLabs {
             do {
@@ -505,8 +505,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                 return (result.text, "ElevenLabs · Batch")
             } catch {
                 if KeyboardSpeechOutcome.isEmpty(error) { throw error }
-                fallbackNote = "ElevenLabs was unavailable, so FlowVoice used on-device Apple Speech."
+                fallbackNote = "ElevenLabs was unavailable, so FlowVoice used on-device speech."
             }
+        }
+        if settings.usesOfflineModel(forKeyboard: true), AppGroupConstants.isAppGroupAvailable {
+            throw AppTranscription.required("Recording saved. Tap Open FlowVoice to transcribe it with Nemotron.")
         }
         let localText = try await KeyboardSpeechTranscriber.transcribe(
             fileURL: captured.url,

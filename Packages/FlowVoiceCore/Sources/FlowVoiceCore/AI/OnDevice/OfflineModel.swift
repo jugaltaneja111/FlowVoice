@@ -16,7 +16,9 @@ public enum OfflineModel {
     /// Phones with 4 GB of memory can close the app while the model is loaded.
     public static let minimumMemory: UInt64 = 5_000_000_000
     public static let freeSpaceNeeded: Int64 = 2_000_000_000
+    /// Holds the revision that finished setting up.
     public static let readyKey = "offlineModel.ready"
+    public static let loadingKey = "offlineModel.loading"
     public static let providerName = "Nemotron · On device"
 
     private static let encoder = "encoder_v2.mlmodelc", decoder = "decoder_joint.mlmodelc"

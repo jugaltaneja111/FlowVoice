@@ -93,9 +93,7 @@ public final class HybridAIRouter: @unchecked Sendable {
                     diarize: request.diarize && settings.elevenLabs.speakerDiarizationInNotetaker
                 ).transcribe(request)
             } catch {
-                var fallback = try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
-                fallback.providerName = "On-device Apple Speech"
-                return fallback
+                return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
             }
         }
 

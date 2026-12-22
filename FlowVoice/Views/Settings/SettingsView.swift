@@ -34,7 +34,7 @@ import FlowVoiceCore
                     }
                     NavigationLink { speech } label: {
                         LabeledContent {
-                            Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : "Apple")
+                            Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : model.settings.offlineModel ? "Nemotron" : "Apple")
                         } label: { Label("Transcription", systemImage: "waveform") }
                     }
                     NavigationLink { keyboard } label: { Label("Keyboard & history", systemImage: "keyboard") }
@@ -153,6 +153,7 @@ import FlowVoiceCore
                     settingsLabel("Quiet / whisper mode", subtitle: "Use quieter capture by default")
                 }
             }
+            OfflineModelSection()
             if model.settings.speechEngine == .elevenLabs {
                 Section {
                     Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {

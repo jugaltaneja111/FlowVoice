@@ -114,3 +114,9 @@ jobs:
             --target "${GITHUB_SHA}" \
             --title "FlowVoice ${VERSION}" \
             --notes-file "${notes}"
+      - name: Add the Windows installer if Windows has not changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: bash scripts/carry-windows.sh

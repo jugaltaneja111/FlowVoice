@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: "24"
-    MARKETING_VERSION: "2.2.0"
+    CURRENT_PROJECT_VERSION: "25"
+    MARKETING_VERSION: "2.3.0"
     OTHER_LDFLAGS: "$(inherited) -weak_framework FoundationModels"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -21,6 +21,8 @@ settings:
 packages:
   FlowVoiceCore:
     path: Packages/FlowVoiceCore
+  OfflineSpeech:
+    path: Packages/OfflineSpeech
 targets:
   FlowVoice:
     type: application
@@ -32,6 +34,7 @@ targets:
           - Supporting/FlowVoice.entitlements
     dependencies:
       - package: FlowVoiceCore
+      - package: OfflineSpeech
       - target: FlowVoiceKeyboard
         embed: true
         codeSign: false

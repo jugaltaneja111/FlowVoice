@@ -52,3 +52,22 @@ final class OfflineSpeechTests: XCTestCase {
         XCTAssertEqual(OfflineModel.missing(in: folder), OfflineModel.files[1])
     }
 }
+
+extension OfflineSpeechTests {
+    func testOfflineModelIsNamedOnlyWhereItRuns() throws {
+        var settings = FlowVoiceSettings()
+        func name(_ keyboard: Bool) -> String {
+            SpeechEngineResolver.resolve(settings: settings, apiKey: nil, isOnline: true, forKeyboard: keyboard).summaryLabel
+        }
+        XCTAssertEqual(name(false), "On-device Apple Speech")
+        settings.offlineModel = true
+        XCTAssertEqual(name(false), "On-device Nemotron")
+        XCTAssertEqual(name(true), "On-device Apple Speech")
+        settings.offlineModelInKeyboard = true
+        XCTAssertEqual(name(true), "On-device Nemotron")
+        XCTAssertEqual(try JSONDecoder().decode(FlowVoiceSettings.self, from: JSONEncoder().encode(settings)), settings)
+        settings.offlineModel = false
+        XCTAssertEqual(name(true), "On-device Apple Speech")
+        XCTAssertFalse(try JSONDecoder().decode(FlowVoiceSettings.self, from: Data("{}".utf8)).offlineModel)
+    }
+}

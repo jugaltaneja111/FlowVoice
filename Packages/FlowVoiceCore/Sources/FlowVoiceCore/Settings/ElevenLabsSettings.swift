@@ -8,7 +8,7 @@ public enum SpeechEnginePreference: String, Codable, CaseIterable, Sendable, Ide
 
     public var displayName: String {
         switch self {
-        case .onDevice: return "On-device (Apple Speech)"
+        case .onDevice: return "On this iPhone"
         case .elevenLabs: return "ElevenLabs Scribe"
         }
     }
@@ -237,14 +237,17 @@ public struct SpeechEngineResolution: Equatable, Sendable {
     public var fallbackNote: String?
     public var modelID: String
     public var keyboardMode: ElevenLabsKeyboardMode
+    public var localName: String
 
     public init(
         preference: SpeechEnginePreference,
         useElevenLabs: Bool,
         fallbackNote: String?,
         modelID: String,
-        keyboardMode: ElevenLabsKeyboardMode
+        keyboardMode: ElevenLabsKeyboardMode,
+        localName: String = "On-device Apple Speech"
     ) {
+        self.localName = localName
         self.preference = preference
         self.useElevenLabs = useElevenLabs
         self.fallbackNote = fallbackNote
@@ -256,7 +259,7 @@ public struct SpeechEngineResolution: Equatable, Sendable {
         if useElevenLabs {
             return "ElevenLabs · \(modelID)"
         }
-        return "On-device Apple Speech"
+        return localName
     }
 }
 
@@ -268,6 +271,7 @@ public enum SpeechEngineResolver {
         forKeyboard: Bool
     ) -> SpeechEngineResolution {
         let elevenLabs = settings.elevenLabs
+        let localName = settings.usesOfflineModel(forKeyboard: forKeyboard) ? "On-device Nemotron" : "On-device Apple Speech"
         let modelID = forKeyboard && elevenLabs.keyboardMode == .realtime
             ? elevenLabs.resolvedRealtimeModelID
             : elevenLabs.resolvedBatchModelID
@@ -279,7 +283,8 @@ public enum SpeechEngineResolver {
                     ? "Privacy Mode keeps transcription on device."
                     : nil,
                 modelID: modelID,
-                keyboardMode: elevenLabs.keyboardMode
+                keyboardMode: elevenLabs.keyboardMode,
+                localName: localName
             )
         }
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -287,18 +292,20 @@ public enum SpeechEngineResolver {
             return SpeechEngineResolution(
                 preference: .elevenLabs,
                 useElevenLabs: false,
-                fallbackNote: "ElevenLabs API key is missing, so FlowVoice used on-device Apple Speech.",
+                fallbackNote: "ElevenLabs API key is missing, so FlowVoice used on-device speech.",
                 modelID: modelID,
-                keyboardMode: elevenLabs.keyboardMode
+                keyboardMode: elevenLabs.keyboardMode,
+                localName: localName
             )
         }
         if !isOnline {
             return SpeechEngineResolution(
                 preference: .elevenLabs,
                 useElevenLabs: false,
-                fallbackNote: "You're offline, so FlowVoice used on-device Apple Speech.",
+                fallbackNote: "You're offline, so FlowVoice used on-device speech.",
                 modelID: modelID,
-                keyboardMode: elevenLabs.keyboardMode
+                keyboardMode: elevenLabs.keyboardMode,
+                localName: localName
             )
         }
         return SpeechEngineResolution(
@@ -306,7 +313,8 @@ public enum SpeechEngineResolver {
             useElevenLabs: true,
             fallbackNote: nil,
             modelID: modelID,
-            keyboardMode: elevenLabs.keyboardMode
+            keyboardMode: elevenLabs.keyboardMode,
+                localName: localName
         )
     }
 }

@@ -19,6 +19,11 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var englishLetters = false
     /// Add words to the dictionary when they are corrected with the keyboard after a dictation.
     public var learnFromCorrections = true
+    /// Use the downloaded model in the app in place of Apple Speech. Turned on only once it is set up.
+    public var offlineModel = false
+    /// Let the app transcribe keyboard recordings with it. A keyboard has too little memory for the model.
+    public var offlineModelInKeyboard = false
+    public func usesOfflineModel(forKeyboard: Bool) -> Bool { offlineModel && (!forKeyboard || offlineModelInKeyboard) }
     public var hybridMode: HybridMode
     public var privacyMode: Bool
     public var cloudProvider: CloudProviderKind
@@ -84,6 +89,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         voiceCommands = try container.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? false
         englishLetters = try container.decodeIfPresent(Bool.self, forKey: .englishLetters) ?? false
         learnFromCorrections = try container.decodeIfPresent(Bool.self, forKey: .learnFromCorrections) ?? true
+        offlineModel = try container.decodeIfPresent(Bool.self, forKey: .offlineModel) ?? false
+        offlineModelInKeyboard = try container.decodeIfPresent(Bool.self, forKey: .offlineModelInKeyboard) ?? false
         hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
         privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai

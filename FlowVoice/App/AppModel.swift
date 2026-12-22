@@ -50,12 +50,13 @@ final class AppModel: ObservableObject {
             settings: settings,
             secrets: secrets,
             network: network,
-            onDeviceSpeech: AppleSpeechEngine()
+            onDeviceSpeech: DeviceSpeechEngine()
         )
         self.keyboardSeen = ipcStore.keyboardHasBeenSeen()
         ipcStore.publishAppGroupProbe("flowvoice-app-ready")
         startIPCObservers()
         Self.current = self
+        OfflineModelStore.shared.start()
     }
 
     func attach(container: ModelContainer) {
@@ -530,7 +531,8 @@ final class AppModel: ObservableObject {
                                tone: tone, context: context)
         let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
         if keyboard {
-            AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch" : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
+            AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch"
+                : transcription.providerName == OfflineModel.providerName ? OfflineModel.providerName : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
         }
         return (transcription.text, cleaned, .onDevice, transcription.segments)
     }
