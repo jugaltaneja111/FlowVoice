@@ -52,6 +52,8 @@ sealed partial class Program {
         var preferences=Input(box,"AI WRITING INSTRUCTIONS",store.Get("instructions"),3);
         var fillers=new CheckBox{Content="Remove um, uh and erm",IsChecked=store.Get("fillers")=="yes",Margin=new Thickness(6)};
         var commands=new CheckBox{Content="Voice commands · new line, new paragraph, comma, question mark",IsChecked=store.Get("commands")=="yes",Margin=new Thickness(6)};
+        var roman=new CheckBox{Content="Write Hindi in English letters · कल आना becomes kal aana",IsChecked=store.Get("roman")=="yes",Margin=new Thickness(6)};
+        box.Children.Add(roman);box.Children.Add(Text("Works with every style except Verbatim, and in meeting notes. The original stays in History. To change a spelling, add it to your Dictionary, such as kal=kall.",13,muted));
         box.Children.Add(fillers);box.Children.Add(commands);content.Children.Add(Card(box));
         return ()=>{
             string code=lang.Text.Trim().ToLowerInvariant(),name=(string)provider.SelectedItem;
@@ -76,7 +78,7 @@ sealed partial class Program {
             store.Put("OpenAIKey",open.Password.Trim());store.Put("OpenAIModel",om.Text.Trim());
             store.Put("GroqKey",groq.Password.Trim());store.Put("GroqModel",gm.Text.Trim());
             store.Put("instructions",preferences.Text.Trim());store.Put("fillers",fillers.IsChecked==true?"yes":"no");
-            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("cleanup",name);
+            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("cleanup",name);store.Put("roman",roman.IsChecked==true?"yes":"no");
             return true;
         };
     }
@@ -90,12 +92,17 @@ sealed partial class Program {
         db.Remove(id);db.Remove(note);db.Remove("entry-1-dict");
         if(db.Get("raw:"+id)!="" || db.Get("style:"+id)!="" || db.Entries(true).Length!=0 ||
            !Duplicate(["br=Regards"],-1,"BR") || Expansion("term=a=b")!="a=b" ||
-           Writing.Latin("भारत १२")!="bharat 12" || SpeechOptions.Read(db).Host!="api.elevenlabs.io")throw new Exception("Writing check failed");
+           SpeechOptions.Read(db).Host!="api.elevenlabs.io")throw new Exception("Writing check failed");
         db.Put("fillers","yes");db.Put("commands","yes");
         if(Writing.Local(db,"Um, hello new line world","Natural")!="hello\nworld" ||
            Writing.Local(db,"Um, hello","Verbatim")!="Um, hello" || Writing.Prepare(db,"Um, dear sir new line please pay")!="dear sir\nplease pay" ||
            Writing.Prepare(db,"They began a new line of business")!="They began a new line of business" ||
            !Core.Terms("you din=UDIN\nudin=UDIN\nbad=<x>\nbroken").SequenceEqual(["UDIN"]))throw new Exception("Commands failed");
+        if(Writing.Local(db,"कल आना","Natural")!="कल आना" || Writing.Local(db,"कल आना","Hinglish")!="Kal aana")throw new Exception("Hindi script");
+        db.Put("roman","yes");db.Put("Dictionary","शर्मा जी=Sharma ji\nkal=kall");
+        if(Writing.Local(db,"शर्मा जी कल आना","Natural")!="Sharma ji kall aana" || Writing.Local(db,"कल आना","Verbatim")!="कल आना" ||
+           Writing.Format(db,"Me: कल आना","Natural")!="Me: kall aana")throw new Exception("English letters setting");
+        db.Put("roman","no");db.Put("Dictionary","");
         db.Put("cleanup","Groq");
         if(!Writing.Clean(db,"sample","Natural",default).GetAwaiter().GetResult().Fallback)throw new Exception("Fallback failed");
     }

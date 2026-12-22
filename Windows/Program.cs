@@ -40,7 +40,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -321,7 +321,7 @@ sealed partial class Program : Application {
             if(raw.Length==0){if(note)Recover();notice="No speech detected";return;}
             lastWasNote=note;
             bool fallback=false;
-            if(note)last=Core.Format(raw,recordStyle,store.Get("Dictionary"),store.Get("Snippets"));
+            if(note)last=Writing.Format(store,raw,recordStyle);
             else {
                 phase="Polishing…";Draw();
                 (last,fallback)=await Writing.Clean(store,raw,recordStyle,pending.Token);

@@ -58,7 +58,7 @@ sealed partial class Program {
         var modes=new ComboBox{ItemsSource=Core.Modes,SelectedItem=store.Get("mode","Natural"),Margin=new Thickness(6),Padding=new Thickness(8)};
         options.Children.Add(Small("DEFAULT WRITING STYLE"));options.Children.Add(modes);
         options.Children.Add(Text("Override by application",18,ink,true));
-        options.Children.Add(Text("One rule per line. For example, OUTLOOK=Email. Hinglish converts Hindi script to approximate Latin spelling.",14,muted));
+        options.Children.Add(Text("One rule per line. For example, OUTLOOK=Email. Hinglish writes Hindi in English letters. To do that in every style, use Settings → Speech.",14,muted));
         var box=new TextBox{Text=store.Get(page),AcceptsReturn=true,Height=235,FontSize=15,
             Padding=new Thickness(12),Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,BorderBrush=Paint("#DBDAE8"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto};

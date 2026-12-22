@@ -1,4 +1,4 @@
-# FlowVoice Windows 0.6.0 preview
+# FlowVoice Windows 0.6.1 preview
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional and only used for the device sync preview, which exchanges random test IDs. History and notes stay on this PC.
 
@@ -14,6 +14,12 @@ Local speech models detect the language when the language code is blank. A fixed
 ## Compare engines with your own voice
 
 Models → Compare engines with my voice shows 50 short English, Hindi and mixed phrases. Read them aloud, then run every installed model on the same recordings. ElevenLabs is included only when you tick its box. The page reports word errors, key terms kept and typical wait, and can save the full text as a CSV file. Recordings are protected on this PC until you delete them there.
+
+## Hindi in English letters
+
+Settings → Speech → Write Hindi in English letters turns "कल मीटिंग है" into "Kal meeting hai" in every style except Verbatim, and in meeting notes. It runs on this PC and adds no noticeable wait. English words heard in Hindi script usually get their English spelling back. Unusual words are spelled by sound. History keeps the original. Add a Dictionary entry to change a spelling.
+
+The word list is `Roman.gz`, built by `MakeRoman.py`. It is adapted from the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Google, CC BY-SA 4.0), and [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), and is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It also uses the CMU Pronouncing Dictionary, whose notice is in `Roman.LICENSE.txt`.
 
 ## Dictionary hints
 
