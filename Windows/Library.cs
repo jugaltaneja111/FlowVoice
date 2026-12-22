@@ -30,17 +30,15 @@ sealed partial class Program {
     }
     static bool VulkanLoader=>File.Exists(Path.Combine(Environment.SystemDirectory,"vulkan-1.dll"));
     void ModelPage(){
-        content.Children.Add(Text("Models",29,ink,true));
-        content.Children.Add(Text(Hardware(),14,muted));
-        content.Children.Add(Text("Downloads come from Hugging Face and are verified before use. Models unload after three idle minutes.",13,muted));
-        if(progressMessage!=""){transferLabel=Text(progressMessage,14,purple,true);content.Children.Add(transferLabel);}
-        if(transferring!=null){
-            meter=new ProgressBar{Minimum=0,Maximum=1,Value=downloaded,Height=5,Foreground=purple};
-            content.Children.Add(meter);
+        Title("Models","Speech and writing models that run on this PC, without the internet.",Btn("Compare with my voice",()=>Open("Compare")));
+        if(progressMessage!=""){
+            var state=new StackPanel();transferLabel=Text(progressMessage,14,purple,true);state.Children.Add(transferLabel);
+            if(transferring!=null){meter=new ProgressBar{Minimum=0,Maximum=1,Value=downloaded,Height=5,Foreground=purple,Margin=new Thickness(6,4,6,6)};state.Children.Add(meter);}
+            content.Children.Add(Card(state));
         }
         foreach(var model in Model.All.Where(m=>m.Offered)){
-            var row=new DockPanel();
-            var buttons=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            var row=new DockPanel{Margin=new Thickness(4)};
+            var buttons=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(14,0,0,0)};
             DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);
             bool active=transferring==model;
             if(active)buttons.Children.Add(Btn("Cancel",()=>downloads?.Cancel()));
@@ -48,25 +46,31 @@ sealed partial class Program {
                 var install=Btn("Download",()=>InstallModel(model),true);
                 install.IsEnabled=downloads==null;buttons.Children.Add(install);
             }else{
-                var bench=Btn("Test locally",()=>Benchmark(model));
+                var bench=Btn("Test",()=>Benchmark(model));
                 bench.IsEnabled=!busy && !benchmarking && downloads==null;buttons.Children.Add(bench);
                 buttons.Children.Add(Btn("Remove",()=>{
                     if(busy || mic!=null || Waiting || editing || benchmarking || downloads!=null)return;
-                    if(MessageBox.Show(main,"Remove "+model.Title+" from this computer? Your notes and settings stay here.","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+                    if(!Ask("Remove "+model.Title+"?","The model is deleted from this PC. Your notes and settings stay.","Remove",risky:true))return;
                     try{Inference.Stop();model.Remove();progressMessage="Removed "+model.Title+". Review your engine selection.";}
                     catch{progressMessage="Close active model tasks and retry removal.";}
                     Render();
                 }));
             }
-            var info=new StackPanel();
-            info.Children.Add(Small((model.Ready?"INSTALLED":"AVAILABLE")+"    /    "+(model.Size/1000000d).ToString("N0")+" MB"));
-            info.Children.Add(Text(model.Title,18,ink,true));info.Children.Add(Text(model.Detail,13,muted));
-            var link=Btn("Model details ↗",()=>{try{Process.Start(new ProcessStartInfo("https://huggingface.co/"+model.Repo){UseShellExecute=true});}catch{}});
-            link.HorizontalAlignment=HorizontalAlignment.Left;info.Children.Add(link);
+            var info=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            var head=new WrapPanel();
+            head.Children.Add(new TextBlock{Text=model.Title,FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=ink,Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center});
+            if(model.Ready)head.Children.Add(Chip("Installed",Paint(dark?"#1F3A2B":"#DDF3E4"),Paint(dark?"#8FE0AE":"#1B6B3A")));
+            var parts=model.Detail.Split(" · ").ToList();
+            if(parts.Remove("Recommended"))head.Children.Add(Chip("Recommended",tint,purple));
+            info.Children.Add(head);
+            var detail=Text(string.Join(" · ",parts),13,muted);detail.Margin=new Thickness(0,5,0,4);info.Children.Add(detail);
+            var link=new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Model page")){Foreground=purple,TextDecorations=null};
+            link.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo("https://huggingface.co/"+model.Repo){UseShellExecute=true});}catch{}};
+            var size=new TextBlock{FontSize=13,Foreground=muted};size.Inlines.Add((model.Size/1000000d).ToString("N0")+" MB   ·   ");size.Inlines.Add(link);info.Children.Add(size);
             row.Children.Add(info);content.Children.Add(Card(row));
         }
-        content.Children.Add(Btn("Compare engines with my voice",()=>Open("Compare")));
-        content.Children.Add(Btn("Choose engines in Settings",()=>Open("Settings"),true));
+        content.Children.Add(Text("Downloads come from Hugging Face and are checked before use. Models unload after three idle minutes. Choose which one to use in Settings → Speech.",12.5,muted));
+        content.Children.Add(Text(Hardware(),12.5,muted));
     }
     async void InstallModel(Model m){
         if(downloads!=null || benchmarking)return;

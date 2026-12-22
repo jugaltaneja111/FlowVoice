@@ -19,6 +19,7 @@ sealed partial class Program {
             app.main.Left=app.main.Top=0;
             app.dictation.Id=1;app.voiceEditing.Id=3;
             app.main.Show();
+            string said0=app.store.Get(app.store.Entries().First());
             foreach(string look in new[]{"Light","Dark"}){
                 app.store.Put("appearance",look);
                 foreach(string view in new[]{"Home","Notetaker","Scratchpad","Dictionary","Snippets","Style","Models","Compare"}){
@@ -26,7 +27,22 @@ sealed partial class Program {
                 }
                 foreach(string tab in new[]{"Speech","Shortcuts","Privacy","Appearance","Account"}){
                     app.page="Settings";app.settingsTab=tab;app.Render();app.Picture(app.main,Path.Combine(folder,look+"-Settings-"+tab+".png"));
+                    if(tab=="Speech"){
+                        app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Settings-Speech2.png"));app.view.ScrollToTop();
+                    }
                 }
+                // What the screen really shows, title bar included.
+                app.Open("Home");app.main.Topmost=true;app.main.Activate();app.Settle(1200);
+                using(var screen=new System.Drawing.Bitmap((int)app.main.ActualWidth,(int)app.main.ActualHeight)){
+                    using(var g=System.Drawing.Graphics.FromImage(screen))g.CopyFromScreen(0,0,0,0,screen.Size);
+                    screen.Save(Path.Combine(folder,look+"-Screen.png"));
+                }
+                app.main.Topmost=false;
+                void Next(string name)=>app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,()=>{
+                    foreach(var w in app.Windows.Cast<Window>().Where(w=>w.IsVisible && w!=app.main && w!=app.bar).ToArray()){app.Picture(w,Path.Combine(folder,look+"-"+name+".png"));w.Close();}
+                });
+                Next("Ask");app.Ask("Delete this dictation?","This can't be undone.","Delete",risky:true);
+                Next("Edit");app.EditText(app.store.Entries().First(),said0,false);
             }
             app.main.Width=app.main.MinWidth;app.main.Height=app.main.MinHeight;
             app.store.Put("appearance","Light");app.Open("Home");app.Picture(app.main,Path.Combine(folder,"Small-Home.png"));
@@ -47,6 +63,10 @@ sealed partial class Program {
         for(int i=0;i<said.Length;i++)store.Put("entry-"+DateTime.UtcNow.AddMinutes(-9-i*47-(i>2?1440:0)).Ticks+"-dict",said[i]);
         store.Put("entry-"+DateTime.UtcNow.AddMinutes(-70).Ticks+"-note","Me: Let's start with the launch plan.\nOthers: The design is ready. We need two more days for testing.\nMe: Then Friday works.");
         store.SaveText("Ideas for the workshop: short demos, one worksheet, questions at the end.",null,"Natural",true);
+    }
+    void Settle(int ms){
+        var frame=new DispatcherFrame();var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ms)};
+        wait.Tick+=(_,_)=>{wait.Stop();frame.Continue=false;};wait.Start();Dispatcher.PushFrame(frame);
     }
     void Picture(Window window,string file){
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);

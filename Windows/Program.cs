@@ -54,7 +54,7 @@ sealed partial class Program : Application {
                 app.Render();
                 if(app.nav.Children.Count==0 || app.SignedIn || app.content.Children.Count==0 || app.activeId!=0)return 11;
                 app.TestLogin();app.token="local-ui-test";app.account="test@example.invalid";
-                app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
+                app.view.Content=null;app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
                 app.main.Show();
                 app.main.WindowState=WindowState.Maximized;
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-dict","Sample dictation");
@@ -90,11 +90,12 @@ sealed partial class Program : Application {
 
     readonly Store store;
     Program(bool test=false){store=new Store(test);held=dictation;}
-    readonly Window main=new(){Title="FlowVoice",Width=1080,Height=750,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+    readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
     readonly Forms.NotifyIcon tray=new();
-    readonly StackPanel content=new(),nav=new();
+    readonly StackPanel content=new(),nav=new(),foot=new();
+    readonly ScrollViewer view=new();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(400)};
     static Brush Paint(string c)=>(Brush)new BrushConverter().ConvertFromString(c)!;
     string page="Home",prompt="",last="",notice="",recordStyle="";
@@ -127,27 +128,24 @@ sealed partial class Program : Application {
         FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,Margin=new Thickness(6,5,6,5),VerticalAlignment=VerticalAlignment.Center};
     static StackPanel Row()=>new(){Orientation=Orientation.Horizontal};
     Button Btn(string label,Action action,bool accent=false) {
-        var b=new Button{Content=label,FontSize=14,FontWeight=FontWeights.SemiBold,Cursor=System.Windows.Input.Cursors.Hand,
-            Margin=new Thickness(4),Padding=new Thickness(14,9,14,9),BorderThickness=new Thickness(0),
-            Background=accent?Paint("#5943D7"):dark?Paint("#343348"):Paint("#EFEEFC"),Foreground=accent?Brushes.White:ink};
-        var template=new ControlTemplate(typeof(Button));
-        var edge=new FrameworkElementFactory(typeof(Border));
-        edge.SetValue(Border.CornerRadiusProperty,new CornerRadius(label=="\uE720" || label=="\uE71A" || label=="\uE768" || label=="\uE895"?34:9));
-        edge.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
-        edge.SetBinding(Border.PaddingProperty,new System.Windows.Data.Binding("Padding"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
-        var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
-        edge.AppendChild(presenter);template.VisualTree=edge;b.Template=template;
-        b.MouseEnter+=(_,_)=>b.Opacity=.8;b.MouseLeave+=(_,_)=>b.Opacity=1;
+        var b=new Button{Content=label,FontSize=14,FontWeight=FontWeights.SemiBold,Cursor=System.Windows.Input.Cursors.Hand,Tag=new CornerRadius(10),
+            Margin=new Thickness(4),Padding=new Thickness(15,8,15,9),BorderThickness=new Thickness(0),Template=buttonFace.Value,FocusVisualStyle=focusRing.Value,
+            HorizontalContentAlignment=HorizontalAlignment.Center,Background=accent?accentFill:tint,Foreground=accent?Brushes.White:purple};
         b.Click+=(_,_)=>action();return b;
     }
     void Shell(){
         main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
-        main.Background=Paint("#F5F5FA");main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
-        var root=new DockPanel();nav.Margin=new Thickness(15,16,0,14);
-        nav.Width=196;DockPanel.SetDock(nav,Dock.Left);root.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        surface.Padding=new Thickness(30,24,30,24);
-        surface.Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};root.Children.Add(surface);
+        main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
+        main.SourceInitialized+=(_,_)=>TitleBar(main);
+        var root=new DockPanel();nav.Margin=new Thickness(14,18,14,8);foot.Margin=new Thickness(14,6,14,14);
+        var side=new DockPanel{Width=226};DockPanel.SetDock(side,Dock.Left);root.Children.Add(side);
+        DockPanel.SetDock(foot,Dock.Bottom);side.Children.Add(foot);
+        side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        DockPanel.SetDock(actions,Dock.Bottom);
+        var body=new DockPanel();body.Children.Add(actions);
+        content.Margin=new Thickness(26,20,26,30);
+        view.Content=content;view.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;view.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;body.Children.Add(view);
+        surface.Child=body;root.Children.Add(surface);
         main.Content=root;
     }
     protected override void OnStartup(StartupEventArgs e) {
@@ -199,11 +197,11 @@ sealed partial class Program : Application {
         return (System.Drawing.Icon)sourceIcon.Clone();
     }
     void Quit() {
-        if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if((clip!=null || busy) && !Ask("Quit FlowVoice?",note?"Your saved meeting audio is kept, so you can finish it next time.":"The unfinished audio or transcription will be lost.","Quit",risky:!note))return;
         exiting=true;StopWatching();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         foreach(var slot in new[]{dictation,voiceEditing})if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
-    void Open(string name) {if(page!=name){query="";if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
+    void Open(string name) {if(page!=name){query="";view.ScrollToTop();if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
     async void InsertAgain(){
         if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
         if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
@@ -216,7 +214,7 @@ sealed partial class Program : Application {
         if(!exiting)Notify(result);
         if(result is "Paste sent" or "Typing sent")Watch(source,field,last);
     }
-    void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
+    void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {Tell("The clipboard is busy. Try again.");}}
 
     void Tick() {
         AutoSync();
@@ -242,7 +240,7 @@ sealed partial class Program : Application {
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."),"Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."),"Start recording"))return;
         note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -278,7 +276,7 @@ sealed partial class Program : Application {
         } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
     }
     void Stop(bool discard) {
-        if(discard && note && MessageBox.Show("Discard this meeting and its recovery audio?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(discard && note && !Ask("Discard this meeting?","The recording and its recovery audio will be deleted.","Discard",risky:true,no:"Keep"))return;
         releaseTimer.Stop();
         if(stopping || mic==null) return;
         cancel=discard;stopping=true;mic.StopRecording();
@@ -286,7 +284,7 @@ sealed partial class Program : Application {
     void ClearClip(){clip?.Dispose();clip=null;}
     void Reset() {releaseTimer.Stop();clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
     void Discard(){
-        if(!Waiting || MessageBox.Show("Discard the unsaved recording?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(!Waiting || !Ask("Discard this recording?","It has not been transcribed or saved.","Discard",risky:true,no:"Keep"))return;
         if(note)store.ForgetMeeting();ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker" or "Scratchpad")Render();
     }
     void Complete(Exception? issue) {
@@ -363,7 +361,7 @@ sealed partial class Program : Application {
                 else store.SaveText(last,raw,recordStyle,false);
             }
             if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
-            if(note && store.Get("save","yes")!="yes" && MessageBox.Show("History is off. Remove recovery audio now? Choose No to keep it for the next launch.","Meeting transcribed",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)store.ForgetMeeting();
+            if(note && store.Get("save","yes")!="yes" && Ask("Meeting transcribed","History is off. Remove the recovery audio now, or keep it for the next launch?","Remove",risky:true,no:"Keep"))store.ForgetMeeting();
             ClearClip();offerCopy=true;
             if(scratchCapture){notice="Saved to Scratchpad";last="";offerCopy=false;}
             else if(note)notice="Note ready";

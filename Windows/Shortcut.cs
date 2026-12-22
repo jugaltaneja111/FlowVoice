@@ -56,21 +56,21 @@ sealed partial class Program {
         return true;
     }
     void ShortcutEditor(StackPanel content,Hotkey slot) {
-        var status=Text("",14,ink);
+        var status=Text("",14,ink,true);
         void Current() {
-            status.Text=slot.Id==0?slot.Chord+" is unavailable. Record another combination.":slot.Label+"   ·   "+slot;
-            status.Foreground=slot.Id==0?Brushes.Firebrick:ink;
+            status.Text=slot.Id==0?slot.Chord+" is unavailable. Record another combination.":slot.ToString();
+            status.Foreground=slot.Id==0?danger:purple;
         }
         Current();
-        var record=Btn("Record shortcut",()=>{});
-        void End() {capturing=false;record.Content="Record shortcut";Current();}
+        var record=Btn("Change",()=>{});
+        void End() {capturing=false;record.Content="Change";Current();}
         void Assign(Chord value) {
             End();
             if(ApplyShortcut(slot,value,true)){
-                status.Text="Saved   ·   "+slot;status.Foreground=purple;Draw();
+                status.Text="Saved  ·  "+slot;status.Foreground=purple;Draw();
             } else {
                 status.Text=value+" is unavailable. Try another combination. "+(slot.Id!=0?"Still using "+slot+".":"");
-                status.Foreground=Brushes.Firebrick;
+                status.Foreground=danger;
             }
         }
         record.Click+=(_,_)=>{
@@ -90,13 +90,17 @@ sealed partial class Program {
             if(!next.Valid){status.Text="Use at least one modifier (Ctrl, Alt, Shift) and a letter, digit, Space or F1–F11.";return;}
             if(next.Mods is 1 or 2 or 4) {
                 End();
-                if(MessageBox.Show(main,$"Use {next} across Windows? This can override typing or an existing app command while FlowVoice runs.","Confirm global shortcut",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(!Ask($"Use {next} everywhere?","This can override typing or a command in another app while FlowVoice runs.","Use it",risky:true))return;
             }
             Assign(next);
         };
-        content.Children.Add(status);
         var buttons=Row();buttons.Children.Add(record);
-        buttons.Children.Add(Btn("Reset to "+slot.Standard,()=>Assign(slot.Standard)));
-        content.Children.Add(buttons);
+        var reset=IconButton("\uE72C","Reset to "+slot.Standard,()=>Assign(slot.Standard));reset.VerticalAlignment=VerticalAlignment.Center;buttons.Children.Add(reset);
+        status.Margin=new Thickness(0,3,0,0);
+        var words=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        var name=Text("Shortcut",14.5,ink);name.Margin=new Thickness(0);words.Children.Add(name);words.Children.Add(status);
+        var row=new DockPanel{Margin=new Thickness(16,11,12,11)};DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);row.Children.Add(words);
+        if(content.Children.Count>0)content.Children.Add(Hairline());
+        content.Children.Add(row);
     }
 }

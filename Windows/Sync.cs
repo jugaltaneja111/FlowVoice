@@ -256,7 +256,7 @@ sealed partial class Program {
         }
     });
     void WipeAccount(){
-        if(MessageBox.Show("Delete everything FlowVoice stored in your account? Data on each device stays. Other devices stop syncing.","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(!Ask("Delete your account copy?","Everything FlowVoice stored in your account is deleted. Data on each device stays. Other devices stop syncing.","Delete",risky:true))return;
         Cloudwork("Deleting…",false,async (cloud,ct)=>{await cloud.Wipe(ct);Forget();noKey=false;syncMessage="Your account copy is deleted. Data on this PC is unchanged.";});
     }
     void SyncPanel(StackPanel box){

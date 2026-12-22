@@ -135,12 +135,11 @@ sealed partial class Program {
 
     void ComparePage() {
         int ready=Enumerable.Range(0,Comparison.All.Length).Count(i=>store.Get(SampleKey(i))!="");
-        content.Children.Add(Text("Compare speech engines",29,ink,true));
-        content.Children.Add(Text("Read each phrase aloud as you normally speak. FlowVoice then runs your recordings through every installed model and counts the mistakes. Recordings stay protected on this PC.",14,muted));
+        Title("Compare engines","Read each phrase aloud as you normally speak. FlowVoice runs your recordings through every installed model and counts the mistakes. Recordings stay protected on this PC.",Btn("Back to Models",()=>{if(sampleMic==null)Open("Models");}));
         var phrase=Comparison.All[phraseIndex];
         bool recorded=store.Get(SampleKey(phraseIndex))!="";
         var card=new StackPanel();
-        card.Children.Add(Small($"{phrase.Kind.ToUpperInvariant()}    /    {phraseIndex+1} OF {Comparison.All.Length}    /    {ready} RECORDED"));
+        card.Children.Add(Small($"{phrase.Kind}  ·  {phraseIndex+1} of {Comparison.All.Length}  ·  {ready} recorded"));
         card.Children.Add(Text(phrase.Text,23,ink,true));
         var controls=Row();
         bool idle=comparing==null;
@@ -155,7 +154,7 @@ sealed partial class Program {
         var run=new StackPanel();
         run.Children.Add(Text("Run the comparison",18,ink,true));
         run.Children.Add(Text(engines.Count==0 && !cloud?"Download at least one speech model in Models.":"Installed: "+(engines.Count==0?"none":string.Join(", ",engines)),14,muted));
-        var include=new CheckBox{Content="Also send these recordings to ElevenLabs (uses your credit)",IsChecked=false,IsEnabled=cloud && idle,Margin=new Thickness(6),Foreground=ink};
+        var include=new CheckBox{Content="Also send these recordings to ElevenLabs (uses your credit)",IsChecked=false,IsEnabled=cloud && idle,Margin=new Thickness(6,8,6,10)};
         run.Children.Add(include);
         var buttons=Row();
         if(!idle)buttons.Children.Add(Btn("Cancel",()=>comparing?.Cancel()));
@@ -167,7 +166,7 @@ sealed partial class Program {
             },true);
             start.IsEnabled=ready>0 && sampleMic==null && !busy && !Waiting && !benchmarking && downloads==null;buttons.Children.Add(start);
             var remove=Btn("Delete recordings",()=>{
-                if(MessageBox.Show(main,"Delete all comparison recordings from this PC?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(!Ask("Delete the recordings?","All comparison recordings are deleted from this PC.","Delete",risky:true))return;
                 for(int i=0;i<Comparison.All.Length;i++)store.Remove(SampleKey(i));
                 comparison.Clear();comparisonMessage="Recordings deleted.";phraseIndex=0;Render();
             });
@@ -187,7 +186,6 @@ sealed partial class Program {
             }));
         }
         content.Children.Add(Card(run));
-        content.Children.Add(Btn("Back to Models",()=>{if(sampleMic==null)Open("Models");}));
     }
     void RecordSample() {
         if(busy || mic!=null || Waiting || benchmarking || comparing!=null || sampleMic!=null)return;

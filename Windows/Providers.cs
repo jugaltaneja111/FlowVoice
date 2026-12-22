@@ -8,69 +8,59 @@ using System.Windows.Automation;
 namespace FlowVoice;
 sealed partial class Program {
     Func<bool> Providers(){
-        var box=new StackPanel();
-        box.Children.Add(Text("Speech & privacy",19,ink,true));
         var plan=Route.Read(store);
-        var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs",..Route.Choices(plan.Engine)],plan.Engine);
-        var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None",..Route.Choices(plan.Backup)],plan.Backup);
-        var strict=new CheckBox{Content="Strict offline processing · block cloud audio and text",IsChecked=plan.Strict,Margin=new Thickness(6)};
-        var gpu=new CheckBox{Content="Use Vulkan for Qwen when available · CPU fallback",IsChecked=plan.Gpu && VulkanLoader,IsEnabled=VulkanLoader,Margin=new Thickness(6)};
-        var hints=new CheckBox{Content="Send dictionary spellings to the speech engine",IsChecked=store.Get("hints","yes")=="yes",Margin=new Thickness(6)};
-        box.Children.Add(strict);box.Children.Add(gpu);box.Children.Add(hints);
-        box.Children.Add(Text("Helps ElevenLabs with names and terms, and adds 20% to its transcription price. Local models do not use hints, but your dictionary corrections still apply to their text.",13,muted));
-        box.Children.Add(Text("Optional sign-in and model downloads need internet. Nemotron suits Hindi, English and mixed speech. Hinglish writes in English letters. Parakeet has no Hindi. Leave language blank for mixed speech.",13,muted));
-        content.Children.Add(Card(box));box=new StackPanel();
-        box.Children.Add(Text("Transcription  ·  ElevenLabs",18,ink,true));
-        box.Children.Add(Text("Only ElevenLabs mode sends audio to the selected ElevenLabs region. Use the region assigned to your key.",13,muted));
-        PasswordBox Secret(string name,string label){
-            box.Children.Add(Small(label));
-            var key=new PasswordBox{Margin=new Thickness(4),Padding=new Thickness(9),Password=store.Get(name)};
-            AutomationProperties.SetName(key,label);box.Children.Add(key);return key;
-        }
+        var box=Section("Speech engine","Nemotron suits Hindi, English and mixed speech. Hinglish writes in English letters. Parakeet has no Hindi. Download models in Models.");
+        var engine=Line(box,"Engine","",Menu(["ElevenLabs",..Route.Choices(plan.Engine)],plan.Engine));
+        var backup=Line(box,"If it fails","A model on this PC to use instead",Menu(["None",..Route.Choices(plan.Backup)],plan.Backup));
+        var strict=Switch(box,"Offline only","Never send audio or text to a cloud service",plan.Strict);
+        var hints=Switch(box,"Send my dictionary to ElevenLabs","Helps with names and terms. Adds 20% to its price.",store.Get("hints","yes")=="yes");
+
+        box=Section("Writing");
+        var roman=Switch(box,"Write Hindi in English letters","कल आना becomes kal aana. Works in every style except Verbatim, and in meeting notes.",store.Get("roman")=="yes");
+        var fillers=Switch(box,"Remove um, uh and erm","",store.Get("fillers")=="yes");
+        var commands=Switch(box,"Voice commands","Say new line, new paragraph, comma or question mark",store.Get("commands")=="yes");
+
+        PasswordBox Secret(string name)=>new(){Password=store.Get(name),Width=300};
+        TextBox Short(string value){var b=Box(value);b.Width=300;return b;}
         var speech=SpeechOptions.Read(store);
-        var api=Secret("key","ELEVENLABS KEY");
-        var region=Choice(box,"API REGION",SpeechOptions.Regions,speech.Region);
-        var model=Choice(box,"SCRIBE MODEL · SELECT OR TYPE",["scribe_v3","scribe_v2"],speech.Model);
+        box=Section("ElevenLabs","Audio goes only to the region you choose, and only when ElevenLabs is the engine. Use the region your key belongs to.");
+        var api=Line(box,"API key","",Secret("key"));
+        var region=Line(box,"Region","",Menu(SpeechOptions.Regions,speech.Region));
+        var model=Line(box,"Model","Choose or type",Menu(["scribe_v3","scribe_v2"],speech.Model));
         model.IsEditable=true;model.Text=speech.Model;
-        var lang=Input(box,"LANGUAGE CODE · BLANK FOR AUTO, EN OR HI FOR EXAMPLE",speech.Language);
+        var lang=Line(box,"Language","Blank detects it. Or a code such as en or hi.",Short(speech.Language));lang.Width=110;
         var status=Text("",13,muted);
-        box.Children.Add(Btn("Check ElevenLabs account",async ()=>{
+        var test=Btn("Test connection",async ()=>{
             status.Text="Checking…";
             status.Text=await Writing.Test(new((string)region.SelectedItem,model.Text,lang.Text),api.Password.Trim());
-        }));
-        box.Children.Add(status);content.Children.Add(Card(box));
-        box=new StackPanel();
-        box.Children.Add(Text("Dictation cleanup",18,ink,true));
-        box.Children.Add(Text("Local uses rules on this PC. Selecting OpenAI or Groq sends formatted dictation text, expanded snippets and writing preferences to that provider for cleanup. Meetings and Verbatim skip AI. Provider charges may apply. Keys stay protected on this PC.",14,muted));
-        var provider=Choice(box,"PROCESSING",["Local","Qwen","OpenAI","Groq"],store.Get("cleanup","Local"));
-        var target=Choice(box,"QWEN TRANSLATION · DICTATION AND REWRITES",["Original","English","Hindi","Hinglish"],store.Get("translation","Original"));
-        box.Children.Add(Text("Local means built-in rules. Translation uses Qwen on this PC. Verbatim skips cleanup and translation. Long passages are rewritten in parts.",13,muted));
-        var open=Secret("OpenAIKey","OPENAI KEY");
-        var om=Input(box,"OPENAI CHAT MODEL",store.Get("OpenAIModel","gpt-5-mini"));
-        var groq=Secret("GroqKey","GROQ KEY");
-        var gm=Input(box,"GROQ CHAT MODEL",store.Get("GroqModel","llama-3.3-70b-versatile"));
-        var preferences=Input(box,"AI WRITING INSTRUCTIONS",store.Get("instructions"),3);
-        var fillers=new CheckBox{Content="Remove um, uh and erm",IsChecked=store.Get("fillers")=="yes",Margin=new Thickness(6)};
-        var commands=new CheckBox{Content="Voice commands · new line, new paragraph, comma, question mark",IsChecked=store.Get("commands")=="yes",Margin=new Thickness(6)};
-        var roman=new CheckBox{Content="Write Hindi in English letters · कल आना becomes kal aana",IsChecked=store.Get("roman")=="yes",Margin=new Thickness(6)};
-        box.Children.Add(roman);box.Children.Add(Text("Works with every style except Verbatim, and in meeting notes. The original stays in History. To change a spelling, add it to your Dictionary, such as kal=kall.",13,muted));
-        box.Children.Add(fillers);box.Children.Add(commands);content.Children.Add(Card(box));
+        });
+        test.HorizontalAlignment=HorizontalAlignment.Left;test.Margin=new Thickness(2,0,0,4);content.Children.Add(test);content.Children.Add(status);
+
+        box=Section("Dictation cleanup","Local uses rules on this PC. OpenAI and Groq receive your dictation text, expanded snippets and writing instructions, and may charge you. Meetings and Verbatim skip this. Keys stay protected on this PC.");
+        var provider=Line(box,"Clean up with","",Menu(["Local","Qwen","OpenAI","Groq"],store.Get("cleanup","Local")));
+        var target=Line(box,"Translate to","Uses Qwen on this PC",Menu(["Original","English","Hindi","Hinglish"],store.Get("translation","Original")));
+        var gpu=Switch(box,"Use the graphics card for Qwen",VulkanLoader?"Falls back to the processor":"No Vulkan driver found",plan.Gpu && VulkanLoader);gpu.IsEnabled=VulkanLoader;
+        var open=Line(box,"OpenAI key","",Secret("OpenAIKey"));
+        var om=Line(box,"OpenAI model","",Short(store.Get("OpenAIModel","gpt-5-mini")));
+        var groq=Line(box,"Groq key","",Secret("GroqKey"));
+        var gm=Line(box,"Groq model","",Short(store.Get("GroqModel","llama-3.3-70b-versatile")));
+        var preferences=Line(box,"Writing instructions","For example, use British spelling",Box(store.Get("instructions"),3),below:true);
         return ()=>{
             string code=lang.Text.Trim().ToLowerInvariant(),name=(string)provider.SelectedItem;
             string primary=(string)engine.SelectedItem,second=(string)backup.SelectedItem,language=(string)target.SelectedItem;
             bool offline=strict.IsChecked==true;
             if(offline && (primary=="ElevenLabs" || name=="OpenAI" || name=="Groq")){
-                MessageBox.Show("Select a local speech model and Local or Qwen for offline processing.");return false;}
+                Tell("Select a local speech model and Local or Qwen for offline processing.");return false;}
             if(primary==second || (primary!="ElevenLabs" && !Model.For(primary).Ready) || (second!="None" && !Model.For(second).Ready)){
-                MessageBox.Show("Download your selected speech models in Models and choose a different backup.");return false;}
-            if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){MessageBox.Show("Download Qwen in Models first.");return false;}
-            if(language!="Original" && name!="Qwen"){MessageBox.Show("Select Qwen processing to enable local translation.");return false;}
-            if(primary=="Parakeet" && (code=="hi" || code=="hin")){MessageBox.Show("Choose Nemotron for Hindi or clear the language code.");return false;}
+                Tell("Download your selected speech models in Models and choose a different backup.");return false;}
+            if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){Tell("Download Qwen in Models first.");return false;}
+            if(language!="Original" && name!="Qwen"){Tell("Select Qwen processing to enable local translation.");return false;}
+            if(primary=="Parakeet" && (code=="hi" || code=="hin")){Tell("Choose Nemotron for Hindi or clear the language code.");return false;}
             if((code!="" && !Regex.IsMatch(code,"^[a-z]{2,3}$")) || string.IsNullOrWhiteSpace(model.Text)){
-                MessageBox.Show("Use a two or three letter language code or leave it blank. Enter a Scribe model.");return false;}
+                Tell("Use a two or three letter language code or leave it blank. Enter a Scribe model.");return false;}
             if((name=="OpenAI" && (open.Password.Trim()=="" || om.Text.Trim()=="")) ||
                (name=="Groq" && (groq.Password.Trim()=="" || gm.Text.Trim()==""))){
-                MessageBox.Show("Supply a key and model for the selected provider or choose Local.");return false;}
+                Tell("Supply a key and model for the selected provider or choose Local.");return false;}
             store.Put("engine",primary);store.Put("backup",second);store.Put("translation",language);
             store.Put("hints",hints.IsChecked==true?"yes":"no");store.Put("offline",offline?"yes":"no");store.Put("vulkan",gpu.IsChecked==true?"yes":"no");
             store.Put("key",api.Password.Trim());store.Put("region",(string)region.SelectedItem);
