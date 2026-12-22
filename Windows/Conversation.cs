@@ -34,12 +34,14 @@ static class Conversation {
         for(int s=0;s<floor.Length;s++) {
             int a=Math.Max(0,(s-5)*perSecond),b=Math.Min(count,(s+6)*perSecond);
             if(a>=b)continue;
-            var near=levels[a..b];Array.Sort(near);floor[s]=near[near.Length/20];
+            var near=levels[a..b];Array.Sort(near);
+            // Without a pause nearby the floor is speech itself, so also stay well below the loud moments.
+            floor[s]=Math.Min(near[near.Length/20]*3,near[near.Length*19/20]*.3);
         }
         int from=0;
         for(int i=0;i<count;i++) {
             int end=i;
-            while(end<count && levels[end]<Math.Max(7,floor[end/perSecond]*3))end++;
+            while(end<count && levels[end]<Math.Max(7,floor[end/perSecond]))end++;
             if(end==i)continue;
             int middle=(i+end)/2*frame;
             if((end-i)*.03>=pause && middle-from>=second && pcm.Length-middle>=second){yield return (from,middle);from=middle;}
