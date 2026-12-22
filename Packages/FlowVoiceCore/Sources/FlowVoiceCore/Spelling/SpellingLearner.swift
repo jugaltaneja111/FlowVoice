@@ -70,9 +70,36 @@ public enum SpellingLearner {
     // MARK: Comparing the field
     /// Words swapped inside the dictated part of the field. Nil means the text was sent, cleared or rewritten.
     static func fixes(dictated: String, before: String, after: String) -> [Fix]? {
-        let text = tokens(dictated), a = tokens(before), b = tokens(after)
-        guard let start = find(text, in: a) else { return nil }
-        let end = start + text.count
+        let text = tokens(dictated), old = tokens(before)
+        guard let start = find(text, in: old) else { return nil }
+        let (kept, new) = window(old, tokens(after))
+        // Only the part of the dictation that is visible both times can be compared.
+        let first = max(start, kept.lowerBound), last = min(start + text.count, kept.upperBound)
+        guard first < last else { return nil }
+        return fixes(Array(old[kept]), new, start: first - kept.lowerBound, end: last - kept.lowerBound)
+    }
+    /// An app shows the keyboard only part of a long text, and that part moves with the cursor.
+    /// Finds the words that both looks have in common, leaving out words cut off at an edge.
+    private static func window(_ old: [String], _ new: [String]) -> (Range<Int>, [String]) {
+        func edge(_ old: [String], _ new: [String], _ cut: (String, String) -> Bool) -> (Int, Int) {
+            guard let a = old.first, let b = new.first, a != b else { return (0, 0) }
+            // The first word of one look inside the other. The word after it must match too, where there is one.
+            func place(_ list: [String], _ from: [String]) -> Int? {
+                list.indices.first { $0 > 0 && list[$0] == from[0] && ($0 + 1 >= list.count || from.count < 2 || list[$0 + 1] == from[1]) }
+            }
+            if let at = place(old, new) { return (at, 0) }
+            if let at = place(new, old) { return (0, at) }
+            if new.count > 1, let at = old.indices.first(where: { cut(old[$0], b) && $0 + 1 < old.count && old[$0 + 1] == new[1] }) { return (at + 1, 1) }
+            // The corrected word itself is at the edge.
+            if new.count > 1, let at = place(old, Array(new.dropFirst())) { return (at - 1, 0) }
+            return (0, 0)
+        }
+        let head = edge(old, new) { $0 != $1 && $0.hasSuffix($1) }
+        let tail = edge(old.reversed(), new.reversed()) { $0 != $1 && $0.hasPrefix($1) }
+        guard head.0 + tail.0 < old.count, head.1 + tail.1 < new.count else { return (0..<old.count, new) }
+        return (head.0..<(old.count - tail.0), Array(new[head.1..<(new.count - tail.1)]))
+    }
+    private static func fixes(_ a: [String], _ b: [String], start: Int, end: Int) -> [Fix]? {
         var head = 0, tail = 0
         while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
         while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
@@ -99,7 +126,7 @@ public enum SpellingLearner {
             if from.count == to.count { found += zip(from, to).filter { $0 != $1 }.map { Fix($0, $1) } }
             else { found.append(Fix(from.joined(separator: " "), to.joined(separator: " "))) }
         }
-        return changed > max(2, text.count / 2) ? nil : found
+        return changed > max(2, (end - start) / 2) ? nil : found
     }
 
     // MARK: Deciding
@@ -211,14 +238,6 @@ public enum SpellingLearner {
 
         public init(dictated: String) { self.dictated = dictated }
 
-        /// A keyboard sees only part of a long text, and that part moves with the cursor.
-        /// A word cut off at either end must not look like an edit.
-        private func cut(_ field: String) -> Bool {
-            guard let before else { return false }
-            let old = SpellingLearner.tokens(before), new = SpellingLearner.tokens(field)
-            guard let first = new.first, let last = new.last else { return false }
-            return (!old.contains(first) && old.contains { $0.hasSuffix(first) }) || (!old.contains(last) && old.contains { $0.hasPrefix(last) })
-        }
         public func look(_ field: String, at seconds: Double) -> [Fix] {
             if isOver { return [] }
             if before == nil {
@@ -228,7 +247,7 @@ public enum SpellingLearner {
             }
             // The text was sent or cleared.
             if tokens(field).isEmpty { return end() }
-            guard !cut(field), let found = fixes(dictated: dictated, before: before!, after: field) else { return [] }
+            guard let found = fixes(dictated: dictated, before: before!, after: field) else { return [] }
             if field != current { current = field; since = seconds; return [] }
             if seconds - since >= 0.4 { settled = field }
             return seconds - since >= 4 ? tell(found) : []

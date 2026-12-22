@@ -97,6 +97,10 @@ bundles = [app, keyboard]
 expected_group = "group.com.jugaltaneja.flowvoice"
 
 for bundle in bundles:
+    # Both read the word list from here. Without it they stop as soon as Hindi is converted.
+    words = bundle / "FlowVoiceCore_FlowVoiceCore.bundle" / "Words.tsv"
+    if not words.is_file() or words.stat().st_size < 3_000_000:
+        raise SystemExit(f"{bundle.name} is missing its word list")
     subprocess.run(["codesign", "--verify", "--strict", str(bundle)], check=True)
     result = subprocess.run(
         ["codesign", "-d", "--entitlements", "-", "--xml", str(bundle)],

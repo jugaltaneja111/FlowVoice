@@ -77,7 +77,7 @@ struct FormatFlowTextIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let settings = SettingsStore.appGroupStore().load()
-        let plan = WritingPlan(input, mode: style.mode ?? settings.writingMode, commands: false,
+        let plan = WritingPlan(input, mode: style.mode ?? settings.writingMode, commands: false, englishLetters: settings.englishLetters,
                                tone: settings.defaultTone, context: settings.defaultContext)
         let output = await plan.cleanLocally(dictionary: [], snippets: [], language: settings.languageCode, instructions: settings.writingInstructions)
         return .result(value: output)
@@ -173,7 +173,7 @@ private enum ShortcutSpeech {
             fileURL: url, mimeType: "audio/m4a", languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
             diarize: false, keyterms: model.router.dictionaryHints(from: model.dictionaryEntries()))
         guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CaptureIssue("No speech detected.") }
-        let plan = WritingPlan(result.text, mode: style.mode ?? settings.writingMode, commands: settings.voiceCommands,
+        let plan = WritingPlan(result.text, mode: style.mode ?? settings.writingMode, commands: settings.voiceCommands, englishLetters: settings.englishLetters,
                                tone: settings.defaultTone, context: settings.defaultContext)
         let text = await plan.cleanLocally(dictionary: model.dictionaryEntries(), snippets: model.snippets(),
                                           language: settings.languageCode, instructions: settings.writingInstructions)

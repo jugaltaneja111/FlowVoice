@@ -6,7 +6,12 @@ final class KeyboardQuickDrawer: UIView {
     var selectedText: (() -> String?)?
     var replaceSelection: ((String, String) -> Void)?
     private let rewriteButton = UIButton(type: .system)
-    private var preview: (source: String, result: String)?
+    var onVoiceEdit: (() -> Void)?
+    /// The service that would do a voice edit, or nil when none is ready.
+    var voiceEditService: (() -> String?)?
+    private var preview: (source: String, result: String, by: String)?
+    // Stays until the next action, while the usual status refreshes behind it.
+    private var message: String?
     private var lastSummary = ""
     private var lastStatus = ""
     var onMode: ((WritingMode) -> Void)?
@@ -50,9 +55,12 @@ final class KeyboardQuickDrawer: UIView {
         lastStatus = status
         stylePill(rewriteButton, title: preview == nil ? "Rewrite" : "Replace")
         rewriteButton.showsMenuAsPrimaryAction = preview == nil
-        rewriteButton.menu = preview == nil ? UIMenu(children: WritingMode.allCases.filter { $0 != .verbatim }.map { mode in
-            UIAction(title: mode.rawValue) { [weak self] _ in self?.previewSelection(mode) }
-        }) : nil
+        // A menu that is replaced while open closes, and this runs several times a second.
+        let menuKey = preview == nil ? "rewrite" : "replace"
+        if rewriteMenu != menuKey {
+            rewriteMenu = menuKey
+            rewriteButton.menu = preview == nil ? makeRewriteMenu() : nil
+        }
         summaryLabel.font = .systemFont(ofSize: preview == nil ? 21 : 17)
         let display = preview?.result ?? engineSummary
         if summaryLabel.text != display {
@@ -60,7 +68,7 @@ final class KeyboardQuickDrawer: UIView {
             summaryLabel.setContentOffset(.zero, animated: false)
         }
         summaryLabel.textColor = theme.text
-        statusLabel.text = preview == nil ? status : "On-device preview · Close to discard"
+        statusLabel.text = preview.map { "Edited by: \($0.by) · Close to discard" } ?? message ?? status
         statusLabel.textColor = theme.secondary
     }
 
@@ -137,34 +145,66 @@ final class KeyboardQuickDrawer: UIView {
         button.layer.cornerRadius = 18
     }
 
+    private var rewriteMenu = ""
+    private func makeRewriteMenu() -> UIMenu {
+        let styles = UIMenu(title: "On-device styles", options: .displayInline, children: WritingMode.allCases.filter { $0 != .verbatim }.map { mode in
+            UIAction(title: mode.rawValue) { [weak self] _ in self?.previewSelection(mode) }
+        })
+        // Read when the menu opens, so it names the service that will get the text.
+        let voice = UIDeferredMenuElement.uncached { [weak self] done in
+            let service = self?.voiceEditService?()
+            let action = UIAction(title: "Say what to change…", subtitle: service.map { $0 == "On device" ? $0 : "Sends the selected text to " + $0 } ?? "Not set up",
+                                  image: UIImage(systemName: "mic")) { [weak self] _ in
+                self?.message = nil
+                self?.onVoiceEdit?()
+            }
+            done([action])
+        }
+        return UIMenu(children: [voice, styles])
+    }
+
+    func show(message: String) {
+        preview = nil
+        self.message = message
+    }
+
+    func show(source: String, result: String, by service: String) {
+        message = nil
+        preview = (source, result, service)
+    }
+
     func discardPreview() {
         preview = nil
+        message = nil
         summaryLabel.text = lastSummary
         statusLabel.text = lastStatus
     }
 
     private func previewSelection(_ mode: WritingMode) {
         guard let source = selectedText?(), !source.isEmpty else {
-            statusLabel.text = "Select text in the current app first."
-            return
+            return say("Select text in the current app first.")
         }
         guard source.count <= 2000 else {
-            statusLabel.text = "Select up to 2,000 characters."
-            return
+            return say("Select up to 2,000 characters.")
         }
-        let plan = WritingPlan(source, mode: mode, commands: false, tone: settings.defaultTone, context: settings.defaultContext)
+        let plan = WritingPlan(source, mode: mode, commands: false, englishLetters: settings.englishLetters, tone: settings.defaultTone, context: settings.defaultContext)
         let request = plan.request(dictionary: [], snippets: [], language: settings.languageCode)
         let result = plan.finish(LocalCleanupEngine().cleanup(request).text)
-        guard result != source else { statusLabel.text = "No changes for this style."; return }
-        preview = (source, result)
+        guard result != source else { return say("No changes for this style.") }
+        show(source: source, result: result, by: "On device")
         apply(settings: settings, theme: theme, status: lastStatus, engineSummary: lastSummary)
+    }
+
+    private func say(_ text: String) {
+        message = text
+        statusLabel.text = text
     }
 
     @objc private func replaceTapped() {
         guard let pair = preview else { return }
         guard selectedText?() == pair.source else {
-            discardPreview()
-            apply(settings: settings, theme: theme, status: "Selection changed. Try again.", engineSummary: lastSummary)
+            show(message: "Selection changed. Try again.")
+            apply(settings: settings, theme: theme, status: lastStatus, engineSummary: lastSummary)
             return
         }
         replaceSelection?(pair.source, pair.result)

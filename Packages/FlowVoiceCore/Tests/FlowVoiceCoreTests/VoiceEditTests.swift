@@ -1,0 +1,49 @@
+import XCTest
+@testable import FlowVoiceCore
+
+final class VoiceEditTests: XCTestCase {
+    private func provider(_ change: (inout FlowVoiceSettings) -> Void, key: String = "k", online: Bool = true, apple: Bool = false) -> VoiceEdit.Provider? {
+        var settings = FlowVoiceSettings.default
+        change(&settings)
+        return VoiceEdit(settings: settings, apiKey: key, isOnline: online, appleReady: apple).provider
+    }
+    func testTextStaysOnDeviceUnlessAllowed() {
+        XCTAssertEqual(provider { $0.cloudProvider = .groq }, .cloud(CloudProviderKind.groq.displayName))
+        XCTAssertNil(provider { $0.privacyMode = true })
+        XCTAssertNil(provider { $0.hybridMode = .onDeviceOnly })
+        XCTAssertEqual(provider({ $0.privacyMode = true }, apple: true), .apple)
+        XCTAssertEqual(provider({ _ in }, online: false, apple: true), .apple)
+        XCTAssertEqual(provider({ _ in }, key: " ", apple: true), .apple)
+        XCTAssertNil(provider({ $0.hybridMode = .cloudOnly }, key: "", apple: true))
+    }
+    func testSurroundingSpaceAndPayload() throws {
+        XCTAssertEqual(VoiceEdit.around(" old text\n", "new"), " new\n")
+        XCTAssertEqual(VoiceEdit.around("a", "b "), "b")
+        XCTAssertEqual(try VoiceEdit.payload("shorten \"it\"", "a/b"), #"{"instruction":"shorten \"it\"","text":"a/b"}"#)
+    }
+    func testReasoningModelsGetNoTemperature() {
+        for model in ["gpt-5-mini", "GPT-5", "o3-mini"] { XCTAssertFalse(OpenAICompatibleClient.acceptsTemperature(model), model) }
+        for model in ["gpt-4o-mini", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] { XCTAssertTrue(OpenAICompatibleClient.acceptsTemperature(model), model) }
+    }
+    func testEnglishLettersSetting() async {
+        let words = [DictionaryEntryDTO(term: "Jugal", spokenForms: ["जुगल"]), DictionaryEntryDTO(term: "Kaal", spokenForms: ["kal"])]
+        func write(_ mode: WritingMode, _ on: Bool) async -> String {
+            await WritingPlan("जुगल कल आएगा", mode: mode, commands: false, englishLetters: on, tone: .casual, context: .none)
+                .cleanLocally(dictionary: words, snippets: [], language: "hi-IN")
+        }
+        let converted = await write(.natural, true), hinglish = await write(.hinglish, false)
+        let off = await write(.natural, false), verbatim = await write(.verbatim, true)
+        XCTAssertTrue(converted.hasPrefix("Jugal Kaal aayega"), converted)
+        XCTAssertTrue(hinglish.hasPrefix("Jugal Kaal aayega"), hinglish)
+        XCTAssertTrue(off.contains("कल"), off)
+        XCTAssertEqual(verbatim, "जुगल कल आएगा")
+    }
+    func testNewSettingsSurviveOldData() throws {
+        let old = try JSONDecoder().decode(FlowVoiceSettings.self, from: Data("{}".utf8))
+        XCTAssertFalse(old.englishLetters)
+        XCTAssertTrue(old.learnFromCorrections)
+    }
+    func testDictionaryTermWithDollarSign() {
+        XCTAssertEqual(DictionaryCorrector().apply(to: "pay cash", entries: [.init(term: "A$1", spokenForms: ["cash"])]), "pay A$1")
+    }
+}

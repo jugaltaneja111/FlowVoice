@@ -15,6 +15,10 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         speechEngine == .elevenLabs && !privacyMode && hybridMode != .onDeviceOnly
     }
     public var voiceCommands = false
+    /// Write Hindi in English letters in every mode except Verbatim.
+    public var englishLetters = false
+    /// Add words to the dictionary when they are corrected with the keyboard after a dictation.
+    public var learnFromCorrections = true
     public var hybridMode: HybridMode
     public var privacyMode: Bool
     public var cloudProvider: CloudProviderKind
@@ -78,6 +82,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         favourites = try container.decodeIfPresent([WritingMode].self, forKey: .favourites) ?? []
         writingInstructions = try container.decodeIfPresent(String.self, forKey: .writingInstructions) ?? ""
         voiceCommands = try container.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? false
+        englishLetters = try container.decodeIfPresent(Bool.self, forKey: .englishLetters) ?? false
+        learnFromCorrections = try container.decodeIfPresent(Bool.self, forKey: .learnFromCorrections) ?? true
         hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
         privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai
@@ -167,8 +173,9 @@ public struct WritingPlan: Sendable {
     public let tone: ToneStyle
     public let context: ContextPreset
     public let commandResult: String?
+    private let latin: Bool
 
-    public init(_ input: String, mode preference: WritingMode, commands: Bool, tone: ToneStyle, context: ContextPreset) {
+    public init(_ input: String, mode preference: WritingMode, commands: Bool, englishLetters: Bool = false, tone: ToneStyle, context: ContextPreset) {
         var selected = preference
         var source = input.trimmingCharacters(in: .whitespacesAndNewlines)
         var literal: String?
@@ -195,6 +202,7 @@ public struct WritingPlan: Sendable {
         self.mode = selected
         self.text = source
         self.commandResult = literal
+        self.latin = englishLetters || selected == .hinglish
         switch selected {
         case .natural: self.tone = tone; self.context = context
         case .email: self.tone = .formal; self.context = .email
@@ -218,16 +226,20 @@ public struct WritingPlan: Sendable {
         if mode != .hinglish, AppleFoundationCleanup.isAvailable,
            let result = try? await AppleFoundationCleanupProvider().cleanup(input),
            !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return finish(result.text)
+            return finish(result.text, dictionary: dictionary)
         }
-        return finish(LocalCleanupEngine().cleanup(input).text)
+        return finish(LocalCleanupEngine().cleanup(input).text, dictionary: dictionary)
     }
 
-    public func finish(_ candidate: String) -> String {
+    /// The dictionary applies again here, so entries in English letters also correct converted Hindi.
+    public func finish(_ candidate: String, dictionary: [DictionaryEntryDTO] = []) -> String {
         if let commandResult { return commandResult }
         if mode == .verbatim { return text }
         var result = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         if result.isEmpty { return text }
+        if latin, EnglishLetters.hasHindiScript(result) {
+            result = DictionaryCorrector().apply(to: EnglishLetters.convert(result), entries: dictionary)
+        }
         switch mode {
         case .concise:
             for (pattern, replacement) in [(#"(?i)^(?:I just wanted to (?:say|mention) that|just a quick note to say that)\s+"#, ""),
@@ -243,26 +255,9 @@ public struct WritingPlan: Sendable {
                       result.distance(from: result.startIndex, to: comma) < 32 {
                 result = String(result[...comma]) + "\n\n" + result[result.index(after: comma)...].trimmingCharacters(in: .whitespaces)
             }
-        case .hinglish:
-            result = Self.romanize(result)
         default: break
         }
         return result.isEmpty ? text : result
-    }
-
-    static func romanize(_ input: String) -> String {
-        let common = ["कल":"kal", "है":"hai", "हैं":"hain", "को":"ko", "करना":"karna", "भेज":"bhej",
-                      "देना":"dena", "तक":"tak", "बोल":"bol", "मैं":"main", "में":"mein", "आज":"aaj",
-                      "का":"ka", "की":"ki", "और":"aur", "नहीं":"nahi", "कर":"kar", "दो":"do"]
-        guard let regex = try? NSRegularExpression(pattern: #"[\u0900-\u0963]+"#) else { return input }
-        let output = NSMutableString(string: input)
-        for found in regex.matches(in: input, range: NSRange(input.startIndex..., in: input)).reversed() {
-            let word = output.substring(with: found.range)
-            let latin = word.applyingTransform(.toLatin, reverse: false)?
-                .folding(options: .diacriticInsensitive, locale: Locale(identifier: "en_IN"))
-            output.replaceCharacters(in: found.range, with: common[word] ?? latin ?? word)
-        }
-        return output as String
     }
 }
 

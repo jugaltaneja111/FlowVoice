@@ -27,7 +27,7 @@ public struct DictionaryCorrector: Sendable {
 
         for (form, canonical) in replacements {
             let pattern = "(?i)(?<![\\w])\(TextUtilities.escapeRegex(form))(?![\\w])"
-            result = result.replacingOccurrences(of: pattern, with: canonical, options: .regularExpression)
+            result = result.replacingOccurrences(of: pattern, with: NSRegularExpression.escapedTemplate(for: canonical), options: .regularExpression)
         }
         return result
     }

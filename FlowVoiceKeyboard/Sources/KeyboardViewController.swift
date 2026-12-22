@@ -30,6 +30,14 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private let urlOpener = KeyboardURLOpener()
     private let directDictation = KeyboardDirectDictation()
 
+    // Learning from corrections. The text around the cursor is compared in memory and never stored.
+    private var dictated: String?
+    private var watch: SpellingLearner.Session?
+    private var watchStarted = Date()
+    private var lastLook = Date()
+    // The selected text while an edit instruction is being recorded.
+    private var editing: String?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         store.markKeyboardSeen()
@@ -94,6 +102,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshAppearance()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopWatching()
+    }
+
     deinit {
         pollTimer?.invalidate()
         pathMonitor.cancel()
@@ -143,6 +156,12 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.replaceSelection = { [weak self] original, replacement in
             guard let self, self.textDocumentProxy.selectedText == original else { return }
             self.textDocumentProxy.insertText(replacement)
+        }
+        idleView.onVoiceEdit = { [weak self] in
+            self?.beginVoiceEdit()
+        }
+        idleView.voiceEditService = { [weak self] in
+            self?.voiceEdit().provider?.label
         }
         idleView.onDictate = { [weak self] in
             self?.beginDictation()
@@ -240,6 +259,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private func startPolling() {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             self?.reloadSnapshot()
+            self?.lookForCorrections()
         }
     }
 
@@ -290,6 +310,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func beginDictation() {
+        stopWatching()
+        editing = nil
         snapshot = store.loadSnapshot()
         lastURLOpenSucceeded = nil
         fallbackNote = nil
@@ -363,7 +385,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func finishDictation() {
         if usingDirectCapture {
-            Task { await finishDirectDictation() }
+            let selected = editing
+            Task {
+                if let selected { await finishVoiceEdit(selected) } else { await finishDirectDictation() }
+            }
             return
         }
         snapshot = store.loadSnapshot()
@@ -501,7 +526,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         _ raw: String,
         personalization: (dictionary: [DictionaryEntryDTO], snippets: [VoiceSnippetDTO])
     ) async -> String {
-        let plan = WritingPlan(raw, mode: displaySettings.writingMode, commands: settings.voiceCommands,
+        let plan = WritingPlan(raw, mode: displaySettings.writingMode, commands: settings.voiceCommands, englishLetters: settings.englishLetters,
                                tone: settings.defaultTone, context: settings.defaultContext)
         return await plan.cleanLocally(dictionary: personalization.dictionary, snippets: personalization.snippets,
                                        language: settings.languageCode, instructions: settings.writingInstructions)
@@ -521,6 +546,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func cancelDictation() {
+        editing = nil
         if usingDirectCapture {
             directDictation.cancel()
             usingDirectCapture = false
@@ -584,6 +610,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         lastInsertedSession = decision.sessionID
         store.saveLastInsertedSession(decision.sessionID)
         textDocumentProxy.insertText(decision.text)
+        startWatching(decision.text)
         store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
         var next = snapshot
         next.phase = .idle
@@ -594,6 +621,122 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         snapshot = next
         refreshUI()
         idleView.refreshFromDocument()
+    }
+
+    // MARK: Learning from corrections
+    private func startWatching(_ text: String) {
+        settings = settingsStore.load()
+        watch = nil
+        dictated = settings.learnFromCorrections && !WritingPlan.isFormatting(text) ? text : nil
+        watchStarted = Date()
+        lastLook = watchStarted
+    }
+
+    private func lookForCorrections() {
+        guard let dictated, Date().timeIntervalSince(lastLook) >= 0.36 else { return }
+        lastLook = Date()
+        let elapsed = lastLook.timeIntervalSince(watchStarted)
+        guard elapsed < 60 else { return stopWatching() }
+        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let field = before + (textDocumentProxy.selectedText ?? "") + (textDocumentProxy.documentContextAfterInput ?? "")
+        if watch == nil {
+            // An app shows a keyboard only part of a long text.
+            let visible = SpellingLearner.visible(dictated, before: before)
+            guard !visible.isEmpty else {
+                if elapsed > 3 { stopWatching() }
+                return
+            }
+            watch = SpellingLearner.Session(dictated: visible)
+        }
+        guard let watch else { return }
+        learn(watch.look(field, at: elapsed))
+        if watch.isOver { stopWatching() }
+    }
+
+    private func stopWatching() {
+        let last = watch?.end() ?? []
+        watch = nil
+        dictated = nil
+        learn(last)
+    }
+
+    private func learn(_ fixes: [SpellingLearner.Fix]) {
+        for fix in fixes {
+            let learned = LearnedInbox.learned()
+            guard let lesson = SpellingLearner.lesson(fix, rules: SpellingLearner.rules(store.loadPersonalization().dictionary),
+                                                      learned: { learned.contains($0.lowercased()) }) else { continue }
+            guard keep(lesson) else { continue }
+            idleView.showNotice(lesson.message) { [weak self] in _ = self?.keep(lesson.undone) }
+        }
+    }
+
+    /// Uses the change here at once, and leaves it for the app to add to the dictionary.
+    private func keep(_ lesson: SpellingLearner.Lesson) -> Bool {
+        guard let root = AppGroupConstants.containerURL, (try? LearnedInbox(root: root).add(lesson)) != nil else { return false }
+        LearnedInbox.note(lesson)
+        let current = store.loadPersonalization()
+        store.savePersonalization(dictionary: SpellingLearner.apply(lesson, to: current.dictionary), snippets: current.snippets)
+        return true
+    }
+
+    // MARK: Editing selected text by voice
+    private func voiceEdit() -> VoiceEdit {
+        let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
+        return VoiceEdit(settings: settings, apiKey: key, isOnline: isOnline)
+    }
+
+    private func beginVoiceEdit() {
+        settings = settingsStore.load()
+        guard let selected = textDocumentProxy.selectedText, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return idleView.showEditMessage("Select text in the current app first.")
+        }
+        guard selected.count <= VoiceEdit.limit else { return idleView.showEditMessage("Select up to 2,000 characters.") }
+        guard hasFullAccess else { return idleView.showEditMessage("Turn on Full Access for FlowVoice in iOS Settings.") }
+        guard voiceEdit().provider != nil else {
+            return idleView.showEditMessage("Needs Apple Intelligence, or an OpenAI or Groq key in FlowVoice settings.")
+        }
+        snapshot = store.loadSnapshot()
+        guard !snapshot.isContainerReady else {
+            return idleView.showEditMessage("The FlowVoice app is using the microphone. Stop dictation there and try again.")
+        }
+        stopWatching()
+        editing = selected
+        fallbackNote = nil
+        startDirectDictation()
+    }
+
+    private func finishVoiceEdit(_ selected: String) async {
+        snapshot.phase = .processing
+        snapshot.partialText = "Editing..."
+        snapshot.updatedAt = Date()
+        store.saveSnapshot(snapshot)
+        refreshUI()
+        var message = "Could not edit. Nothing was changed."
+        var result: String?
+        let edit = voiceEdit()
+        do {
+            let captured = try await directDictation.finish()
+            // An instruction is not a dictation, so nothing is kept for a retry.
+            defer { try? FileManager.default.removeItem(at: captured.url) }
+            let hints = DictionaryCorrector().hints(from: store.loadPersonalization().dictionary)
+            var instruction: String
+            do { instruction = try await transcribeCapturedAudio(captured, hints: hints).0 }
+            catch AppTranscription.required {
+                instruction = try await KeyboardSpeechTranscriber.transcribe(fileURL: captured.url, languageCode: settings.languageCode, hints: hints)
+            }
+            instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !instruction.isEmpty else { throw FlowVoiceAIError.emptyTranscript }
+            guard editing == selected else { return }
+            let text = try await edit.apply(instruction, to: selected)
+            if text == selected { message = "Nothing to change for “\(instruction)”." } else { result = text }
+        } catch {
+            if KeyboardSpeechOutcome.isEmpty(error) { message = "No speech was heard. Try again." }
+        }
+        // Cancelled, or another recording started meanwhile.
+        guard editing == selected else { return }
+        editing = nil
+        endSilentCapture()
+        if let result { idleView.showEdit(selected, result, by: edit.provider?.label ?? "") } else { idleView.showEditMessage(message) }
     }
 
     private func replaceCurrentWord(with suggestion: String) {

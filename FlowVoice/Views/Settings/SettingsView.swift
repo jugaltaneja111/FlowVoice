@@ -92,7 +92,12 @@ import FlowVoiceCore
                 }
                 Text(model.settings.writingMode.instruction).font(.footnote).foregroundStyle(.secondary)
             } footer: {
-                Text("Change modes in the keyboard menu or Dictation. Hinglish converts recognised Hindi script to Latin letters. Verbatim preserves the transcript as returned by the speech service.")
+                Text("Change modes in the keyboard menu or Dictation. Hinglish writes Hindi in English letters. Verbatim preserves the transcript as returned by the speech service.")
+            }
+            Section {
+                Toggle("Write Hindi in English letters", isOn: $model.settings.englishLetters)
+            } footer: {
+                Text("कल आना becomes kal aana. Works on this iPhone in every mode except Verbatim, and in new meeting notes. History keeps the original.")
             }
             Section {
                 Toggle("Voice commands", isOn: $model.settings.voiceCommands)
@@ -217,6 +222,11 @@ import FlowVoiceCore
                 Text("Includes dictations from the app and keyboard. Turning this off keeps earlier entries. Ordinary typing is excluded.")
             }
             Section {
+                Toggle("Learn from my corrections", isOn: $model.settings.learnFromCorrections)
+            } footer: {
+                Text("When you fix a misheard word with the FlowVoice keyboard, it is added to your dictionary. For up to a minute after a dictation, the keyboard compares the text around the cursor on this iPhone. That text is not saved or sent.")
+            }
+            Section {
                 Toggle("Word suggestions", isOn: $suggestions)
                 Toggle(isOn: $model.settings.holdToDictate) {
                     settingsLabel("Hold to dictate", subtitle: "Keyboard records while the mic is held")
@@ -298,7 +308,7 @@ import FlowVoiceCore
             Section {
                 Text(model.router.routingDecision().reason)
             } footer: {
-                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries and Ask AI use a separate text provider key. On-Device Only also turns off cloud speech.")
+                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries, Ask AI and editing selected text by voice use a separate text provider key. A voice edit sends the selected text and your instruction. On-Device Only also turns off cloud speech.")
             }
         }.navigationTitle("AI processing")
     }

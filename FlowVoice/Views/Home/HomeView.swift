@@ -465,7 +465,7 @@ private struct RewriteSheet: View {
         running = true
         defer { running = false }
         errorText = ""
-        let plan = WritingPlan(record.rawText, mode: mode, commands: false,
+        let plan = WritingPlan(record.rawText, mode: mode, commands: false, englishLetters: model.settings.englishLetters,
                                tone: model.settings.defaultTone, context: model.settings.defaultContext)
         do {
             if mode == .verbatim {
@@ -474,7 +474,7 @@ private struct RewriteSheet: View {
                 let request = plan.request(dictionary: model.dictionaryEntries(), snippets: model.snippets(),
                                            language: record.languageCode)
                 let result = try await model.router.cleanup(request)
-                draft = plan.finish(result.text)
+                draft = plan.finish(result.text, dictionary: request.dictionary)
             }
             baseline = draft
             learn = false

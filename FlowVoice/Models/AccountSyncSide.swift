@@ -46,9 +46,9 @@ private struct SyncedMeeting: Codable {
 
     private static let keys = ["key/elevenlabs": KeychainAccount.elevenLabsAPIKey, "key/openai": KeychainAccount.openAIAPIKey,
                                "key/groq": KeychainAccount.groqAPIKey]
-    private static let settings = ["set/style", "set/instructions", "set/region", "set/model", "set/openaimodel", "set/groqmodel", "set/fillers", "set/commands"]
+    private static let settings = ["set/style", "set/instructions", "set/region", "set/model", "set/openaimodel", "set/groqmodel", "set/fillers", "set/commands", "set/englishletters"]
 
-    var kinds: String { "v1 key set dict snip note meet" + (KeyboardHistoryInbox.enabled ? " hist" : "") }
+    var kinds: String { "v2 key set dict snip note meet" + (KeyboardHistoryInbox.enabled ? " hist" : "") }
     func handles(_ id: String) -> Bool {
         let kind = String(id.prefix { $0 != "/" })
         switch kind {
@@ -91,6 +91,7 @@ private struct SyncedMeeting: Codable {
         case "set/model": return all.elevenLabs.resolvedBatchModelID
         case "set/openaimodel": return all.openAI.chatModel
         case "set/groqmodel": return all.groq.chatModel
+        case "set/englishletters": return all.englishLetters ? "yes" : "no"
         case "set/fillers": return all.elevenLabs.removeFillerWords ? "yes" : "no"
         default: return all.voiceCommands ? "yes" : "no"
         }
@@ -195,6 +196,7 @@ private struct SyncedMeeting: Codable {
         case "set/openaimodel": if !value.isEmpty { model.settings.openAI.chatModel = value }
         case "set/groqmodel": if !value.isEmpty { model.settings.groq.chatModel = value }
         case "set/fillers": model.settings.elevenLabs.removeFillerWords = value == "yes"
+        case "set/englishletters": model.settings.englishLetters = value == "yes"
         case "set/commands": model.settings.voiceCommands = value == "yes"
         default: break
         }

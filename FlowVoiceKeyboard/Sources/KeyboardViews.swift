@@ -15,6 +15,8 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     var onReturn: (() -> Void)?
     var selectedText: (() -> String?)?
     var replaceSelection: ((String, String) -> Void)?
+    var onVoiceEdit: (() -> Void)?
+    var voiceEditService: (() -> String?)?
     var onDictate: (() -> Void)?
     var onReplaceCurrentWord: ((String) -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
@@ -38,6 +40,9 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
     private let micButton = UIButton(type: .system)
     private let suggestionBar = KeyboardSuggestionBar()
     private let drawer = KeyboardQuickDrawer()
+    private let notice = UIButton(type: .system)
+    private var noticeAction: (() -> Void)?
+    private var noticeTimer: Timer?
     private let keysStack = UIStackView()
     private weak var shiftKey: KeyboardKeyButton?
     private var letterButtons: [KeyboardKeyButton] = []
@@ -67,6 +72,8 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         micButton.backgroundColor = theme.micFill
         micButton.tintColor = theme.micTint
         suggestionBar.apply(theme: theme)
+        notice.backgroundColor = theme.background
+        notice.setTitleColor(theme.text, for: .normal)
         rebuildKeys()
         refreshDrawer()
     }
@@ -114,6 +121,18 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         addSubview(menuButton)
         addSubview(suggestionBar)
         addSubview(micButton)
+        // Covers the suggestions for a few seconds.
+        notice.translatesAutoresizingMaskIntoConstraints = false
+        notice.isHidden = true
+        notice.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        notice.titleLabel?.adjustsFontSizeToFitWidth = true
+        notice.titleLabel?.minimumScaleFactor = 0.7
+        notice.addAction(UIAction { [weak self] _ in
+            let action = self?.noticeAction
+            self?.hideNotice()
+            action?()
+        }, for: .touchUpInside)
+        addSubview(notice)
         NSLayoutConstraint.activate([
             menuButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             menuButton.topAnchor.constraint(equalTo: topAnchor, constant: 11),
@@ -126,7 +145,11 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
             suggestionBar.leadingAnchor.constraint(equalTo: menuButton.trailingAnchor, constant: 4),
             suggestionBar.trailingAnchor.constraint(equalTo: micButton.leadingAnchor, constant: -8),
             suggestionBar.centerYAnchor.constraint(equalTo: menuButton.centerYAnchor),
-            suggestionBar.heightAnchor.constraint(equalToConstant: 36)
+            suggestionBar.heightAnchor.constraint(equalToConstant: 36),
+            notice.leadingAnchor.constraint(equalTo: suggestionBar.leadingAnchor),
+            notice.trailingAnchor.constraint(equalTo: suggestionBar.trailingAnchor),
+            notice.topAnchor.constraint(equalTo: suggestionBar.topAnchor),
+            notice.bottomAnchor.constraint(equalTo: suggestionBar.bottomAnchor)
         ])
     }
 
@@ -135,6 +158,8 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         drawer.isHidden = true
         drawer.onClose = { [weak self] in self?.setMenuVisible(false) }
         drawer.selectedText = { [weak self] in self?.selectedText?() }
+        drawer.onVoiceEdit = { [weak self] in self?.onVoiceEdit?() }
+        drawer.voiceEditService = { [weak self] in self?.voiceEditService?() }
         drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
         drawer.onMode = { [weak self] mode in
             guard let self else { return }
@@ -452,6 +477,32 @@ final class KeyboardIdleView: UIView, UIInputViewAudioFeedback {
         backgroundColor = visible ? theme.drawer : theme.background
         if visible { refreshDrawer() }
         onMenuChanged?()
+    }
+
+    func showNotice(_ message: String, undo: @escaping () -> Void) {
+        noticeAction = undo
+        notice.setTitle(message + "  ·  Undo", for: .normal)
+        notice.isHidden = false
+        UIAccessibility.post(notification: .announcement, argument: message)
+        noticeTimer?.invalidate()
+        noticeTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in self?.hideNotice() }
+    }
+
+    private func hideNotice() {
+        noticeTimer?.invalidate()
+        noticeTimer = nil
+        noticeAction = nil
+        notice.isHidden = true
+    }
+
+    func showEditMessage(_ message: String) {
+        drawer.show(message: message)
+        if !isMenuVisible { setMenuVisible(true) } else { refreshDrawer() }
+    }
+
+    func showEdit(_ source: String, _ result: String, by service: String) {
+        drawer.show(source: source, result: result, by: service)
+        if !isMenuVisible { setMenuVisible(true) } else { refreshDrawer() }
     }
 
     private func feedback() {

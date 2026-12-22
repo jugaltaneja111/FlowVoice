@@ -176,8 +176,15 @@ final class AppModel: ObservableObject {
                         )
                     }
                 }
+                let words = dictionaryEntries()
                 for part in segments {
-                    let stored = TranscriptSegment(speakerLabel: part.speakerLabel, text: part.text,
+                    var text = part.text
+                    if settings.englishLetters, EnglishLetters.hasHindiScript(text) {
+                        // Entries in Hindi script apply before the conversion, the others after it.
+                        let corrector = DictionaryCorrector()
+                        text = corrector.apply(to: EnglishLetters.convert(corrector.apply(to: text, entries: words)), entries: words)
+                    }
+                    let stored = TranscriptSegment(speakerLabel: part.speakerLabel, text: text,
                                                    startTime: part.startTime, endTime: part.endTime)
                     meeting.segments.append(stored)
                 }
@@ -222,6 +229,7 @@ final class AppModel: ObservableObject {
             defaults.removeObject(forKey: KeyboardHistoryInbox.failureKey)
         }
         guard let root = AppGroupConstants.containerURL, let context = modelContext else { return }
+        importLearnedWords(LearnedInbox(root: root), context)
         let inbox = KeyboardHistoryInbox(root: root)
         do {
             for id in try inbox.pendingIDs() {
@@ -240,6 +248,31 @@ final class AppModel: ObservableObject {
                 }
             }
         } catch { lastError = error.localizedDescription }
+    }
+
+    /// Adds words the keyboard learned from corrections to the dictionary.
+    private func importLearnedWords(_ inbox: LearnedInbox, _ context: ModelContext) {
+        let pending = inbox.pending()
+        guard !pending.isEmpty else { return }
+        do {
+            for (name, lesson) in pending {
+                let stored = try context.fetch(FetchDescriptor<DictionaryEntry>(sortBy: [SortDescriptor(\.term)]))
+                let changed = SpellingLearner.apply(lesson, to: stored.map(\.dto))
+                let kept = Dictionary(changed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for entry in stored {
+                    if let next = kept[entry.id] {
+                        if next.spokenForms != entry.spokenForms { entry.spokenForms = next.spokenForms }
+                    } else { context.delete(entry) }
+                }
+                let known = Set(stored.map(\.id))
+                for new in changed where !known.contains(new.id) {
+                    context.insert(DictionaryEntry(id: new.id, term: new.term, spokenForms: new.spokenForms, createdAt: new.createdAt))
+                }
+                guard saveChanges(context) else { return }
+                try inbox.remove(name)
+            }
+            publishPersonalizationCache()
+        } catch { lastError = "Learned words are pending. FlowVoice will retry when reopened." }
     }
 
     @discardableResult
@@ -493,7 +526,7 @@ final class AppModel: ObservableObject {
         )
         guard !transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw FlowVoiceAIError.emptyTranscript }
         let selected = keyboard ? settingsStore.load() : settings
-        let plan = WritingPlan(transcription.text, mode: (keyboard ? KeyboardAutomation.current() : nil) ?? selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes),
+        let plan = WritingPlan(transcription.text, mode: (keyboard ? KeyboardAutomation.current() : nil) ?? selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes), englishLetters: selected.englishLetters,
                                tone: tone, context: context)
         let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
         if keyboard {

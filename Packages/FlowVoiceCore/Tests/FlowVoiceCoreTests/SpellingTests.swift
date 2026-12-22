@@ -92,6 +92,10 @@ final class SpellingTests: XCTestCase {
         let long = "Send the file to nemotrun today"
         XCTAssertEqual(play(long, [(0, long), (1, "nd the file to nemotrun today"), (2, "nd the file to nemotrun today"), (9, "to nemotrun")]), [])
         XCTAssertEqual(play(long, [(0, long), (1, "Send the file to Nemotron today"), (1.5, "Send the file to Nemotron today"), (2, "nd the file to Nemotron")]), [swap])
+        // The word was corrected while only part of the text was visible.
+        XCTAssertEqual(play(long, [(0, long), (1, "file to nemotrun"), (2, "file to Nemotron"), (2.6, "file to Nemotron"), (3, "")]), [swap])
+        XCTAssertEqual(play(long, [(0, "to nemotrun today"), (0.1, long), (1, "e to Nemotron today"), (2, "e to Nemotron today"), (3, "")]), [swap])
+        XCTAssertEqual(play("to nemotrun today", [(0, "to nemotrun today"), (1, "Hi all. to nemotrun today"), (2, "Hi all. to nemotrun today"), (3, "")]), [])
         XCTAssertEqual(SpellingLearner.visible("One. Two three", before: "wo three"), "three")
         XCTAssertEqual(SpellingLearner.visible("One. Two three", before: "Hi One. Two three "), "One. Two three")
     }

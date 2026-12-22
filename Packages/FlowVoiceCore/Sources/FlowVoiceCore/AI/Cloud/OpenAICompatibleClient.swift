@@ -106,7 +106,7 @@ public struct OpenAICompatibleClient: Sendable {
         throw FlowVoiceAIError.decodingFailed("Unexpected transcription payload")
     }
 
-    public func complete(messages: [ChatMessage], temperature: Double = 0.2) async throws -> String {
+    public func complete(messages: [ChatMessage], temperature: Double = 0.2, whole: Bool = false) async throws -> String {
         var urlRequest = URLRequest(url: endpoint("chat/completions"))
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -115,7 +115,7 @@ public struct OpenAICompatibleClient: Sendable {
 
         let payload = ChatCompletionRequest(
             model: config.chatModel,
-            temperature: temperature,
+            temperature: Self.acceptsTemperature(config.chatModel) ? temperature : nil,
             messages: messages
         )
         urlRequest.httpBody = try JSONEncoder().encode(payload)
@@ -123,11 +123,19 @@ public struct OpenAICompatibleClient: Sendable {
         let (data, response) = try await session.data(for: urlRequest)
         try validate(response: response, data: data)
         let decoded = try JSONDecoder().decode(ChatCompletionResponse.self, from: data)
+        if whole, let reason = decoded.choices.first?.finish_reason, reason != "stop" {
+            throw FlowVoiceAIError.decodingFailed("The reply was cut short")
+        }
         guard let content = decoded.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines),
               !content.isEmpty else {
             throw FlowVoiceAIError.decodingFailed("Empty chat completion")
         }
         return content
+    }
+
+    /// OpenAI reasoning models refuse a request that sets a temperature.
+    static func acceptsTemperature(_ model: String) -> Bool {
+        model.lowercased().range(of: #"^(gpt-5|o\d)"#, options: .regularExpression) == nil
     }
 
     public func completeJSON<T: Decodable>(_ type: T.Type, messages: [ChatMessage]) async throws -> T {
@@ -187,7 +195,7 @@ private struct VerboseTranscriptionResponse: Decodable {
 
 private struct ChatCompletionRequest: Encodable {
     var model: String
-    var temperature: Double
+    var temperature: Double?
     var messages: [ChatMessage]
 }
 
@@ -196,6 +204,7 @@ private struct ChatCompletionResponse: Decodable {
 
     struct Choice: Decodable {
         var message: Message
+        var finish_reason: String?
     }
 
     struct Message: Decodable {
