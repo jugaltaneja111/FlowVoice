@@ -36,7 +36,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var watchStarted = Date()
     private var lastLook = Date()
     // The selected text while an edit instruction is being recorded.
-    private var editing: String?
+    private var editTarget: String?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -311,7 +311,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func beginDictation() {
         stopWatching()
-        editing = nil
+        editTarget = nil
         snapshot = store.loadSnapshot()
         lastURLOpenSucceeded = nil
         fallbackNote = nil
@@ -385,7 +385,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func finishDictation() {
         if usingDirectCapture {
-            let selected = editing
+            let selected = editTarget
             Task {
                 if let selected { await finishVoiceEdit(selected) } else { await finishDirectDictation() }
             }
@@ -546,7 +546,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func cancelDictation() {
-        editing = nil
+        editTarget = nil
         if usingDirectCapture {
             directDictation.cancel()
             usingDirectCapture = false
@@ -700,7 +700,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return idleView.showEditMessage("The FlowVoice app is using the microphone. Stop dictation there and try again.")
         }
         stopWatching()
-        editing = selected
+        editTarget = selected
         fallbackNote = nil
         startDirectDictation()
     }
@@ -726,15 +726,15 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             }
             instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !instruction.isEmpty else { throw FlowVoiceAIError.emptyTranscript }
-            guard editing == selected else { return }
+            guard editTarget == selected else { return }
             let text = try await edit.apply(instruction, to: selected)
             if text == selected { message = "Nothing to change for “\(instruction)”." } else { result = text }
         } catch {
             if KeyboardSpeechOutcome.isEmpty(error) { message = "No speech was heard. Try again." }
         }
         // Cancelled, or another recording started meanwhile.
-        guard editing == selected else { return }
-        editing = nil
+        guard editTarget == selected else { return }
+        editTarget = nil
         endSilentCapture()
         if let result { idleView.showEdit(selected, result, by: edit.provider?.label ?? "") } else { idleView.showEditMessage(message) }
     }
