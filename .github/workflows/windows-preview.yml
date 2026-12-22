@@ -1,5 +1,8 @@
 name: Windows preview
 on:
+  push:
+    branches: [main]
+    paths: ['Windows/**']
   pull_request:
     paths: ['Windows/**', '.github/workflows/windows-preview.yml']
   workflow_dispatch:
@@ -7,6 +10,7 @@ permissions:
   contents: read
 jobs:
   desktop:
+    if: github.event_name != 'push' || github.event.before == '41f8f4a4e42ea30d4a0e20c7224fa49815d26db5'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,3 +51,37 @@ jobs:
           name: FlowVoice-Setup-x64
           path: installer/*.exe
           if-no-files-found: error
+
+  publish-windows-052:
+    needs: desktop
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '41f8f4a4e42ea30d4a0e20c7224fa49815d26db5'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FlowVoice-Setup-x64
+      - name: Publish and verify Windows 0.5.2 with unchanged iOS build 20
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=windows-v0.5.2
+          exe=FlowVoice-Setup-0.5.2-x64.exe
+          test -s "$exe"
+          gh release download v2.0.0-build.20 -p FlowVoice.ipa
+          test -s FlowVoice.ipa
+          sha256sum "$exe" FlowVoice.ipa > SHA256SUMS.txt
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "FlowVoice Windows 0.5.2 · iOS 2.0.0 (20)" --notes "Windows adds local Whisper and Parakeet speech, optional Qwen cleanup and translation, model management, Scratchpad and a refreshed interface. Whisper auto-detects all clip lengths when the language code is blank. Very short phrases can be misidentified. The iOS IPA is unchanged from build 20. History remains local." "$exe" FlowVoice.ipa SHA256SUMS.txt
+          fi
+          gh release view "$tag" --json url,isDraft,assets --jq '{url,isDraft,files:[.assets[].name]}'
+          test "$(gh release view "$tag" --json isDraft -q .isDraft)" = false
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" -q .object.sha)" = "$GITHUB_SHA"
+          gh release download "$tag" -D verify
+          cmp SHA256SUMS.txt verify/SHA256SUMS.txt
+          (cd verify && sha256sum -c SHA256SUMS.txt)
+          cat SHA256SUMS.txt

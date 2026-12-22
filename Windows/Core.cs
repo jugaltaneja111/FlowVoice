@@ -10,8 +10,18 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 
 namespace FlowVoice;
+sealed record SpeechOptions(string Region,string Model,string Language) {
+    internal static readonly string[] Regions=["Global","India","US","EU","Singapore"];
+    internal string Host=>Region switch {
+        "India"=>"api.in.residency.elevenlabs.io","US"=>"api.us.elevenlabs.io",
+        "EU"=>"api.eu.residency.elevenlabs.io","Singapore"=>"api.sg.residency.elevenlabs.io",
+        _=>"api.elevenlabs.io"
+    };
+    internal static SpeechOptions Read(Store s)=>new(s.Get("region","Global"),s.Get("scribe","scribe_v3"),s.Get("language"));
+}
+
 static class Core {
-    internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Verbatim"];
+    internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Hinglish","Verbatim"];
     internal static string Meeting(string app,string title) {
         app=app.ToLowerInvariant(); title=title.ToLowerInvariant();
         if ((app is "ms-teams" or "teams") && (title.Contains("meeting join") || title.Contains("join meeting") || title.Contains("pre-join"))) return "Teams";
@@ -46,13 +56,14 @@ static class Core {
         return fallback;
     }
     static readonly HttpClient client=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(120)};
-    internal static async Task<string> Transcribe(byte[] audio,string key,CancellationToken token) {
+    internal static async Task<string> Transcribe(byte[] audio,string key,SpeechOptions speech,CancellationToken token) {
         using var body=new MultipartFormDataContent();
-        body.Add(new StringContent("scribe_v3"),"model_id");
+        body.Add(new StringContent(speech.Model),"model_id");
+        if(speech.Language!="")body.Add(new StringContent(speech.Language),"language_code");
         var file=new ByteArrayContent(audio);
         file.Headers.ContentType=new("audio/wav");
         body.Add(file,"file","clip.wav");
-        using var request=new HttpRequestMessage(HttpMethod.Post,"https://api.elevenlabs.io/v1/speech-to-text"){Content=body};
+        using var request=new HttpRequestMessage(HttpMethod.Post,"https://"+speech.Host+"/v1/speech-to-text"){Content=body};
         request.Headers.Add("xi-api-key",key);
         using var result=await client.SendAsync(request,token);
         if(!result.IsSuccessStatusCode) throw new InvalidOperationException($"ElevenLabs returned {(int)result.StatusCode}. Check your Global key and Scribe access.");
@@ -71,8 +82,9 @@ sealed partial class Store : IDisposable {
         cmd.CommandText="CREATE TABLE IF NOT EXISTS meeting(id INTEGER PRIMARY KEY,pcm BLOB NOT NULL); CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
         cmd.ExecuteNonQuery();
     }
-    internal void Put(string key,string value) {
+    internal void Put(string key,string value,SqliteTransaction? tx=null) {
         using var cmd=db.CreateCommand();
+        cmd.Transaction=tx;
         cmd.CommandText="INSERT OR REPLACE INTO data VALUES($k,$v)";
         cmd.Parameters.AddWithValue("$k",key);
         cmd.Parameters.AddWithValue("$v",ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
@@ -84,17 +96,29 @@ sealed partial class Store : IDisposable {
         cmd.Parameters.AddWithValue("$k",key);
         return cmd.ExecuteScalar() is byte[] bytes?Encoding.UTF8.GetString(ProtectedData.Unprotect(bytes,null,DataProtectionScope.CurrentUser)):fallback;
     }
-    internal string[] Entries() {
+    internal string[] Entries(bool scratch=false) {
         using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT k FROM data WHERE k LIKE 'entry-%' ORDER BY k DESC";
+        cmd.CommandText="SELECT k FROM data WHERE k LIKE $prefix ORDER BY k DESC";
+        cmd.Parameters.AddWithValue("$prefix",scratch?"scratch-%":"entry-%");
         using var rows=cmd.ExecuteReader();
         var ids=new System.Collections.Generic.List<string>();
         while(rows.Read()) ids.Add(rows.GetString(0));
         return ids.ToArray();
     }
+    internal string SaveText(string text,string? original,string style,bool scratch,string? existing=null) {
+        string id=existing??((scratch?"scratch-":"entry-")+DateTime.UtcNow.Ticks+"-"+Guid.NewGuid().ToString("N")+"-dict");
+        using var tx=db.BeginTransaction();
+        Put(id,text,tx);
+        if(original!=null && existing==null)Put("raw:"+id,original,tx);
+        Put("style:"+id,style,tx);
+        Put("modified:"+id,DateTimeOffset.UtcNow.ToString("O"),tx);
+        tx.Commit();
+        return id;
+    }
     internal void Remove(string id) {
+        if(!id.StartsWith("entry-",StringComparison.Ordinal) && !id.StartsWith("scratch-",StringComparison.Ordinal))return;
         using var cmd=db.CreateCommand();
-        cmd.CommandText="DELETE FROM data WHERE k=$k AND k LIKE 'entry-%'";
+        cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k)";
         cmd.Parameters.AddWithValue("$k",id);
         cmd.ExecuteNonQuery();
     }

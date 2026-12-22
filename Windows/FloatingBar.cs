@@ -27,6 +27,7 @@ sealed partial class Program {
         return b;
     }
     void UpdateMeter(TimeSpan time) {
+        if(SystemParameters.ClientAreaAnimation)TraceWave(time.TotalSeconds*5,Math.Clamp(8+level*2,8,35));
         if(counter==null)return;
         counter.Text=time.ToString(time.TotalHours>=1?@"h\:mm\:ss":@"mm\:ss");
         counter.Foreground=Capture.Limit(note)-time<TimeSpan.FromMinutes(1)?Paint("#FFCF89"):Brushes.White;
@@ -61,7 +62,7 @@ sealed partial class Program {
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));
         } else if(busy){
             Label(phase);
-            if(phase.StartsWith("Transcribing"))line.Children.Add(Tool("\uE711","Pause upload",()=>pending?.Cancel()));
+            if(pending!=null)line.Children.Add(Tool("\uE711","Cancel processing",()=>pending?.Cancel()));
         } else if(Waiting) {
             Label(notice);Pill("Transcribe",SubmitClip);
             line.Children.Add(Tool("\uE74D","Discard recording",Discard));
@@ -81,12 +82,12 @@ sealed partial class Program {
             more.Width=22;line.Children.Add(more);
         } else {
             bar.Content=new Border{Width=66,Height=24,Background=Brushes.Transparent,
-                Child=new Border{Width=46,Height=7,Background=Paint("#D52B2B30"),CornerRadius=new CornerRadius(4)}};
+                Child=new Border{Width=46,Height=7,Background=Paint("#E444376B"),CornerRadius=new CornerRadius(4)}};
             return;
         }
         var capsule=new Border{Child=line,Padding=hover && mic==null && !Waiting && !busy && notice=="" && prompt==""?new Thickness(0):new Thickness(5,3,5,3),
             CornerRadius=new CornerRadius(24),BorderThickness=new Thickness(0),
-            Background=new LinearGradientBrush(Color.FromRgb(49,49,52),Color.FromRgb(30,30,32),90),
+            Background=new LinearGradientBrush(Color.FromRgb(47,42,78),Color.FromRgb(23,21,40),90),
             Margin=new Thickness(6,5,6,6),
             Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=2,Opacity=.26}};
         bar.Content=new Border{Background=Brushes.Transparent,Child=capsule};
