@@ -28,7 +28,7 @@ sealed partial class Program {
         return w;
     }
     void Present(Window w){
-        if(editing || syncing || busy || mic!=null || Waiting || !SignedIn){MessageBox.Show("Finish the current task first.");return;}
+        if(benchmarking || editing || syncing || busy || mic!=null || Waiting || !SignedIn){MessageBox.Show("Finish the current task first.");return;}
         editing=true;
         try{w.ShowDialog();}finally{editing=false;}
         if(!exiting && SignedIn)Render();
@@ -41,6 +41,7 @@ sealed partial class Program {
         else if(!scratch)panel.Children.Add(Text("This earlier entry contains only the final text.",13,muted));
         var style=Choice(panel,"WRITING STYLE",Core.Modes,id==null?store.Get("mode","Natural"):store.Get("style:"+id,"Natural"));
         var output=Input(panel,"EDITABLE TEXT",body,6);
+        var target=Choice(panel,"TRANSLATION · LOCAL QWEN",["Original","English","Hindi","Hinglish"],store.Get("translation","Original"));
         var status=Text("Rewrite uses the original when available. Processing · "+store.Get("cleanup","Local"),13,muted);
         panel.Children.Add(status);
         var actions=new WrapPanel();panel.Children.Add(actions);
@@ -49,11 +50,14 @@ sealed partial class Program {
         actions.Children.Add(Btn("Preview rewrite",async ()=>{
             string input=raw!=""?raw:output.Text;
             if(string.IsNullOrWhiteSpace(input))return;
-            actions.IsEnabled=style.IsEnabled=output.IsEnabled=false;status.Text="Rewriting…";
+            actions.IsEnabled=target.IsEnabled=style.IsEnabled=output.IsEnabled=false;status.Text="Rewriting…";
             try{
-                var result=await Writing.Clean(store,input,(string)style.SelectedItem,cancel.Token);
+                if((string)target.SelectedItem!="Original" && (!Model.Qwen.Ready || (string)style.SelectedItem=="Verbatim")){
+                    status.Text="Install Qwen and choose a style other than Verbatim to translate.";return;
+                }
+                var result=await Writing.Clean(store,input,(string)style.SelectedItem,cancel.Token,(string)target.SelectedItem);
                 if(cancel.IsCancellationRequested)return;
-                output.Text=result.Text;status.Text=result.Fallback?"AI unavailable. Showing local formatting.":"Preview only. Save to keep changes.";
+                output.Text=result.Text;status.Text=result.Fallback?"AI unavailable or input too long. Showing local formatting.":"Preview only. Save to keep changes.";
             }catch{status.Text="Unable to rewrite. Your entry is unchanged.";}
             finally{actions.IsEnabled=style.IsEnabled=output.IsEnabled=true;}
         }));

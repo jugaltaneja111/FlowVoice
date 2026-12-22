@@ -65,6 +65,7 @@ sealed partial class Program {
     }
     bool SignedIn=>!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(account);
     void LockWorkspace(){
+        downloads?.Cancel();Inference.Stop();
         try{store.Put(LoginKey,"");}catch{syncMessage="Could not sign out. Check disk space and retry.";Render();return;}
         if(token!=null)_=Revoke(token);
         saved=null;token=account=null;timer.Stop();releaseTimer.Stop();
@@ -82,7 +83,7 @@ sealed partial class Program {
         if(token==null)buttons.Children.Add(Btn("Sign in with Google",()=>SyncPilot(true),true));
         else {
             buttons.Children.Add(Btn("Send and check test ID",()=>SyncPilot(false),true));
-            buttons.Children.Add(Btn("Sign out",()=>{if(mic!=null || busy || Waiting){syncMessage="Finish or discard the recording before signing out.";Render();return;}LockWorkspace();}));
+            buttons.Children.Add(Btn("Sign out",()=>{if(mic!=null || busy || Waiting || benchmarking){syncMessage="Finish or discard the recording before signing out.";Render();return;}LockWorkspace();}));
         }
         box.Children.Add(buttons);content.Children.Add(Card(box));
     }

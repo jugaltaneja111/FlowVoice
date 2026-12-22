@@ -16,6 +16,7 @@ using Forms=System.Windows.Forms;
 namespace FlowVoice;
 sealed partial class Program : Application {
     [STAThread] static int Main(string[] args) {
+        if(args.Length==3 && args[0]=="--local-worker")return Inference.Worker(args[1],args[2]=="gpu").GetAwaiter().GetResult();
         if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
         if(args.Contains("--check")) {
             try {
@@ -39,7 +40,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -50,10 +51,20 @@ sealed partial class Program : Application {
                 app.main.WindowState=WindowState.Maximized;
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-dict","Sample dictation");
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-note","Sample note");
-                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Style","Snippets","Dictionary"}){
+                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Models","Style","Snippets","Dictionary"}){
                     app.Open(view);if(app.main.WindowState!=WindowState.Maximized)return 9;
                     app.content.Measure(new Size(620,double.PositiveInfinity));
                     app.content.Arrange(new Rect(0,0,620,app.content.DesiredSize.Height));
+                }
+                foreach(string look in new[]{"Dark","Light","System"}){
+                    app.store.Put("appearance",look);
+                    app.Open("Settings");
+                    foreach(string section in new[]{"Speech","Privacy","Appearance","Account","Shortcuts"}){
+                        app.settingsTab=section;app.Render();
+                        app.content.Measure(new Size(620,double.PositiveInfinity));
+                        if(app.content.Children.Count<3)return 13;
+                    }
+                    app.Open("Home");
                 }
                 app.hover=true;app.Draw();app.hover=false;app.Draw();
                 app.note=true;app.clip=new Capture(new WaveFormat(16000,16,1),300);app.Draw();app.ClearClip();
@@ -77,7 +88,6 @@ sealed partial class Program : Application {
     readonly Forms.NotifyIcon tray=new();
     readonly StackPanel content=new(),nav=new();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(400)};
-    readonly Brush ink=Paint("#1B1B31"),purple=Paint("#5943D7"),muted=Paint("#62647A");
     static Brush Paint(string c)=>(Brush)new BrushConverter().ConvertFromString(c)!;
     string page="Home",prompt="",last="",notice="",recordStyle="";
     DateTime until,snooze;
@@ -111,10 +121,10 @@ sealed partial class Program : Application {
     Button Btn(string label,Action action,bool accent=false) {
         var b=new Button{Content=label,FontSize=14,FontWeight=FontWeights.SemiBold,Cursor=System.Windows.Input.Cursors.Hand,
             Margin=new Thickness(4),Padding=new Thickness(14,9,14,9),BorderThickness=new Thickness(0),
-            Background=accent?purple:Paint("#F0EFF9"),Foreground=accent?Brushes.White:ink};
+            Background=accent?Paint("#5943D7"):dark?Paint("#343348"):Paint("#EFEEFC"),Foreground=accent?Brushes.White:ink};
         var template=new ControlTemplate(typeof(Button));
         var edge=new FrameworkElementFactory(typeof(Border));
-        edge.SetValue(Border.CornerRadiusProperty,new CornerRadius(10));
+        edge.SetValue(Border.CornerRadiusProperty,new CornerRadius(label=="\uE720" || label=="\uE71A" || label=="\uE768" || label=="\uE895"?34:9));
         edge.SetBinding(Border.BackgroundProperty,new System.Windows.Data.Binding("Background"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
         edge.SetBinding(Border.PaddingProperty,new System.Windows.Data.Binding("Padding"){RelativeSource=System.Windows.Data.RelativeSource.TemplatedParent});
         var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
@@ -134,10 +144,10 @@ sealed partial class Program : Application {
         })),null,Timeout.Infinite,false);
         main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
         main.Background=Paint("#F5F5FA");main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
-        var root=new DockPanel{Margin=new Thickness(16)};
+        var root=new DockPanel();nav.Margin=new Thickness(15,16,0,14);
         nav.Width=196;DockPanel.SetDock(nav,Dock.Left);root.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        root.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(24),Padding=new Thickness(28,22,28,22),
-            Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
+        surface.Padding=new Thickness(30,24,30,24);
+        surface.Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};root.Children.Add(surface);
         main.Content=root;
         main.StateChanged+=(_,_)=>{if(main.WindowState!=WindowState.Minimized)restoreState=main.WindowState;};
         main.Closing+=(_,args)=>{if(!exiting){args.Cancel=true;main.Hide();}};
@@ -164,7 +174,7 @@ sealed partial class Program : Application {
         releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();}
         ApplyShortcut(chord,false);timer.Start();
-        if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(store.Get("key")==""?"Settings":"Home");
+        if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(!Route.Read(store).Available(store.Get("key"))?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
@@ -178,10 +188,10 @@ sealed partial class Program : Application {
     }
     void Quit() {
         if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        exiting=true;releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();cancel=true;mic?.Dispose();meeting?.Dispose();clip?.Dispose();
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
-    void Open(string name) {if(page!=name)query="";page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
+    void Open(string name) {if(page!=name){query="";if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
     async void InsertAgain(){
         if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
         if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
@@ -213,13 +223,13 @@ sealed partial class Program : Application {
     void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false) {
-        if(!SignedIn || busy || Waiting || editing) return;
+        if(!SignedIn || busy || Waiting || editing || benchmarking) return;
         if(mic!=null) {Stop(false);return;}
         prompt=notice="";offerCopy=false;
-        if(store.Get("key")=="") {Open("Settings");Draw();return;}
+        if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally and sends audio to ElevenLabs when you finish.","Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish.":"Transcription stays on this PC."),"Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         note=meeting;scratchCapture=scratch;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -293,12 +303,14 @@ sealed partial class Program : Application {
     async void SubmitClip() {
         if(!Waiting || clip==null)return;
         var apiKey=store.Get("key");
-        if(apiKey==""){Open("Settings");return;}
+        var route=Route.Read(store);
+        if(!route.Available(apiKey)){Open("Models");return;}
+        string usedBackup="";
         busy=true;phase="Transcribing…";pending=new();Draw();
         if(page is "Home" or "Notetaker" or "Scratchpad") Render();
         try {
             var speech=SpeechOptions.Read(store);
-            string raw=await clip.Finish((part,ct)=>Core.Transcribe(part,apiKey,speech,ct),(index,total)=>{
+            string raw=await clip.Finish((part,ct)=>route.Recognize(part,apiKey,speech,id=>{usedBackup=id;phase="Transcribing · "+id;Draw();},ct),(index,total)=>{
                 phase=total>1?$"Transcribing {index} of {total}":"Transcribing…";Draw();
             },pending.Token);
             pending.Token.ThrowIfCancellationRequested();
@@ -330,6 +342,7 @@ sealed partial class Program : Application {
                 notice=await Desktop.Insert(source,target==null?null:await target,last,store.Get("paste","yes")=="yes",pending.Token);
             }
 
+            if(usedBackup!="")notice+=" · "+usedBackup;
             if(fallback)notice+=" · AI unavailable, used local formatting";
         } catch(OperationCanceledException){notice="Cancelled or timed out";}
         catch(InvalidOperationException ex){notice=ex.Message;}

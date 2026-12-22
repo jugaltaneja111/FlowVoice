@@ -46,9 +46,18 @@ static class Writing {
         if(mode=="Hinglish")text=Latin(text);
         return Core.Format(text,mode,s.Get("Dictionary"),s.Get("Snippets"));
     }
-    internal static async Task<(string Text,bool Fallback)> Clean(Store s,string raw,string mode,CancellationToken ct){
+    internal static async Task<(string Text,bool Fallback)> Clean(Store s,string raw,string mode,CancellationToken ct,string? outputLanguage=null){
         string local=Local(s,raw,mode);
         string provider=s.Get("cleanup","Local");
+        string target=outputLanguage??s.Get("translation","Original");
+        if(mode!="Verbatim" && (provider=="Qwen" || target!="Original")){
+            try{
+                string source=Core.Format(raw,"Natural",s.Get("Dictionary"),s.Get("Snippets"));
+                var result=await Route.Rewrite(source,mode,target=="Original" && mode=="Hinglish"?"Hinglish":target,s.Get("instructions"),Route.Read(s).Gpu,ct);
+                return(result,false);
+            }catch when(!ct.IsCancellationRequested){return(local,true);}
+        }
+        if(Route.Read(s).Strict && provider is "OpenAI" or "Groq")return(local,true);
         if(mode=="Verbatim" || provider is not ("OpenAI" or "Groq"))return(local,false);
         bool groq=provider=="Groq";
         string key=s.Get(provider+"Key");
