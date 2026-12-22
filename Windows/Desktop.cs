@@ -165,6 +165,51 @@ static class Desktop {
         }catch{}
         return null;
     }
+    internal static string Title(nint h){var title=new StringBuilder(512);GetWindowText(h,title,title.Capacity);return title.ToString();}
+    // The selected text of the field, or null. Fields that do not expose it are asked for a copy.
+    internal static async Task<string?> Selection(nint window,Editor original,CancellationToken token){
+        if(original.Kind!=Host.Editor)return null;
+        for(int i=0;i<40 && KeysDown();i++)await Task.Delay(40,token);
+        if(!Same(window,original))return null;
+        try{
+            var node=AutomationElement.FocusedElement;
+            for(int depth=0;node!=null && depth<5;node=TreeWalker.RawViewWalker.GetParent(node),depth++){
+                if(!node.TryGetCurrentPattern(TextPattern.Pattern,out var p))continue;
+                var ranges=((TextPattern)p).GetSelection();
+                if(ranges.Length!=1)break;
+                string found=ranges[0].GetText(20001);
+                return found.Length>20000 || string.IsNullOrWhiteSpace(found)?null:found.Replace("\r\n","\n").Replace('\r','\n');
+            }
+        }catch{}
+        uint before=GetClipboardSequenceNumber();
+        IDataObject? previous;string? old=null;
+        try{
+            previous=Clipboard.GetDataObject();
+            var formats=previous?.GetFormats(false)??Array.Empty<string>();
+            if(!formats.All(f=>f is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText"))return null;
+            old=previous?.GetData(DataFormats.UnicodeText) as string;
+            if(formats.Length>0 && old==null)return null;
+        }catch{return null;}
+        if(!Same(window,original) || before!=GetClipboardSequenceNumber())return null;
+        Input[] copy=[new(){type=1,vk=17},new(){type=1,vk=67},new(){type=1,vk=67,flags=2},new(){type=1,vk=17,flags=2}];
+        if(SendInput((uint)copy.Length,copy,40)!=copy.Length)return null;
+        for(int i=0;i<20 && GetClipboardSequenceNumber()==before;i++)await Task.Delay(30);
+        if(GetClipboardSequenceNumber()==before)return null;
+        await Task.Delay(60);
+        string? text=null;uint ours=GetClipboardSequenceNumber();
+        for(int attempt=0;attempt<4;attempt++)
+            try{
+                // Code editors copy the whole line when nothing is selected, and say so.
+                var data=Clipboard.GetDataObject();
+                text=data?.GetData(DataFormats.UnicodeText) as string;
+                if(data?.GetData("Chromium Web Custom MIME Data Format") is System.IO.MemoryStream extra &&
+                   Encoding.Unicode.GetString(extra.ToArray()).Contains("\"isFromEmptySelection\":true"))text=null;
+                break;
+            }catch{await Task.Delay(60);}
+        for(int attempt=0;attempt<4 && GetClipboardSequenceNumber()==ours;attempt++)
+            try{if(old==null)Clipboard.Clear();else Clipboard.SetText(old);break;}catch{await Task.Delay(60);}
+        return string.IsNullOrWhiteSpace(text) || text.Length>20000?null:text.Replace("\r\n","\n").Replace('\r','\n');
+    }
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
     static bool Same(nint window,Editor original) {
         var current=Target(window);

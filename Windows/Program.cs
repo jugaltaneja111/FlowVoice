@@ -38,9 +38,16 @@ sealed partial class Program : Application {
                 if(check.Entries().Length!=0 || Core.Meeting("ms-teams","Meeting join | Microsoft Teams meeting")!="Teams"
                     || Core.Meeting("ms-teams","Chat")!="" || Core.Meeting("chrome","Meet - abc")!="Google Meet"
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
+                    || Core.Style("chrome","Inbox (3) - a@example.com - Gmail - Google Chrome","@email=Professional\n@work=Casual","Natural")!="Professional"
+                    || Core.Style("msedge","(2) WhatsApp and 3 more pages - Personal - Microsoft Edge","@personal=Very casual","Natural")!="Very casual"
+                    || Core.Style("OUTLOOK","Inbox","@email=Professional\nOUTLOOK=Concise","Natural")!="Concise"
+                    || Core.Style("chrome","How to use Gmail - Google Search - Google Chrome","@email=Email","Natural")!="Natural"
+                    || Core.Style("notepad","Gmail","@email=Email","Natural")!="Natural"
+                    || Core.Format("See you at 5. Bring v1.5.","Casual","","")!="See you at 5. Bring v1.5"
+                    || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -81,7 +88,7 @@ sealed partial class Program : Application {
     }
 
     readonly Store store;
-    Program(bool test=false){store=new Store(test);}
+    Program(bool test=false){store=new Store(test);held=dictation;}
     readonly Window main=new(){Title="FlowVoice",Width=1080,Height=750,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
@@ -101,7 +108,7 @@ sealed partial class Program : Application {
     bool SystemAudio=>store.Get("system-audio","yes")=="yes";
     string Sources=>SystemAudio?"Mic + PC audio":"Mic only";
     void Recover(){
-        note=true;scratchCapture=false;recordStyle="Natural";offerCopy=false;
+        note=true;scratchCapture=editCapture=false;recordStyle="Natural";offerCopy=false;
         try {
             var restored=store.ReadMeeting();
             ClearClip();clip=restored;notice="Recovered meeting";
@@ -169,16 +176,16 @@ sealed partial class Program : Application {
         Desktop.KeepInactive(handle);
         if(!hooksReady){hooksReady=true;HwndSource.FromHwnd(handle)!.AddHook(Hook);
         holdMode=store.Get("hotkey-mode","hold")=="hold";
-        chord=Chord.Read(store.Get("shortcut"));
+        foreach(var slot in new[]{dictation,voiceEditing})slot.Chord=Chord.Read(store.Get(slot.Name),slot.Standard);
         
-        releaseTimer.Tick+=(_,_)=>{if(!chord.Held(Desktop.Down))Stop(false);};
+        releaseTimer.Tick+=(_,_)=>{if(!held.Chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();}
-        ApplyShortcut(chord,false);timer.Start();
+        foreach(var slot in new[]{dictation,voiceEditing})ApplyShortcut(slot,slot.Chord,false);timer.Start();
         if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(!Route.Read(store).Available(store.Get("key"))?"Settings":"Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
-        if(msg==0x312 && activeId!=0 && w==activeId){handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(new Action(ShortcutPressed));}
+        if(msg==0x312 && w!=0 && (w==activeId || w==voiceEditing.Id)){bool edit=w==voiceEditing.Id;handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(edit?new Action(EditPressed):ShortcutPressed);}
         return 0;
     }
     static System.Drawing.Icon TrayLogo() {
@@ -189,7 +196,7 @@ sealed partial class Program : Application {
     void Quit() {
         if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         exiting=true;StopWatching();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
-        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
+        foreach(var slot in new[]{dictation,voiceEditing})if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
     async void InsertAgain(){
@@ -223,7 +230,7 @@ sealed partial class Program : Application {
     }
     void Notify(string t){lessons=[];notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
-    void Toggle(bool meeting,bool fromHold=false,bool scratch=false) {
+    void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
         if(mic!=null) {Stop(false);return;}
         StopWatching();lessons=[];prompt=notice="";offerCopy=false;
@@ -231,10 +238,10 @@ sealed partial class Program : Application {
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
         if(meeting && MessageBox.Show((playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."),"Start Notetaker",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        note=meeting;scratchCapture=scratch;
+        note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
         target=null;
-        recordStyle=Core.Style(Desktop.App(source),store.Get("Style"),store.Get("mode","Natural"));
+        recordStyle=Core.Style(Desktop.App(source),Desktop.Title(source),store.Get("Style"),store.Get("mode","Natural"));
         cancel=stopping=reachedLimit=false;level=0;
         try {
             mic=new WaveInEvent{WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=100};
@@ -257,7 +264,7 @@ sealed partial class Program : Application {
                 level=max/1200;
             };
             mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Complete(e.Exception);}));
-            if(fromHold && !chord.Held(Desktop.Down)){Reset();Notify("Hold "+hotkey+" while speaking");return;}
+            if(fromHold && !held.Chord.Held(Desktop.Down)){Reset();Notify("Hold "+held+" while speaking");return;}
             clock.Restart();mic.StartRecording();
             if(fromHold)releaseTimer.Start();
             if(!note)target=Desktop.InitialTarget(source);
@@ -310,6 +317,16 @@ sealed partial class Program : Application {
         busy=true;phase="Transcribing…";pending=new();Draw();
         if(page is "Home" or "Notetaker" or "Scratchpad") Render();
         try {
+            Desktop.Editor? field=null;string? selected=null;
+            if(editCapture){
+                phase="Reading selection…";Draw();
+                field=target==null?null:await target;
+                if(field!=null)selected=await Desktop.Selection(source,field,pending.Token);
+                if(field==null || selected==null){
+                    ClearClip();notice=field==null?"Select text in an editable field first":"No selected text found";return;
+                }
+                phase="Transcribing…";Draw();
+            }
             var speech=SpeechOptions.Read(store);
             Action<string> backup=id=>{usedBackup=id;phase="Transcribing · "+id;Draw();};
             string raw=await clip.Finish(async (part,ct)=>clip.Channels==2
@@ -321,6 +338,11 @@ sealed partial class Program : Application {
             if(exiting)return;
             if(raw.Length==0 && !note)ClearClip();
             if(raw.Length==0){if(note)Recover();notice="No speech detected";return;}
+            if(editCapture){
+                ClearClip();
+                notice=await ApplyEdit(raw,field!,selected!,pending.Token);
+                return;
+            }
             lastWasNote=note;
             bool fallback=false;
             if(note)last=Writing.Format(store,raw,recordStyle);
@@ -343,7 +365,7 @@ sealed partial class Program : Application {
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
             else {
                 phase="Inserting…";Draw();
-                var field=target==null?null:await target;
+                field=target==null?null:await target;
                 notice=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",pending.Token);
                 if(notice is "Paste sent" or "Typing sent")Watch(source,field,last);
             }

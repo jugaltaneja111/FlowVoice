@@ -10,13 +10,13 @@ readonly record struct Chord(uint Mods,uint KeyCode) {
     internal bool Held(Func<int,bool> down)=>down((int)KeyCode) &&
         ((Mods&1)==0 || down(18)) && ((Mods&2)==0 || down(17)) && ((Mods&4)==0 || down(16));
     internal bool Valid=>Mods is >=1 and <=7 && (KeyCode is >=65 and <=90 or >=48 and <=57 or >=112 and <=122 or 32);
-    internal static Chord Read(string value) {
+    internal static Chord Read(string value,Chord? fallback=null) {
         var parts=value.Split(':');
         if(parts.Length==2 && uint.TryParse(parts[0],out var m) && uint.TryParse(parts[1],out var k)){
             var c=new Chord(m,k);
             if(c.Valid) return c;
         }
-        return Default;
+        return fallback??Default;
     }
     public override string ToString() {
         string key=KeyCode switch {32=>"Space",>=112=>"F"+(KeyCode-111),_=>((char)KeyCode).ToString()};
@@ -34,36 +34,42 @@ sealed partial class Program {
         if(mic!=null){Stop(false);return;}
         Toggle(false,holdMode);
     }
-    Chord chord;
-    int activeId;
+    sealed class Hotkey(string name,string label,int id,Chord standard){
+        internal readonly string Name=name,Label=label;internal readonly int First=id;internal readonly Chord Standard=standard;
+        internal Chord Chord=standard;internal int Id;
+        public override string ToString()=>Id!=0?Chord.ToString():"Shortcut unavailable";
+    }
+    readonly Hotkey dictation=new("shortcut","Dictation",1,Chord.Default),voiceEditing=new("shortcut-edit","Edit by voice",3,new Chord(7,0x44));
+    Hotkey held;
+    int activeId=>dictation.Id;
     bool capturing;
-    string hotkey=>activeId!=0?chord.ToString():"Shortcut unavailable";
-    bool ApplyShortcut(Chord next,bool persist) {
+    string hotkey=>dictation.ToString();
+    bool ApplyShortcut(Hotkey slot,Chord next,bool persist) {
         if(!next.Valid) return false;
-        if(activeId!=0 && next==chord) return true;
-        int newId=activeId==1?2:1;
+        if(slot.Id!=0 && next==slot.Chord) return true;
+        int newId=slot.Id==slot.First?slot.First+1:slot.First;
         if(!Desktop.RegisterHotKey(handle,newId,next.Mods|0x4000,next.KeyCode)) return false;
-        try { if(persist)store.Put("shortcut",next.Mods+":"+next.KeyCode); }
+        try { if(persist)store.Put(slot.Name,next.Mods+":"+next.KeyCode); }
         catch {Desktop.UnregisterHotKey(handle,newId);return false;}
-        if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);
-        chord=next;activeId=newId;
+        if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);
+        slot.Chord=next;slot.Id=newId;
         return true;
     }
-    void ShortcutEditor(StackPanel content) {
+    void ShortcutEditor(StackPanel content,Hotkey slot) {
         var status=Text("",14,ink);
         void Current() {
-            status.Text=activeId==0?chord+" is unavailable. Record another combination.":"Dictation   ·   "+hotkey;
-            status.Foreground=activeId==0?Brushes.Firebrick:ink;
+            status.Text=slot.Id==0?slot.Chord+" is unavailable. Record another combination.":slot.Label+"   ·   "+slot;
+            status.Foreground=slot.Id==0?Brushes.Firebrick:ink;
         }
         Current();
         var record=Btn("Record shortcut",()=>{});
         void End() {capturing=false;record.Content="Record shortcut";Current();}
         void Assign(Chord value) {
             End();
-            if(ApplyShortcut(value,true)){
-                status.Text="Saved   ·   "+hotkey;status.Foreground=purple;Draw();
+            if(ApplyShortcut(slot,value,true)){
+                status.Text="Saved   ·   "+slot;status.Foreground=purple;Draw();
             } else {
-                status.Text=value+" is unavailable. Try another combination. "+(activeId!=0?"Still using "+hotkey+".":"");
+                status.Text=value+" is unavailable. Try another combination. "+(slot.Id!=0?"Still using "+slot+".":"");
                 status.Foreground=Brushes.Firebrick;
             }
         }
@@ -90,7 +96,7 @@ sealed partial class Program {
         };
         content.Children.Add(status);
         var buttons=Row();buttons.Children.Add(record);
-        buttons.Children.Add(Btn("Reset to Ctrl + Shift + D",()=>Assign(Chord.Default)));
+        buttons.Children.Add(Btn("Reset to "+slot.Standard,()=>Assign(slot.Standard)));
         content.Children.Add(buttons);
     }
 }

@@ -33,6 +33,36 @@ static class Core {
         .Where(t=>t.Length is >1 and <=50 && t.IndexOfAny(['<','>','{','}','[',']','\\'])<0 && t.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length<=5)
         .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
     internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Hinglish","Verbatim"];
+    // Casual styles are offered per app only. The iPhone app does not have them as a default style.
+    internal static readonly string[] Styles=[..Modes,"Casual","Very casual"];
+    internal static readonly (string Key,string Label,string Apps)[] Groups=[
+        ("@personal","PERSONAL MESSAGES","WhatsApp, Telegram, Signal, Messenger, Instagram and Discord"),
+        ("@work","WORK MESSAGES","Slack, Microsoft Teams and Google Chat"),
+        ("@email","EMAIL","Outlook, Gmail, Thunderbird and other mail apps")];
+    // Which group an app belongs to. In a browser the page title decides.
+    internal static string Group(string app,string title){
+        app=app.ToLowerInvariant();
+        if(app.StartsWith("whatsapp") || app is "telegram" or "signal" or "messenger" or "instagram" or "discord")return "@personal";
+        if(app is "slack" or "ms-teams" or "teams")return "@work";
+        if(app is "outlook" or "olk" or "hxoutlook" or "thunderbird" or "mailspring" or "superhuman")return "@email";
+        if(app is not ("chrome" or "msedge" or "brave" or "firefox" or "vivaldi" or "opera"))return "";
+        title=Regex.Replace(title,@"^\(\d+\+?\)\s*| and \d+ more pages?","");
+        foreach(string part in Regex.Split(title,@"\s+[-–—|]\s+|^\S\s(?=Discord)"))
+            switch(part.Trim().ToLowerInvariant()){
+                case "whatsapp" or "whatsapp web" or "telegram" or "telegram web" or "messenger" or "instagram" or "discord":return "@personal";
+                case "slack" or "microsoft teams" or "google chat":return "@work";
+                case "gmail" or "outlook" or "proton mail" or "yahoo mail" or "zoho mail" or "superhuman":return "@email";
+            }
+        return "";
+    }
+    static string Relax(string text,string mode,string dictionary){
+        text=Regex.Replace(text,@"(?<![.…])[.।]\s*$","");
+        if(mode!="Very casual")return text;
+        var kept=dictionary.Split('\n').Where(x=>x.Contains('=')).Select(x=>x[(x.IndexOf('=')+1)..].Trim()).ToArray();
+        return Regex.Replace(text,@"(?:^|(?<=[.?!]\s+)|(?<=\n))[A-Z][a-z]+\b(?!')",m=>
+            m.Value=="I" || kept.Any(k=>string.CompareOrdinal(text,m.Index,k,0,k.Length)==0 && k.Length>=m.Length)?m.Value:m.Value.ToLowerInvariant());
+    }
+    internal static string Tone(string text,string mode,string dictionary)=>mode is "Casual" or "Very casual"?Relax(text,mode,dictionary):text;
     internal static string Meeting(string app,string title) {
         app=app.ToLowerInvariant(); title=title.ToLowerInvariant();
         if ((app is "ms-teams" or "teams") && (title.Contains("meeting join") || title.Contains("join meeting") || title.Contains("pre-join"))) return "Teams";
@@ -56,13 +86,15 @@ static class Core {
         }
         if(mode=="Email" && !Regex.IsMatch(text,@"(?i)^(hello|hi|dear)\b")) text="Hello,\n\n"+text;
         if(mode=="WhatsApp") text=text.Replace("\n"," ");
-        return text;
+        return Tone(text,mode,dictionary);
     }
+    // A rule for the app itself wins over the choice for its group.
+    internal static string Style(string app,string title,string rules,string fallback)=>Style(app,rules,Style(Group(app,title),rules,fallback));
     internal static string Style(string app,string rules,string fallback) {
         foreach(var line in rules.Split('\n')) {
             var pair=line.Split('=',2,StringSplitOptions.TrimEntries);
             if(pair.Length==2 && app.Length>0 && pair[0].Equals(app,StringComparison.OrdinalIgnoreCase))
-                foreach(string mode in Modes) if(mode.Equals(pair[1],StringComparison.OrdinalIgnoreCase)) return mode;
+                foreach(string mode in Styles) if(mode.Equals(pair[1],StringComparison.OrdinalIgnoreCase)) return mode;
         }
         return fallback;
     }

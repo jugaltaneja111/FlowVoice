@@ -58,7 +58,7 @@ sealed partial class Program {
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,0,1,0)};
                 wave.Children.Add(peaks[i]);
             }
-            line.Children.Add(wave);if(note)Label(meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
+            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));
         } else if(busy){
             Label(phase);
@@ -72,7 +72,7 @@ sealed partial class Program {
         } else if(notice!=""){
             Label(notice);
             if(lessons.Length>0)Pill("Undo",UndoLearning);
-            else if(offerCopy && !lastWasNote && notice is ("Click the field, then Insert" or "Focus changed" or "Window changed" or "Return to the original window"))Pill("Insert",InsertAgain);
+            else if(offerCopy && !lastWasNote && notice is ("Click the field, then Insert" or "Focus changed" or "Window changed" or "Selection changed" or "Return to the original window"))Pill("Insert",InsertAgain);
             if(offerCopy && lessons.Length==0)Pill("Copy",()=>Copy(last));
             line.Children.Add(Tool("\uE8A7","Open FlowVoice",()=>Open(note?"Notetaker":"Home")));
         } else if(hover){

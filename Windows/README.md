@@ -21,6 +21,16 @@ Settings → Speech → Write Hindi in English letters turns "कल मीट�
 
 The word lists are `Roman.gz` and `Words.gz`, built by `MakeRoman.py`. They are adapted from the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Google, CC BY-SA 4.0), and [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), and are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `Roman.gz` also uses the CMU Pronouncing Dictionary, whose notice is in `Roman.LICENSE.txt`.
 
+## Edit selected text by voice
+
+Select text in an editable field, hold Ctrl+Alt+Shift+D, say what to change and release. "Make this shorter", "turn this into bullet points" and "translate this to English" work. Press Ctrl+Z in the app to undo. The text from before is kept with the entry in History when history is on. Change the shortcut in Settings → Shortcuts.
+
+The edit uses the cleanup service chosen in Settings → Speech. OpenAI and Groq receive the selected text, up to 8,000 characters, and your instruction. With Local or Qwen cleanup it uses Qwen on this PC, so Qwen must be installed, and passages are limited to about 350 English words. Nothing is changed if the selection moves or the edit fails. Terminals are not supported.
+
+## Styles by type of app
+
+Style lets you pick a writing style for personal messages, work messages and email. FlowVoice recognises the desktop apps, and the same services in a browser by the page title. The title is checked on this PC and not saved. A rule for a single app wins over its group. Casual drops the final full stop. Very casual also starts sentences in lower case. These two are Windows only.
+
 ## Learning from your corrections
 
 Fix a misheard word right after FlowVoice inserts it and the word is added to your Dictionary. The floating bar shows what was learned, with Undo. Editing an entry in History or Scratchpad works too. Entries learned this way are marked on the Dictionary page.

@@ -47,7 +47,7 @@ static class Writing {
             try{
                 string source=Core.Format(Prepare(s,raw),"Natural",s.Get("Dictionary"),s.Get("Snippets"));
                 var result=await Route.Rewrite(source,mode,target=="Original" && mode=="Hinglish"?"Hinglish":target,s.Get("instructions"),Route.Read(s).Gpu,ct);
-                return(target!="Hindi" && EnglishLetters(s,mode)?Roman.Convert(result):result,false);
+                return(Core.Tone(target!="Hindi" && EnglishLetters(s,mode)?Roman.Convert(result):result,mode,s.Get("Dictionary")),false);
             }catch when(!ct.IsCancellationRequested){return(local,true);}
         }
         if(Route.Read(s).Strict && provider is "OpenAI" or "Groq")return(local,true);
@@ -71,7 +71,7 @@ static class Writing {
             if(choice.GetProperty("finish_reason").GetString()!="stop" ||
                 (message.TryGetProperty("refusal",out var refusal) && refusal.ValueKind!=JsonValueKind.Null))return(local,true);
             var value=message.GetProperty("content").GetString()?.Trim();
-            return string.IsNullOrEmpty(value) || !Desktop.SafeText(value)?(local,true):(EnglishLetters(s,mode)?Roman.Convert(value):value,false);
+            return string.IsNullOrEmpty(value) || !Desktop.SafeText(value)?(local,true):(Core.Tone(EnglishLetters(s,mode)?Roman.Convert(value):value,mode,s.Get("Dictionary")),false);
         } catch(Exception) when(!ct.IsCancellationRequested){return(local,true);}
     }
     internal static async Task<string> Test(SpeechOptions speech,string key){

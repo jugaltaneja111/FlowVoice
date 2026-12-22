@@ -131,7 +131,7 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
         }
         store.Put(key,Value(f,"text"));
         if(Value(f,"raw")!="")store.Put("raw:"+key,Value(f,"raw"));
-        if(kind!="meet")store.Put("style:"+key,Core.Modes.Contains(Value(f,"style"))?Value(f,"style"):"Natural");
+        if(kind!="meet")store.Put("style:"+key,Core.Styles.Contains(Value(f,"style"))?Value(f,"style"):"Natural");
     }
     public void KeepCopy(string id,Dictionary<string,string> f){
         string text=id.Split('/')[0] switch{

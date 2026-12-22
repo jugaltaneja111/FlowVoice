@@ -57,20 +57,30 @@ sealed partial class Program {
         var options=new StackPanel();
         var modes=new ComboBox{ItemsSource=Core.Modes,SelectedItem=store.Get("mode","Natural"),Margin=new Thickness(6),Padding=new Thickness(8)};
         options.Children.Add(Small("DEFAULT WRITING STYLE"));options.Children.Add(modes);
+        var saved=store.Get(page).Split('\n');
+        const string same="Default style";
+        options.Children.Add(Text("By type of app",18,ink,true));
+        options.Children.Add(Text("Casual drops the final full stop. Very casual also starts sentences in lower case.",14,muted));
+        var groups=Core.Groups.Select(g=>{
+            var pick=Choice(options,g.Label,[same,..Core.Styles],Core.Style(g.Key,store.Get(page),same));
+            options.Children.Add(Text(g.Apps+", as apps or in a browser.",13,muted));return (g.Key,Pick:pick);
+        }).ToArray();
         options.Children.Add(Text("Override by application",18,ink,true));
-        options.Children.Add(Text("One rule per line. For example, OUTLOOK=Email. Hinglish writes Hindi in English letters. To do that in every style, use Settings → Speech.",14,muted));
-        var box=new TextBox{Text=store.Get(page),AcceptsReturn=true,Height=235,FontSize=15,
+        options.Children.Add(Text("These win over the choices above. One rule per line. For example, OUTLOOK=Email. Hinglish writes Hindi in English letters. To do that in every style, use Settings → Speech.",14,muted));
+        var box=new TextBox{Text=string.Join("\n",saved.Where(x=>!x.StartsWith('@'))),AcceptsReturn=true,Height=150,FontSize=15,
             Padding=new Thickness(12),Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,BorderBrush=Paint("#DBDAE8"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         options.Children.Add(box);
-        var save=Btn("Save changes",()=>{store.Put(page,box.Text);store.Put("mode",(string)modes.SelectedItem);Open("Home");},true);
+        var save=Btn("Save changes",()=>{
+            var rules=groups.Where(g=>(string)g.Pick.SelectedItem!=same).Select(g=>g.Key+"="+g.Pick.SelectedItem);
+            store.Put(page,string.Join("\n",rules.Append(box.Text.Replace("\r","").Trim('\n')).Where(x=>x!="")));store.Put("mode",(string)modes.SelectedItem);Open("Home");},true);
         save.HorizontalAlignment=HorizontalAlignment.Left;options.Children.Add(save);
         content.Children.Add(Card(options));
     }
     void Settings() {
         if(settingsTab=="Shortcuts"){
         var keys=new StackPanel();keys.Children.Add(Text("Dictation shortcut",17,ink,true));
-        ShortcutEditor(keys);
+        ShortcutEditor(keys,dictation);
         var hold=new RadioButton{Content="Hold to talk",IsChecked=holdMode,Margin=new Thickness(8),FontSize=14};
         var toggle=new RadioButton{Content="Press to toggle",IsChecked=!holdMode,Margin=new Thickness(8),FontSize=14};
         var choices=Row();choices.Children.Add(hold);choices.Children.Add(toggle);
@@ -80,6 +90,13 @@ sealed partial class Program {
         keys.Children.Add(choices);
         keys.Children.Add(Text("Saved automatically. Click the floating mic to start or finish.",13,muted));
         content.Children.Add(Card(keys,"#F6F5FF"));
+        var edits=new StackPanel();edits.Children.Add(Text("Edit selected text by voice",17,ink,true));
+        edits.Children.Add(Text("Select text in any editable field, use this shortcut and say what to change, such as “make this shorter”, “turn this into bullet points” or “translate this to English”.",14,muted));
+        ShortcutEditor(edits,voiceEditing);
+        string provider=VoiceEdit.Provider(store);
+        edits.Children.Add(Text(provider==""?"Not ready. Install Qwen in Models, or choose OpenAI or Groq with a key under Settings → Speech → Dictation cleanup.":
+            provider=="Qwen"?"Uses Qwen on this PC, for passages of up to about 350 English words.":"Sends the selected text and your instruction to "+provider+", your cleanup service. Provider charges may apply.",13,muted));
+        content.Children.Add(Card(edits,"#F6F5FF"));
         return;}
         var options=new StackPanel();
         options.Children.Add(Text("Typing and privacy",17,ink,true));

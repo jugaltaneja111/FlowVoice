@@ -35,7 +35,7 @@ class BrowserCheck {
         document.addEventListener('input',()=>{
           if(document.querySelector('textarea').value==='Local sample description'){document.title=t+'-verified';
             setTimeout(()=>{document.querySelector('textarea').value='Local Nemotron description';document.title=t+'-edited';},2500);
-            setTimeout(()=>{document.querySelector('dialog').close();box.innerText='Meet Nemotron today';box.focus();document.title=t+'-rich';},6000);
+            setTimeout(()=>{document.querySelector('dialog').close();box.innerText='Meet Nemotron today';box.focus();getSelection().selectAllChildren(box);document.title=t+'-rich';},6000);
             return;}
           if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
             document.title=t+'-pasted';
@@ -87,6 +87,12 @@ class BrowserCheck {
                 var rich=Desktop.Target(h);
                 if(Desktop.Read(h,description)!=null || rich==null || Desktop.Read(h,rich)?.Contains("Meet Nemotron today")!=true)return 12;
                 Console.WriteLine("Read edited text in a form field and a rich editor");
+                string? chosen=await Desktop.Selection(h,rich,CancellationToken.None);
+                Console.WriteLine("Selection: "+chosen);
+                if(chosen?.Trim()!="Meet Nemotron today" || await Desktop.Insert(h,rich,"Shorter",true,CancellationToken.None)!="Paste sent")return 13;
+                await Task.Delay(300);
+                if(Desktop.Read(h,rich)?.Trim()!="Shorter" || await Desktop.Selection(h,rich,CancellationToken.None)!=null || Clipboard.GetText()!="Previous")return 14;
+                Console.WriteLine("Replaced selected text");
                 Console.WriteLine("Passed multiline paste, clipboard restoration, changed focus and password checks");
                 return 0;
             }

@@ -39,7 +39,7 @@ sealed partial class Program {
         string raw=id==null?"":store.Get("raw:"+id);
         if(raw!="")Input(panel,"ORIGINAL TRANSCRIPT",raw,4).IsReadOnly=true;
         else if(!scratch)panel.Children.Add(Text("This earlier entry contains only the final text.",13,muted));
-        var style=Choice(panel,"WRITING STYLE",Core.Modes,id==null?store.Get("mode","Natural"):store.Get("style:"+id,"Natural"));
+        var style=Choice(panel,"WRITING STYLE",Core.Styles,id==null?store.Get("mode","Natural"):store.Get("style:"+id,"Natural"));
         var output=Input(panel,"EDITABLE TEXT",body,6);
         var target=Choice(panel,"TRANSLATION · LOCAL QWEN",["Original","English","Hindi","Hinglish"],store.Get("translation","Original"));
         var status=Text("Rewrite uses the original when available. Processing · "+store.Get("cleanup","Local"),13,muted);
