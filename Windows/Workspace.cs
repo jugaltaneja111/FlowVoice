@@ -55,7 +55,7 @@ sealed partial class Program {
         Nav("Quit","\uE7E8",Quit);
         var profile=Btn(account??"Account",()=>{page="Settings";settingsTab="Account";Render();});
         profile.Content=Text(account??"Account",12,muted);profile.Padding=new Thickness(3);profile.Margin=new Thickness(0,8,12,0);nav.Children.Add(profile);
-        nav.Children.Add(Text("Windows   /   0.5.1",12,muted));
+        nav.Children.Add(Text("Windows   /   0.5.2",12,muted));
         if(page=="Models"){ModelPage();return;}
         if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
@@ -116,7 +116,7 @@ sealed partial class Program {
         int words=today.Sum(x=>x.body.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length);
         var header=new DockPanel();
         var route=Route.Read(store);
-        var status=Btn((route.Strict?"Offline · ":"")+route.Engine+(route.Engine=="Whisper"?" · "+WhisperPolicy.Label(route.WhisperMode):"")+"  ⌄",()=>Open("Settings"));
+        var status=Btn((route.Strict?"Offline · ":"")+route.Engine+"  ⌄",()=>Open("Settings"));
         status.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(status,Dock.Right);header.Children.Add(status);
         header.Children.Add(Text(scratch?"Scratchpad":notes?"Notetaker":"Dictation",28,ink,true));

@@ -1,8 +1,8 @@
-# FlowVoice Windows 0.5.1 preview
+# FlowVoice Windows 0.5.2 preview
 
 Exit the old version from the tray and install over it. Use the same Google account as before. The first sign-in requires a connection. Saved sessions can reopen offline. This preview keeps history and notes on this PC.
 
-For short greetings, Settings → Speech → Whisper spoken language defaults to English through four seconds, then automatic detection. Choose English or Hindi to lock a language at any duration. Auto-detect every recording restores the previous behaviour. Existing explicit language codes are respected. Very quiet or suspicious short results can be retried or discarded.
+Whisper automatically detects language for all recording lengths when the language code is blank. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
 
 ## First offline run
 

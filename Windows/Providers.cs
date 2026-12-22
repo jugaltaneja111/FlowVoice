@@ -12,14 +12,11 @@ sealed partial class Program {
         box.Children.Add(Text("Speech & privacy",19,ink,true));
         var plan=Route.Read(store);
         var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs","Whisper","Parakeet"],plan.Engine);
-        var whisper=Choice(box,"WHISPER SPOKEN LANGUAGE",WhisperPolicy.Choices,plan.WhisperMode);
-        box.Children.Add(Text("Choose Hindi for short Hindi phrases or Auto for other languages. Translation is a separate setting.",13,muted));
         var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None","Whisper","Parakeet"],plan.Backup);
-        var lang=Input(box,"LANGUAGE CODE · ELEVENLABS OR CUSTOM WHISPER · BLANK FOR AUTO",store.Get("language"));
         var strict=new CheckBox{Content="Strict offline processing · block cloud audio and text",IsChecked=plan.Strict,Margin=new Thickness(6)};
         var gpu=new CheckBox{Content="Use Vulkan for Qwen when available · CPU fallback",IsChecked=plan.Gpu && VulkanLoader,IsEnabled=VulkanLoader,Margin=new Thickness(6)};
         box.Children.Add(strict);box.Children.Add(gpu);
-        box.Children.Add(Text("Account sign-in and explicit model downloads still need internet. Parakeet does not support Hindi.",13,muted));
+        box.Children.Add(Text("Account sign-in and explicit model downloads still need internet. Parakeet does not support Hindi. Leave language blank for mixed speech.",13,muted));
         content.Children.Add(Card(box));box=new StackPanel();
         box.Children.Add(Text("Transcription  ·  ElevenLabs",18,ink,true));
         box.Children.Add(Text("Only ElevenLabs mode sends audio to the selected ElevenLabs region. Use the region assigned to your key.",13,muted));
@@ -33,7 +30,7 @@ sealed partial class Program {
         var region=Choice(box,"API REGION",SpeechOptions.Regions,speech.Region);
         var model=Choice(box,"SCRIBE MODEL · SELECT OR TYPE",["scribe_v3","scribe_v2"],speech.Model);
         model.IsEditable=true;model.Text=speech.Model;
-
+        var lang=Input(box,"LANGUAGE CODE · BLANK FOR AUTO, EN OR HI FOR EXAMPLE",speech.Language);
         var status=Text("",13,muted);
         box.Children.Add(Btn("Check ElevenLabs account",async ()=>{
             status.Text="Checking…";
@@ -70,7 +67,6 @@ sealed partial class Program {
             if((name=="OpenAI" && (open.Password.Trim()=="" || om.Text.Trim()=="")) ||
                (name=="Groq" && (groq.Password.Trim()=="" || gm.Text.Trim()==""))){
                 MessageBox.Show("Supply a key and model for the selected provider or choose Local.");return false;}
-            store.Put("whisper-language",(string)whisper.SelectedItem);
             store.Put("engine",primary);store.Put("backup",second);store.Put("translation",language);
             store.Put("offline",offline?"yes":"no");store.Put("vulkan",gpu.IsChecked==true?"yes":"no");
             store.Put("key",api.Password.Trim());store.Put("region",(string)region.SelectedItem);

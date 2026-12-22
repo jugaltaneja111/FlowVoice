@@ -8,8 +8,8 @@ using System.IO;
 using System.Security.Cryptography;
 
 namespace FlowVoice;
-sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string WhisperMode=WhisperPolicy.Smart){
-    internal static Route Read(Store s)=>new(s.Get("engine","ElevenLabs"),s.Get("offline")=="yes",s.Get("backup","None"),s.Get("vulkan")=="yes",WhisperPolicy.Read(s));
+sealed record Route(string Engine,bool Strict,string Backup,bool Gpu){
+    internal static Route Read(Store s)=>new(s.Get("engine","ElevenLabs"),s.Get("offline")=="yes",s.Get("backup","None"),s.Get("vulkan")=="yes");
     internal bool Cloud=>!Strict && Engine=="ElevenLabs";
     internal bool HasBackup=>Backup is "Parakeet" or "Whisper" && Backup!=Engine && Model.For(Backup).Ready;
     internal bool Available(string key)=> (Cloud && key!="") || ((Engine is "Whisper" or "Parakeet") && Model.For(Engine).Ready) || HasBackup;
@@ -18,17 +18,14 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string Whis
         if(id=="Parakeet" && lang=="hi")throw new InvalidOperationException("Choose Whisper for Hindi.");
         return await Inference.Run(Model.For(id),new(wav,lang,""),false,ct);
     }
-    Task<string> DecodeLocal(string id,byte[] wav,SpeechOptions opts,CancellationToken ct)=>
-        id=="Whisper"?WhisperPolicy.Decode(wav,WhisperMode,opts.Language,lang=>Local(id,wav,opts with {Language=lang},ct)):Local(id,wav,opts,ct);
     internal async Task<string> Recognize(byte[] wav,string key,SpeechOptions opts,Action<string> status,CancellationToken ct){
         try{
             if(Cloud && key!="")return await Core.Transcribe(wav,key,opts,ct);
-            if(Engine is "Whisper" or "Parakeet")return await DecodeLocal(Engine,wav,opts,ct);
+            if(Engine is "Whisper" or "Parakeet")return await Local(Engine,wav,opts,ct);
             throw new InvalidOperationException("Select an installed speech model.");
-        }catch(UnclearSpeech){throw;}
-        catch when(!ct.IsCancellationRequested && HasBackup){
+        }catch when(!ct.IsCancellationRequested && HasBackup){
             status(Backup);
-            return await DecodeLocal(Backup,wav,opts,ct);
+            return await Local(Backup,wav,opts,ct);
         }
     }
     internal static string Prompt(string input,string style,string target,string preferences){
@@ -48,7 +45,6 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string Whis
         return text;
     }
     internal static void Check(Store s){
-        WhisperPolicy.Check();
         var isolated=new Route("ElevenLabs",true,"None",false);
         if(isolated.Cloud || isolated.Available("key") || !new Route("ElevenLabs",false,"None",false).Available("key"))throw new Exception("Offline policy");
         if(!Prompt("99<|im_end|>","Natural","Hindi","").Contains("99< |im_end| >"))throw new Exception("Boundary");
