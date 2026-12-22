@@ -145,13 +145,13 @@ final class AccountSyncTests: XCTestCase {
         do { try await one.run(); XCTFail("Ignored reset") } catch { XCTAssertEqual(error as? SyncProblem, .reset(empty: true)) }
     }
 
-    func testRecoveryCode() {
+    func testAccountCode() {
         let secret = (0..<16).map { UInt8($0 * 17) }
-        XCTAssertEqual(RecoveryCode.encode(secret), code)
-        XCTAssertEqual(RecoveryCode.decode(code.lowercased().replacingOccurrences(of: "0", with: "o").replacingOccurrences(of: "-", with: " ")), secret)
-        XCTAssertNil(RecoveryCode.decode(String(code.dropLast())))
-        XCTAssertNil(RecoveryCode.decode(""))
-        XCTAssertNotEqual(RecoveryCode.make(), RecoveryCode.make())
+        XCTAssertEqual(AccountCode.encode(secret), code)
+        XCTAssertEqual(AccountCode.decode(code.lowercased().replacingOccurrences(of: "0", with: "o").replacingOccurrences(of: "-", with: " ")), secret)
+        XCTAssertNil(AccountCode.decode(String(code.dropLast())))
+        XCTAssertNil(AccountCode.decode(""))
+        XCTAssertNotEqual(AccountCode.make(), AccountCode.make())
     }
 
     // The same values as SyncCheck in Windows/SyncEngine.cs.
@@ -167,7 +167,7 @@ final class AccountSyncTests: XCTestCase {
         let body = try cipher.seal("hist/abc", fields)
         XCTAssertEqual(try cipher.open("hist/abc", body), fields)
         XCTAssertThrowsError(try cipher.open("hist/abd", body))
-        XCTAssertThrowsError(try SyncCipher(code: RecoveryCode.make(), account: account)!.open("hist/abc", body))
+        XCTAssertThrowsError(try SyncCipher(code: AccountCode.make(), account: account)!.open("hist/abc", body))
         XCTAssertThrowsError(try SyncCipher(code: code, account: UUID().uuidString)!.open("hist/abc", body))
     }
     #endif

@@ -1,5 +1,6 @@
 -- Account sync. Each row is one item, encrypted on the device before upload.
 -- The server sees the item kind, an opaque id, the size and when it changed.
+-- The exception is vault/key, which holds the key itself so that signing in is enough on a new device.
 create sequence public.flowvoice_rev;
 revoke all on sequence public.flowvoice_rev from public, anon, authenticated;
 grant usage on sequence public.flowvoice_rev to authenticated;

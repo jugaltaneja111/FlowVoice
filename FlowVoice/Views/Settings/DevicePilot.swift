@@ -101,7 +101,9 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
                     }
                     try self.save(result)
                     self.message = ""
-                    if AccountSync.shared.linked { Task { await AccountSync.shared.now() } }
+                    Task {
+                        if AccountSync.shared.linked { await AccountSync.shared.now() } else { await AccountSync.shared.connect(create: false) }
+                    }
                 } catch { self.message = "Sign-in failed. Try again." }
             }
         }

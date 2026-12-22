@@ -128,7 +128,7 @@ sealed partial class Program {
         }catch(UnauthorizedAccessException){syncMessage="Use the Google account linked to this PC.";}
         catch{token=account=null;syncMessage="Sign-in failed or cancelled. Try again.";}
         finally{syncing=false;if(!exiting && page=="Settings")Render();}
-        if(done && Linked)SyncNow();
+        if(done){if(Linked)SyncNow();else Connect(false);}
     }
     // A client signed in for the current account. Renews the session when it is about to end.
     async Task<HttpClient> Authorized(CancellationToken ct){

@@ -9,6 +9,10 @@ import FlowVoiceCore
         return try JSONDecoder().decode([CloudRow].self, from: data)
     }
     func vault() async throws -> CloudRow? { try await rows("id=eq." + SyncEngine.vaultID).first }
+    func key() async throws -> String? {
+        guard let row = try await rows("id=eq." + SyncEngine.keyID).first, !row.deleted else { return nil }
+        return row.body
+    }
     func pull(after: Int64) async throws -> [CloudRow] { try await rows("rev=gt.\(after)&order=rev&limit=100") }
     func push(_ changes: [CloudChange]) async throws -> [String: Int64] {
         struct Saved: Decodable { let id: String; let rev: Int64? }
@@ -22,7 +26,7 @@ import FlowVoiceCore
     static let shared = AccountSync()
     @Published var message = ""
     @Published private(set) var working = false
-    @Published private(set) var needsCode = false
+    @Published private(set) var noKey = false
     @Published private(set) var missing = 0
     @Published private(set) var linked: Bool
     /// Goes up when synced changes arrive.
@@ -31,6 +35,8 @@ import FlowVoiceCore
     private let cloud = RestCloud()
     private let store = KeychainSecretStore(service: "com.jugaltaneja.flowvoice.session")
     private let codeAccount = "sync-code"
+    private static let sharedKey = "sync-key-shared"
+    private var rejoin = false
     private let stateFile = URL.applicationSupportDirectory.appendingPathComponent("FlowVoiceSync.dat")
     private var engine: SyncEngine?
     private var side: PhoneSyncSide?
@@ -38,7 +44,7 @@ import FlowVoiceCore
 
     init() { linked = FileManager.default.fileExists(atPath: stateFile.path) }
 
-    var code: String? { try? store.get(account: codeAccount) }
+    private var code: String? { try? store.get(account: codeAccount) }
 
     private func cipher(_ code: String) throws -> SyncCipher {
         guard let owner = DevicePilot.shared.owner else { throw URLError(.userAuthenticationRequired) }
@@ -55,11 +61,12 @@ import FlowVoiceCore
         try store.set(code, account: codeAccount)
         try PhoneSyncSide(model: model, context: context, cipher: cipher, stateFile: stateFile).save(SyncState(vault: vault))
         engine = nil
-        linked = true; needsCode = false; missing = 0
+        linked = true; noKey = false; missing = 0
     }
     private func forget() {
         try? FileManager.default.removeItem(at: stateFile)
         try? store.delete(account: codeAccount)
+        UserDefaults.standard.removeObject(forKey: Self.sharedKey)
         engine = nil
         linked = false; missing = 0
     }
@@ -72,6 +79,13 @@ import FlowVoiceCore
             engine = SyncEngine(cloud: cloud, side: side, cipher: cipher, state: try PhoneSyncSide.loadState(stateFile, cipher))
             self.side = side
         }
+        // Accounts started by 2.1.0 do not hold their key yet.
+        if !UserDefaults.standard.bool(forKey: Self.sharedKey), let code {
+            if let vault = try await cloud.vault(), (try? cipher(code).open(vault.id, vault.body)) != nil, try await cloud.key() == nil {
+                _ = try await cloud.push([CloudChange(id: SyncEngine.keyID, body: code, deleted: false, base: 0)])
+            }
+            UserDefaults.standard.set(true, forKey: Self.sharedKey)
+        }
         side?.patience = quiet ? 5 : 40
         if try await engine!.run(allowManyDeletions: allowManyDeletions) { arrivals += 1 }
         missing = 0
@@ -81,16 +95,19 @@ import FlowVoiceCore
         guard !working, DevicePilot.shared.owner != nil else { return }
         working = true
         if !quiet { message = start }
-        defer { working = false }
+        defer {
+            working = false
+            if rejoin { rejoin = false; Task { await connect(create: false) } }
+        }
         do { try await work() }
         catch let problem as SyncProblem {
             engine = nil
             switch problem {
             case .reset(let empty):
                 forget()
-                needsCode = !empty
+                rejoin = !empty
                 message = empty ? "The account copy was deleted on another device. Data on this iPhone is unchanged. Turn on sync to start again."
-                    : "Sync was restarted on another device. Enter the new recovery code."
+                    : "Sync was restarted on another device. Connecting again…"
             case .manyDeletions(let count):
                 missing = count
                 message = "\(count) items are missing on this iPhone. Choose what to do before sync continues."
@@ -121,43 +138,31 @@ import FlowVoiceCore
     }
     func now() async { await perform("Syncing…") { try await self.exchange() } }
 
-    /// The first device creates the recovery code. Later devices ask for it once.
-    func start() async {
+    /// The first device creates the account key. Later devices read it after signing in.
+    func connect(create: Bool) async {
         await perform("Checking your account…") {
-            if let vault = try await self.cloud.vault() {
-                // A reinstalled app can still have its code.
-                if let old = self.code, (try? self.cipher(old).open(vault.id, vault.body)) != nil {
-                    try self.link(old, vault.rev)
+            for _ in 0..<2 {
+                if let vault = try await self.cloud.vault() {
+                    // An app that was reinstalled can still have the key.
+                    let known = self.code.flatMap { old in (try? self.cipher(old).open(vault.id, vault.body)) == nil ? nil : old }
+                    let shared = known == nil ? try await self.cloud.key() : known
+                    guard let code = shared else {
+                        self.noKey = true
+                        self.message = "Your account was set up by an earlier version. Update FlowVoice on the device that already syncs, open it once, then choose Try again here."
+                        return
+                    }
+                    _ = try self.cipher(code).open(vault.id, vault.body)
+                    try self.link(code, vault.rev)
                     return try await self.exchange()
                 }
-                self.needsCode = true
-                self.message = "Your account already has data. Enter the recovery code from your other device."
-                return
+                self.noKey = false
+                guard create else { self.message = ""; return }
+                let code = AccountCode.make()
+                let check = try self.cipher(code).seal(SyncEngine.vaultID, ["check": "flowvoice"])
+                // Saved together, so an account never has data without its key. If another device was first, use its key.
+                _ = try await self.cloud.push([CloudChange(id: SyncEngine.vaultID, body: check, deleted: false, base: 0),
+                                               CloudChange(id: SyncEngine.keyID, body: code, deleted: false, base: 0)])
             }
-            let code = RecoveryCode.make()
-            let body = try self.cipher(code).seal(SyncEngine.vaultID, ["check": "flowvoice"])
-            let saved = try await self.cloud.push([CloudChange(id: SyncEngine.vaultID, body: body, deleted: false, base: 0)])
-            guard let rev = saved[SyncEngine.vaultID] else {
-                self.needsCode = true
-                self.message = "Another device just turned on sync. Enter its recovery code."
-                return
-            }
-            try self.link(code, rev)
-            try await self.exchange()
-        }
-    }
-    func join(_ typed: String) async {
-        await perform("Checking the code…") {
-            guard let secret = RecoveryCode.decode(typed) else { self.message = "Check the code. It has 26 letters and numbers."; return }
-            guard let vault = try await self.cloud.vault() else {
-                self.needsCode = false
-                self.message = "Your account is empty. Turn on sync to start."
-                return
-            }
-            let code = RecoveryCode.encode(secret)
-            guard (try? self.cipher(code).open(vault.id, vault.body)) != nil else { self.message = "That code does not match this account."; return }
-            try self.link(code, vault.rev)
-            try await self.exchange()
         }
     }
     func bringBack() async {
@@ -177,7 +182,7 @@ import FlowVoiceCore
         await perform("Deleting…") {
             try await self.cloud.wipe()
             self.forget()
-            self.needsCode = false
+            self.noKey = false
             self.message = "Your account copy is deleted. Data on this iPhone is unchanged."
         }
     }
@@ -186,8 +191,6 @@ import FlowVoiceCore
 struct AccountSyncPanel: View {
     @ObservedObject var pilot: DevicePilot
     @ObservedObject private var sync = AccountSync.shared
-    @State private var typed = ""
-    @State private var showCode = false
     @State private var confirmWipe = false
 
     var body: some View {
@@ -216,27 +219,18 @@ struct AccountSyncPanel: View {
     }
 
     @ViewBuilder private var controls: some View {
-        if sync.needsCode {
-            TextField("Recovery code", text: $typed)
-                .textInputAutocapitalization(.characters).autocorrectionDisabled().font(.body.monospaced())
-            Button("Connect this iPhone") { Task { await sync.join(typed); if sync.linked { typed = "" } } }
-            Button("I lost my code", role: .destructive) { confirmWipe = true }
+        if sync.noKey, !sync.linked {
+            Button("Try again") { Task { await sync.connect(create: true) } }
+            Button("Delete account copy and start over", role: .destructive) { confirmWipe = true }
         } else if !sync.linked {
-            Text("Sync keeps your API keys, settings, dictionary, snippets, history, notes and meeting text the same on every device you sign in to. Everything is encrypted on this iPhone first, so only your devices can read it. Recordings, the speech engine choice and language stay on each device. Deleting an item deletes it on all of them.")
+            Text("Sync keeps your API keys, settings, dictionary, snippets, history, notes and meeting text the same on every device you sign in to. Everything is encrypted on this iPhone first, and only your Google sign-in opens it. Recordings, the speech engine choice and language stay on each device. Deleting an item deletes it on all of them.")
                 .font(.footnote).foregroundStyle(.secondary)
-            Button("Turn on sync") { Task { await sync.start(); showCode = sync.linked } }
+            Button("Turn on sync") { Task { await sync.connect(create: true) } }
         } else if sync.missing > 0 {
             Button("Bring them back") { Task { await sync.bringBack() } }
             Button("Delete them everywhere", role: .destructive) { Task { await sync.deleteEverywhere() } }
         } else {
-            if showCode, let code = sync.code {
-                Text(code).font(.body.monospaced()).textSelection(.enabled)
-                Text("Save this somewhere safe. You need it once on each new device. If you lose it and all your devices, the account copy cannot be opened.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Copy code") { UIPasteboard.general.string = code }
-            }
             Button("Sync now") { Task { await sync.now() } }
-            Button(showCode ? "Hide code" : "Show recovery code") { showCode.toggle() }
             Button("Stop on this iPhone") { sync.stop() }
             Button("Delete account copy", role: .destructive) { confirmWipe = true }
         }

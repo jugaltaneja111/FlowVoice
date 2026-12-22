@@ -70,6 +70,7 @@ public enum SyncProblem: Error, Equatable {
 
 @MainActor public final class SyncEngine {
     public nonisolated static let vaultID = "vault/check"
+    public nonisolated static let keyID = "vault/key"
     private let cloud: SyncCloud, side: SyncSide, cipher: SyncSealing
     private var state: SyncState
 
@@ -198,8 +199,9 @@ public enum SyncProblem: Error, Equatable {
     }
 }
 
-/// The code a person saves once and enters on each new device. The server never receives it.
-public enum RecoveryCode {
+/// The secret everything is encrypted with. It is kept in the account (`keyID`), readable only after
+/// signing in, so signing in is all a new device needs.
+public enum AccountCode {
     private static let alphabet = Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
 
     public static func make() -> String {
@@ -239,13 +241,13 @@ public enum RecoveryCode {
 #if canImport(CryptoKit)
 import CryptoKit
 
-/// Everything is encrypted on the device with a key made from the recovery code.
+/// Everything is encrypted on the device with a key made from the account code.
 public struct SyncCipher: SyncSealing {
     private let key: SymmetricKey, names: SymmetricKey
     private let owner: String
 
     public init?(code: String, account: String) {
-        guard let secret = RecoveryCode.decode(code) else { return nil }
+        guard let secret = AccountCode.decode(code) else { return nil }
         let owner = account.lowercased()
         func derive(_ purpose: String) -> SymmetricKey {
             HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: secret), salt: Data("FlowVoice sync v1".utf8),

@@ -1,4 +1,4 @@
-# FlowVoice Windows 0.7.0 preview
+# FlowVoice Windows 0.7.1 preview
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. History and notes stay on this PC.
 

@@ -31,6 +31,7 @@ sealed class RestCloud : ICloud {
         using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
         return doc.RootElement.EnumerateArray().Select(r=>new CloudRow(r.GetProperty("id").GetString()!,r.GetProperty("body").GetString()!,r.GetProperty("deleted").GetBoolean(),r.GetProperty("rev").GetInt64())).ToArray();
     }
+    internal async Task<CloudRow?> Key(CancellationToken ct)=>(await Rows("id=eq."+SyncEngine.KeyId,ct)).FirstOrDefault() is {Deleted:false} row?row:null;
     public async Task<CloudRow?> Vault(CancellationToken ct)=>(await Rows("id=eq."+SyncEngine.VaultId,ct)).FirstOrDefault();
     public Task<CloudRow[]> Pull(long after,CancellationToken ct)=>Rows("rev=gt."+after+"&order=rev&limit=100",ct);
     public async Task<Dictionary<string,long?>> Push(CloudChange[] changes,CancellationToken ct){
@@ -173,13 +174,13 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
 
 sealed partial class Program {
     readonly RestCloud rest=new();SyncEngine? engine;CancellationToken syncStop;
-    bool needCode,showCode;int missing;
+    bool noKey,rejoin;int missing;
     DateTime nextSync=DateTime.MinValue;long sentVersion=-1;
     bool Linked=>store.Get("sync-code")!="";
-    void Forget(){store.Put("sync-code","");store.Put("sync-state","");engine=null;missing=0;showCode=false;}
+    void Forget(){store.Put("sync-code","");store.Put("sync-state","");store.Put("sync-shared","");engine=null;missing=0;}
     void Link(string code,long vault){
         store.Put("sync-state",JsonSerializer.Serialize(new SyncState{Vault=vault}));store.Put("sync-code",code);
-        engine=null;needCode=false;missing=0;
+        engine=null;noKey=false;missing=0;
     }
     // Wait while something is open that would overwrite what sync brings in.
     async Task SafeToApply(CancellationToken ct){
@@ -188,6 +189,12 @@ sealed partial class Program {
     }
     async Task Exchange(RestCloud cloud,CancellationToken ct,bool allowManyDeletions=false){
         syncStop=ct;
+        // Accounts started by 0.7.0 do not hold their key yet.
+        if(store.Get("sync-shared")!="yes"){
+            if(await cloud.Vault(ct) is {} vault && vault.Rev==JsonSerializer.Deserialize<SyncState>(store.Get("sync-state","{}"))!.Vault && await cloud.Key(ct)==null)
+                await cloud.Push([new(SyncEngine.KeyId,store.Get("sync-code"),false,0)],ct);
+            store.Put("sync-shared","yes");
+        }
         if(engine==null){
             var cipher=new SyncCipher(store.Get("sync-code"),saved!.Owner);
             engine=new SyncEngine(cloud,new WindowsSide(store,cipher,()=>SafeToApply(syncStop)),cipher,JsonSerializer.Deserialize<SyncState>(store.Get("sync-state","{}"))!);
@@ -208,54 +215,57 @@ sealed partial class Program {
             nextSync=DateTime.UtcNow.AddMinutes(1);
         }
         catch(SyncReset e){
-            if(!exiting)Forget();needCode=!e.Empty;
-            syncMessage=e.Empty?"The account copy was deleted on another device. Data on this PC is unchanged. Turn on sync to start again.":"Sync was restarted on another device. Enter the new recovery code.";
+            if(!exiting)Forget();rejoin=!e.Empty;
+            syncMessage=e.Empty?"The account copy was deleted on another device. Data on this PC is unchanged. Turn on sync to start again.":"Sync was restarted on another device. Connecting again…";
         }
         catch(SyncManyDeletions e){missing=e.Count;syncMessage=e.Count+" items are missing on this PC. Choose what to do before sync continues.";}
-        catch(CryptographicException){engine=null;syncMessage="Some account data could not be read with this recovery code. Nothing was changed.";nextSync=DateTime.UtcNow.AddMinutes(10);}
+        catch(CryptographicException){engine=null;syncMessage="Some account data could not be read on this PC. Nothing was changed.";nextSync=DateTime.UtcNow.AddMinutes(10);}
         catch(UnauthorizedAccessException){syncMessage="Session ended. Sign in again to sync.";}
         catch(Exception e){
             if(!exiting && e is HttpRequestException{StatusCode:HttpStatusCode.Unauthorized} && saved!=null)saved=saved with{Until=0};
             engine=null;syncMessage="Sync could not finish. Your data is safe on this PC and FlowVoice will try again.";nextSync=DateTime.UtcNow.AddMinutes(3);
         }
         finally{syncing=false;if(!exiting && page=="Settings" && settingsTab=="Account")Render();}
+        if(rejoin && !exiting){rejoin=false;Connect(false);}
     }
     void AutoSync(){
         if(syncing || !SignedIn || missing>0 || DateTime.UtcNow<nextSync && (sentVersion==store.Version || DateTime.UtcNow<nextSync.AddSeconds(-55)) || !Linked)return;
         Cloudwork("",true,(cloud,ct)=>Exchange(cloud,ct));
     }
     void SyncNow()=>Cloudwork("Syncing…",false,(cloud,ct)=>Exchange(cloud,ct));
-    // The first device creates the recovery code. Later devices ask for it once.
-    void StartSync()=>Cloudwork("Checking your account…",false,async (cloud,ct)=>{
-        if(await cloud.Vault(ct)!=null){needCode=true;syncMessage="Your account already has data. Enter the recovery code from your other device.";return;}
-        string code=SyncCipher.NewCode();
-        var cipher=new SyncCipher(code,saved!.Owner);
-        var made=await cloud.Push([new(SyncEngine.VaultId,cipher.Seal(SyncEngine.VaultId,new Dictionary<string,string>{["check"]="flowvoice"}),false,0)],ct);
-        if(made[SyncEngine.VaultId] is not {} rev){needCode=true;syncMessage="Another device just turned on sync. Enter its recovery code.";return;}
-        Link(code,rev);showCode=true;Render();
-        await Exchange(cloud,ct);
-    });
-    void JoinSync(string code)=>Cloudwork("Checking the code…",false,async (cloud,ct)=>{
-        if(SyncCipher.Decode(code)==null){syncMessage="Check the code. It has 26 letters and numbers.";return;}
-        var vault=await cloud.Vault(ct);
-        if(vault==null){needCode=false;syncMessage="Your account is empty. Turn on sync to start.";return;}
-        try{new SyncCipher(code,saved!.Owner).Open(vault.Id,vault.Body);}
-        catch(CryptographicException){syncMessage="That code does not match this account.";return;}
-        Link(SyncCipher.Encode(SyncCipher.Decode(code)!),vault.Rev);
-        await Exchange(cloud,ct);
+    // The first device creates the account key. Later devices read it after signing in.
+    void StartSync()=>Connect(true);
+    void Connect(bool create)=>Cloudwork("Checking your account…",false,async (cloud,ct)=>{
+        for(int attempt=0;attempt<2;attempt++){
+            if(await cloud.Vault(ct) is {} vault){
+                var key=await cloud.Key(ct);
+                if(key==null){
+                    noKey=true;syncMessage="Your account was set up by an earlier version. Update FlowVoice on the device that already syncs, open it once, then choose Try again here.";return;
+                }
+                if(SyncCipher.Decode(key.Body)==null)throw new CryptographicException();
+                new SyncCipher(key.Body,saved!.Owner).Open(vault.Id,vault.Body);
+                Link(key.Body,vault.Rev);
+                await Exchange(cloud,ct);return;
+            }
+            noKey=false;
+            if(!create){syncMessage="";return;}
+            string code=SyncCipher.NewCode();
+            var check=new SyncCipher(code,saved!.Owner).Seal(SyncEngine.VaultId,new Dictionary<string,string>{["check"]="flowvoice"});
+            // Saved together, so an account never has data without its key. If another device was first, use its key.
+            await cloud.Push([new(SyncEngine.VaultId,check,false,0),new(SyncEngine.KeyId,code,false,0)],ct);
+        }
     });
     void WipeAccount(){
         if(MessageBox.Show("Delete everything FlowVoice stored in your account? Data on each device stays. Other devices stop syncing.","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        Cloudwork("Deleting…",false,async (cloud,ct)=>{await cloud.Wipe(ct);Forget();needCode=false;syncMessage="Your account copy is deleted. Data on this PC is unchanged.";});
+        Cloudwork("Deleting…",false,async (cloud,ct)=>{await cloud.Wipe(ct);Forget();noKey=false;syncMessage="Your account copy is deleted. Data on this PC is unchanged.";});
     }
     void SyncPanel(StackPanel box){
         var buttons=new WrapPanel{IsEnabled=!syncing};
-        if(needCode){
-            var code=Input(box,"RECOVERY CODE","");
-            buttons.Children.Add(Btn("Connect this PC",()=>JoinSync(code.Text),true));
-            buttons.Children.Add(Btn("I lost my code",WipeAccount));
+        if(noKey && !Linked){
+            buttons.Children.Add(Btn("Try again",StartSync,true));
+            buttons.Children.Add(Btn("Delete account copy and start over",WipeAccount));
         }else if(!Linked){
-            box.Children.Add(Text("Sync keeps your API keys, settings, dictionary, snippets, history, notes and meeting text the same on every device you sign in to. Everything is encrypted on this PC first, so only your devices can read it. Recordings, the speech engine choice and shortcuts stay on each device. Deleting an item deletes it on all of them.",14,muted));
+            box.Children.Add(Text("Sync keeps your API keys, settings, dictionary, snippets, history, notes and meeting text the same on every device you sign in to. Everything is encrypted on this PC first, and only your Google sign-in opens it. Recordings, the speech engine choice and shortcuts stay on each device. Deleting an item deletes it on all of them.",14,muted));
             buttons.Children.Add(Btn("Turn on sync",StartSync,true));
         }else if(missing>0){
             buttons.Children.Add(Btn("Bring them back",()=>Cloudwork("Restoring…",false,async (cloud,ct)=>{
@@ -264,13 +274,7 @@ sealed partial class Program {
                 await Exchange(cloud,ct);}),true));
             buttons.Children.Add(Btn("Delete them everywhere",()=>Cloudwork("Syncing…",false,(cloud,ct)=>Exchange(cloud,ct,true))));
         }else{
-            if(showCode){
-                var code=Input(box,"RECOVERY CODE · SAVE THIS SOMEWHERE SAFE",store.Get("sync-code"));code.IsReadOnly=true;
-                box.Children.Add(Text("You need it once on each new device. If you lose it and all your devices, the account copy cannot be opened.",13,muted));
-                buttons.Children.Add(Btn("Copy code",()=>Copy(store.Get("sync-code"))));
-            }
             buttons.Children.Add(Btn("Sync now",SyncNow,true));
-            buttons.Children.Add(Btn(showCode?"Hide code":"Show recovery code",()=>{showCode=!showCode;Render();}));
             buttons.Children.Add(Btn("Stop on this PC",()=>{Forget();syncMessage="Sync is off on this PC. Your data stays here and in your account.";Render();}));
             buttons.Children.Add(Btn("Delete account copy",WipeAccount));
         }

@@ -13,7 +13,8 @@ namespace FlowVoice;
 // Items are flat text fields. Each device remembers what it last agreed with the account, so it can
 // tell its own edits from edits made elsewhere.
 
-// Everything is encrypted here with a key made from the recovery code. The server never receives the code.
+// Everything is encrypted here with a key made from the account code. The code is kept in the account
+// (KeyId), readable only after signing in, so signing in is all a new device needs.
 sealed class SyncCipher {
     const string Alphabet="0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     readonly byte[] key,names;readonly string owner;
@@ -95,12 +96,12 @@ sealed class SyncState {
     public string Kinds{get;set;}="";
     public Dictionary<string,Seen> Items{get;set;}=[];
 }
-// Sync was reset from another device, so this one needs the new recovery code.
+// Sync was reset from another device, so this one has to connect again.
 sealed class SyncReset(bool empty) : Exception{internal bool Empty=>empty;}
 sealed class SyncManyDeletions(int count) : Exception{internal int Count=>count;}
 
 sealed class SyncEngine(ICloud cloud,ISyncSide side,SyncCipher cipher,SyncState state) {
-    internal const string VaultId="vault/check";
+    internal const string VaultId="vault/check",KeyId="vault/key";
     long synced=-1;
     bool Known(string id)=>state.Items.TryGetValue(id,out var s) && s.Fields!=null;
     static string Value(Dictionary<string,string>? f,string key)=>f!=null && f.TryGetValue(key,out var v)?v:"";
