@@ -191,9 +191,9 @@ extension OfflineModelStore: URLSessionDownloadDelegate {
     }
 
     // The temporary file exists only until this returns, so it is checked and moved here.
+    // A resumed download can answer 206, so only the checksum decides.
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let file = OfflineModel.files.first(where: { $0.path == downloadTask.taskDescription }),
-              (downloadTask.response as? HTTPURLResponse)?.statusCode == 200,
               FileManager.default.fileExists(atPath: Self.incoming.path),
               (try? OfflineSpeechModel.sha256(location)) == file.sha256 else { return }
         let place = Self.incoming.appendingPathComponent(file.path)
