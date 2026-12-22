@@ -45,7 +45,7 @@ sealed partial class Program {
         var status=Text("Rewrite uses the original when available. Processing · "+store.Get("cleanup","Local"),13,muted);
         panel.Children.Add(status);
         var actions=new WrapPanel();panel.Children.Add(actions);
-        var cancel=new CancellationTokenSource();
+        var cancel=new CancellationTokenSource();bool rewritten=false;Learner.Fix[] fixes=[];
         w.Closed+=(_,_)=>cancel.Cancel();
         actions.Children.Add(Btn("Preview rewrite",async ()=>{
             string input=raw!=""?raw:output.Text;
@@ -57,7 +57,7 @@ sealed partial class Program {
                 }
                 var result=await Writing.Clean(store,input,(string)style.SelectedItem,cancel.Token,(string)target.SelectedItem);
                 if(cancel.IsCancellationRequested)return;
-                output.Text=result.Text;status.Text=result.Fallback?"AI unavailable. Showing local formatting.":"Preview only. Save to keep changes.";
+                rewritten=true;output.Text=result.Text;status.Text=result.Fallback?"AI unavailable. Showing local formatting.":"Preview only. Save to keep changes.";
             }catch{status.Text="Unable to rewrite. Your entry is unchanged.";}
             finally{actions.IsEnabled=target.IsEnabled=style.IsEnabled=output.IsEnabled=true;}
         }));
@@ -71,9 +71,11 @@ sealed partial class Program {
             if(string.IsNullOrWhiteSpace(output.Text)){status.Text="Enter some text first.";return;}
             store.SaveText(output.Text,null,(string)style.SelectedItem,scratch,id);
             if(id!=null && last==body && !scratch)last=output.Text;
+            if(id!=null && !rewritten && Learning)fixes=Learner.Fixes(body,body,output.Text)??[];
             w.Close();
         },true));
         Present(w);
+        if(fixes.Length>0)Learn(fixes);
     }
     static string Trigger(string row)=>row.Split('=',2)[0].Trim();
     static string Expansion(string row)=>row.Contains('=')?row[(row.IndexOf('=')+1)..].Trim():"";
@@ -81,6 +83,7 @@ sealed partial class Program {
     void Rules(string key){
         bool dict=key=="Dictionary";
         var lines=store.Get(key).Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(x=>!string.IsNullOrWhiteSpace(x)).ToArray();
+        var learned=dict?Learned:[];
         void Edit(int index){
             var body=new StackPanel();
             var w=Editor((index<0?"Add ":"Edit ")+(dict?"correction":"snippet"),body);
@@ -93,6 +96,8 @@ sealed partial class Program {
                 if(term=="" || term.Contains('=') || replacement=="" || (term+replacement).IndexOfAny(['\r','\n'])>=0){
                     status.Text="Enter a single line in each field. Avoid = in the spoken phrase.";return;}
                 if(Duplicate(lines,index,term)){status.Text="That phrase already exists. Edit its entry instead.";return;}
+                // An entry edited by hand is no longer changed by learning.
+                if(index>=0 && dict)store.Put("learned",string.Join("\n",learned.Where(x=>!x.Equals(Trigger(current),StringComparison.OrdinalIgnoreCase))));
                 var next=lines.ToList();string line=term+"="+replacement;
                 if(index<0)next.Add(line);else next[index]=line;
                 store.Put(key,string.Join("\n",next));w.Close();
@@ -118,7 +123,12 @@ sealed partial class Program {
                     store.Put(key,string.Join("\n",lines.Where((_,j)=>j!=index)));Render();
                 }));
                 DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
-                var pair=new StackPanel();pair.Children.Add(Text(Trigger(line),16,ink,true));pair.Children.Add(Text(Expansion(line),14,muted));
+                var pair=new StackPanel();
+                bool term=dict && Trigger(line)==Expansion(line);
+                pair.Children.Add(Text(Trigger(line),16,ink,true));
+                string note=term?"Spelling hint for ElevenLabs":Expansion(line);
+                if(dict && learned.Contains(Trigger(line),StringComparer.OrdinalIgnoreCase))note+="   ·   Learned from a correction";
+                pair.Children.Add(Text(note,14,muted));
                 row.Children.Add(pair);rows.Children.Add(Card(row));
             }
             if(rows.Children.Count==0)rows.Children.Add(Text(lines.Length==0?(dict?"Try flow voice → FlowVoice":"Try sign off → Kind regards"):"No matches.",14,muted));

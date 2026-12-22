@@ -40,7 +40,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -188,7 +188,7 @@ sealed partial class Program : Application {
     }
     void Quit() {
         if((clip!=null || busy) && MessageBox.Show(note?"Quit and keep saved meeting audio for recovery?":"Quit and lose unfinished audio or transcription?","FlowVoice",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-        exiting=true;downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;StopWatching();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         if(activeId!=0)Desktop.UnregisterHotKey(handle,activeId);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -202,6 +202,7 @@ sealed partial class Program : Application {
         try {result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
         finally {busy=false;}
         if(!exiting)Notify(result);
+        if(result is "Paste sent" or "Typing sent")Watch(source,field,last);
     }
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
 
@@ -220,12 +221,12 @@ sealed partial class Program : Application {
         prompt=Desktop.Meeting(Desktop.GetForegroundWindow());
         if(prompt!="") {until=now.AddSeconds(18);snooze=now.AddMinutes(10);Draw();}
     }
-    void Notify(string t){notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
+    void Notify(string t){lessons=[];notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
         if(mic!=null) {Stop(false);return;}
-        prompt=notice="";offerCopy=false;
+        StopWatching();lessons=[];prompt=notice="";offerCopy=false;
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
@@ -342,7 +343,9 @@ sealed partial class Program : Application {
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
             else {
                 phase="Inserting…";Draw();
-                notice=await Desktop.Insert(source,target==null?null:await target,last,store.Get("paste","yes")=="yes",pending.Token);
+                var field=target==null?null:await target;
+                notice=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",pending.Token);
+                if(notice is "Paste sent" or "Typing sent")Watch(source,field,last);
             }
 
             if(usedBackup!="")notice+=" · "+usedBackup;

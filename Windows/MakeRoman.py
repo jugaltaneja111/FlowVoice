@@ -104,8 +104,13 @@ def table(words):
     for a,c in load(words).items():
         for b,n in c.items():C[nf(a)][b]+=n
     return {a:c.most_common(1)[0][0] for a,c in C.items()}
+# Words.gz lists English words by frequency, then Hindi words as people type them in English letters. Learner.cs uses it to tell names and terms from everyday words.
+def words(hindi,N=50000):
+    data='\n'.join(w for w in wordfreq.top_n_list('en',N) if re.fullmatch("[a-z']+",w))+'\n\n'+'\n'.join(sorted(set(hindi)))
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'Words.gz'),'wb').write(gzip.compress(data.encode(),9,mtime=0))
 if __name__=='__main__':
     B=table([x for s in pairs() for x in s]);B.update({nf(a):b for a,b in O.items()});E=build(12000)
+    words(B.values())
     loose=lambda w:unicodedata.normalize('NFC',unicodedata.normalize('NFD',w).replace('़','')).replace('ँ','ं')
     alike=collections.Counter(loose(a) for a in B)
     # Leave out words the spelling rule already gets right, unless a similar word could be used instead.

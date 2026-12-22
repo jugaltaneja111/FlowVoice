@@ -1,4 +1,4 @@
-# FlowVoice Windows 0.7.1 preview
+# FlowVoice Windows 0.8.0 preview
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. Without sync, history and notes stay on this PC.
 
@@ -19,7 +19,18 @@ Models → Compare engines with my voice shows 50 short English, Hindi and mixed
 
 Settings → Speech → Write Hindi in English letters turns "कल मीटिंग है" into "Kal meeting hai" in every style except Verbatim, and in meeting notes. It runs on this PC and adds no noticeable wait. English words heard in Hindi script usually get their English spelling back. Unusual words are spelled by sound. History keeps the original. Add a Dictionary entry to change a spelling.
 
-The word list is `Roman.gz`, built by `MakeRoman.py`. It is adapted from the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Google, CC BY-SA 4.0), and [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), and is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It also uses the CMU Pronouncing Dictionary, whose notice is in `Roman.LICENSE.txt`.
+The word lists are `Roman.gz` and `Words.gz`, built by `MakeRoman.py`. They are adapted from the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Google, CC BY-SA 4.0), and [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), and are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). `Roman.gz` also uses the CMU Pronouncing Dictionary, whose notice is in `Roman.LICENSE.txt`.
+
+## Learning from your corrections
+
+Fix a misheard word right after FlowVoice inserts it and the word is added to your Dictionary. The floating bar shows what was learned, with Undo. Editing an entry in History or Scratchpad works too. Entries learned this way are marked on the Dictionary page.
+
+- A misheard word that is not a real word, such as nemotrun, is replaced with your spelling from then on.
+- A real word, such as juggle for Jugal, is kept as a spelling hint the first time, because you may mean it next time. Hints help ElevenLabs only. Correct it again and it is replaced too, unless it is an everyday word such as cloud. Add those by hand if you want them.
+- Swapping everyday words, changing numbers, grammar changes and rewrites are ignored. So is one common Hindi spelling for another, such as yeh and ye.
+- Change a learned word back and the entry is removed.
+
+FlowVoice reads only the field it inserted into, on this PC, for up to a minute and while it keeps the focus. The field's text is not saved or sent. Password fields and terminals are skipped, and some editors, such as Google Docs, do not let other apps read their text. Fields over 20,000 characters are skipped. Switch it off in Settings → Privacy.
 
 ## Dictionary hints
 

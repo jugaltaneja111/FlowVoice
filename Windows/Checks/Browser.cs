@@ -33,7 +33,10 @@ class BrowserCheck {
         },1500);
         document.addEventListener('keydown',e=>{if(e.key==='Enter')document.title='SUBMITTED'});
         document.addEventListener('input',()=>{
-          if(document.querySelector('textarea').value==='Local sample description'){document.title=t+'-verified';return;}
+          if(document.querySelector('textarea').value==='Local sample description'){document.title=t+'-verified';
+            setTimeout(()=>{document.querySelector('textarea').value='Local Nemotron description';document.title=t+'-edited';},2500);
+            setTimeout(()=>{document.querySelector('dialog').close();box.innerText='Meet Nemotron today';box.focus();document.title=t+'-rich';},6000);
+            return;}
           if(box.innerText.includes('FlowTest') && box.innerText.includes('second')){
             document.title=t+'-pasted';
             setTimeout(()=>document.querySelector('#next').focus(),150);
@@ -74,6 +77,16 @@ class BrowserCheck {
                 if(await Desktop.Insert(h,description,"Local sample description",true,CancellationToken.None)!="Paste sent" ||
                    !window.Current.Name.Contains(token+"-verified") || Clipboard.GetText()!="Previous")return 9;
                 Console.WriteLine("Verified dialog textarea insertion");
+                // Learning from corrections depends on reading a field again after it was edited.
+                if(Desktop.Read(h,description)?.Trim()!="Local sample description")return 10;
+                for(int i3=0;i3<60 && !window.Current.Name.Contains(token+"-edited");i3++)await Task.Delay(100);
+                await Task.Delay(200);
+                if(Desktop.Read(h,description)?.Trim()!="Local Nemotron description")return 11;
+                for(int i4=0;i4<60 && !window.Current.Name.Contains(token+"-rich");i4++)await Task.Delay(100);
+                await Task.Delay(300);
+                var rich=Desktop.Target(h);
+                if(Desktop.Read(h,description)!=null || rich==null || Desktop.Read(h,rich)?.Contains("Meet Nemotron today")!=true)return 12;
+                Console.WriteLine("Read edited text in a form field and a rich editor");
                 Console.WriteLine("Passed multiline paste, clipboard restoration, changed focus and password checks");
                 return 0;
             }

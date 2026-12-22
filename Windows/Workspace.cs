@@ -89,6 +89,8 @@ sealed partial class Program {
         }
         var paste=Option("paste","Use paste for web editors, terminals and multiline text","yes");
         options.Children.Add(Text("Temporarily uses the clipboard. Restores plain text unless you copy something else. Switch off for direct typing only.",13,muted));
+        var learn=Option("learn","Learn spellings from my corrections","yes");
+        options.Children.Add(Text("After inserting a dictation, FlowVoice reads that text field on this PC for up to a minute and adds words you fix to your Dictionary. The field's text is not saved or sent. Password fields and terminals are skipped.",13,muted));
         var system=Option("system-audio","Include Windows playback in meeting notes","yes");
         var speakers=Option("speakers","Label Me and Others in meeting notes","yes");
         options.Children.Add(Text("Keeps your microphone and PC audio separate. Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.",13,muted));
@@ -99,6 +101,7 @@ sealed partial class Program {
         var button=Btn("Save settings",()=>{
 
             store.Put("speakers",speakers.IsChecked==true?"yes":"no");store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("save",save.IsChecked==true?"yes":"no");
+            store.Put("learn",learn.IsChecked==true?"yes":"no");if(!Learning)StopWatching();
             store.Put("paste",paste.IsChecked==true?"yes":"no");store.Put("detect",detect.IsChecked==true?"yes":"no");
             prompt="";Draw();Open("Home");},true);
         button.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(button);

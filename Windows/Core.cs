@@ -47,7 +47,7 @@ static class Core {
             foreach(var line in block.Split('\n')) {
                 var pair=line.Split('=',2,StringSplitOptions.TrimEntries);
                 if(pair.Length==2 && pair[0].Length>0 && pair[1].Length>0)
-                    text=Regex.Replace(text,@"(?<!\w)"+Regex.Escape(pair[0])+@"(?!\w)",_=>pair[1].Replace('␤','\n'),RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
+                    text=Regex.Replace(text,@"(?<![\w\p{M}])"+Regex.Escape(pair[0])+@"(?![\w\p{M}])",_=>pair[1].Replace('␤','\n'),RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
             }
         if(mode=="Concise") text=Regex.Replace(text,@"(?i)\bin order to\b","to");
         if(mode=="Professional" || mode=="Email") {

@@ -149,6 +149,22 @@ static class Desktop {
         }
         return null;
     }
+    // Text of the same field while it still has the focus. Null when it is gone, protected or too long.
+    internal static string? Read(nint window,Editor original){
+        try{
+            if(window!=GetForegroundWindow())return null;
+            for(var (node,depth)=(AutomationElement.FocusedElement,0);node!=null && depth<5;node=TreeWalker.RawViewWalker.GetParent(node),depth++){
+                var data=node.Current;
+                if(data.IsPassword || data.ProcessId!=original.Pid)return null;
+                if(!node.GetRuntimeId().SequenceEqual(original.Id) &&
+                   !(original.Document!=null && original.FieldId=="prompt-textarea" && data.AutomationId==original.FieldId))continue;
+                string? text=node.TryGetCurrentPattern(TextPattern.Pattern,out var p)?((TextPattern)p).DocumentRange.GetText(20001):
+                    node.TryGetCurrentPattern(ValuePattern.Pattern,out var v)?((ValuePattern)v).Current.Value:null;
+                return text?.Length>20000?null:text;
+            }
+        }catch{}
+        return null;
+    }
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
     static bool Same(nint window,Editor original) {
         var current=Target(window);
