@@ -79,7 +79,7 @@ sealed partial class Program {
         string glyph=Waiting?"\uE768":busy?"\uE895":mic!=null?"\uE71A":"\uE720";
         var button=Btn("",()=>{if(Waiting)SubmitClip();else Toggle(notes,scratch:scratch);},true);
         button.Content=Glyph(glyph,Brushes.White,30);button.Width=button.Height=80;button.Tag=new CornerRadius(40);button.Padding=new Thickness(0);button.Margin=new Thickness(0);
-        button.IsEnabled=!busy;button.Background=new LinearGradientBrush(Color.FromRgb(124,92,240),Color.FromRgb(80,50,196),90);
+        button.HorizontalAlignment=HorizontalAlignment.Center;button.VerticalAlignment=VerticalAlignment.Center;button.IsEnabled=!busy;button.Background=new LinearGradientBrush(Color.FromRgb(124,92,240),Color.FromRgb(80,50,196),90);
         AutomationProperties.SetName(button,title);button.ToolTip=title;
         var ring=new Border{Width=104,Height=104,CornerRadius=new CornerRadius(52),Background=Paint(dark?"#40BDADFF":"#24593BC7"),Child=button,HorizontalAlignment=HorizontalAlignment.Center};
 

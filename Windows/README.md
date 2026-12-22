@@ -1,4 +1,4 @@
-# FlowVoice Windows 0.8.0 preview
+# FlowVoice Windows 0.9.0 preview
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. Without sync, history and notes stay on this PC.
 
@@ -7,13 +7,13 @@ Local speech models detect the language when the language code is blank. A fixed
 ## First offline run
 
 1. Open Models and download Nemotron for Hindi, English and mixed speech. It often writes English words in Hindi script. Hinglish writes everything in English letters and is slower. Parakeet covers English and European languages. Whisper Small is no longer offered but keeps working if you already have it. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
-2. Open Settings → Speech. Pick an installed engine and an optional second local engine. Turn on strict offline processing and choose Local (rules) or Qwen. Save. With ElevenLabs selected as primary, audio goes to ElevenLabs before any fallback. With local speech and cloud cleanup selected, text can leave the PC. Strict offline processing blocks both.
+2. Open Settings → Speech. Pick an installed engine and an optional second local engine. Turn on Offline only and choose Local or Qwen. Save. With ElevenLabs selected as primary, audio goes to ElevenLabs before any fallback. With local speech and cloud cleanup selected, text can leave the PC. Offline only blocks both.
 3. Disconnect, try a short dictation in Notepad and inspect the original in History. Test hold, toggle, Scratchpad, mixed Hindi and English, then switch appearance. Try the same phrase after a few minutes to compare cold and warm response.
 4. To translate, install Qwen and choose a target in Speech settings, or open a history entry and select a target for that rewrite. Verbatim skips rewriting. Long text is rewritten in parts that end at a sentence. Check names and numbers before using any generated text. Meetings use transcription only. Parakeet processes long audio in blocks of up to 25 seconds, cut at the quietest point.
 
 ## Compare engines with your own voice
 
-Models → Compare engines with my voice shows 50 short English, Hindi and mixed phrases. Read them aloud, then run every installed model on the same recordings. ElevenLabs is included only when you tick its box. The page reports word errors, key terms kept and typical wait, and can save the full text as a CSV file. Recordings are protected on this PC until you delete them there.
+Models → Compare with my voice shows 50 short English, Hindi and mixed phrases. Read them aloud, then run every installed model on the same recordings. ElevenLabs is included only when you tick its box. The page reports word errors, key terms kept and typical wait, and can save the full text as a CSV file. Recordings are protected on this PC until you delete them there.
 
 ## Hindi in English letters
 
@@ -57,7 +57,7 @@ Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer co
 
 On Windows 11 x64 with the .NET 10 SDK, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
 
-Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking, then release any part of the shortcut to finish. Settings → Global shortcut also offers press-to-toggle. The floating mic stays click-to-toggle. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Web editors and multiline text use temporary clipboard paste by default, with restoration for plain text. Disable it in Settings for Unicode typing only. If focus cannot be verified or a rich clipboard must be preserved, use Copy in the floating bar. No Enter key is sent. A sent input event does not guarantee the editor accepted it. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
+Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking, then release any part of the shortcut to finish. Settings → Shortcuts also offers press-to-toggle. The floating mic stays click-to-toggle. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Web editors and multiline text use temporary clipboard paste by default, with restoration for plain text. Disable it in Settings for Unicode typing only. If focus cannot be verified or a rich clipboard must be preserved, use Copy in the floating bar. No Enter key is sent. A sent input event does not guarantee the editor accepted it. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
 
 Enable local meeting suggestions in Settings. Try a Teams Meeting join window. Detection samples foreground app and selected window titles locally. No calendar, screenshot capture or automated recording. Notetaker captures the microphone plus default Windows playback unless disabled in Settings. The two are kept separate and labelled Me and Others. Everyone on the call appears under Others. Speech that your microphone picks up from the speakers is dropped where the words match, so headphones give cleaner notes. Each side with sound is transcribed, so ElevenLabs charges for both. Ask participants before starting. The 10-minute cooldown limits repeat prompts.
 

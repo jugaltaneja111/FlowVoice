@@ -45,7 +45,7 @@ sealed partial class Program {
                 Next("Edit");app.EditText(app.store.Entries().First(),said0,false);
             }
             app.main.Width=app.main.MinWidth;app.main.Height=app.main.MinHeight;
-            app.store.Put("appearance","Light");app.Open("Home");app.Picture(app.main,Path.Combine(folder,"Small-Home.png"));
+            app.store.Put("appearance","Light");app.Open("Home");app.Settle(300);app.Picture(app.main,Path.Combine(folder,"Small-Home.png"));
             app.bar.Show();
             app.hover=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
             app.hover=false;app.Notify("Learned Nemotron");app.offerCopy=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-notice.png"));

@@ -36,9 +36,9 @@ static class Core {
     // Casual styles are offered per app only. The iPhone app does not have them as a default style.
     internal static readonly string[] Styles=[..Modes,"Casual","Very casual"];
     internal static readonly (string Key,string Label,string Apps)[] Groups=[
-        ("@personal","PERSONAL MESSAGES","WhatsApp, Telegram, Signal, Messenger, Instagram and Discord"),
-        ("@work","WORK MESSAGES","Slack, Microsoft Teams and Google Chat"),
-        ("@email","EMAIL","Outlook, Gmail, Thunderbird and other mail apps")];
+        ("@personal","Personal messages","WhatsApp, Telegram, Signal, Messenger, Instagram and Discord"),
+        ("@work","Work messages","Slack, Microsoft Teams and Google Chat"),
+        ("@email","Email","Outlook, Gmail, Thunderbird and other mail apps")];
     // Which group an app belongs to. In a browser the page title decides.
     internal static string Group(string app,string title){
         app=app.ToLowerInvariant();

@@ -14,7 +14,7 @@ sealed partial class Program {
         var row=Row();
         var icon=Glyph(code,active?purple:muted,16);icon.Width=22;icon.TextAlignment=TextAlignment.Center;row.Children.Add(icon);
         row.Children.Add(new TextBlock{Text=title,FontSize=14,Foreground=active?purple:ink,FontWeight=active?FontWeights.SemiBold:FontWeights.Normal,Margin=new Thickness(12,0,0,1),VerticalAlignment=VerticalAlignment.Center});
-        b.Content=row;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=new Thickness(11,9,11,9);
+        b.Content=row;b.HorizontalAlignment=HorizontalAlignment.Stretch;b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=new Thickness(11,9,11,9);
         b.Background=active?tint:Brushes.Transparent;b.Margin=new Thickness(0,1,0,1);
         AutomationProperties.SetName(b,title);nav.Children.Add(b);
     }

@@ -50,8 +50,8 @@ sealed partial class Program {
         string Hex(Brush b)=>((SolidColorBrush)b).Color.ToString();
         string xaml=$$"""
         <ResourceDictionary {{Space}}>
-          <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+          <Style x:Key="SlimBar" TargetType="ScrollBar">
+            <Setter Property="OverridesDefaultStyle" Value="True"/><Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
               <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True">
                 <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False" IsTabStop="False"/></Track.DecreaseRepeatButton>
@@ -61,6 +61,16 @@ sealed partial class Program {
                   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="grip" Property="Background" Value="{{(dark?"#6A6A76":"#A5A5B0")}}"/></Trigger></ControlTemplate.Triggers>
                 </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
               </Track></Grid>
+            </ControlTemplate></Setter.Value></Setter>
+          </Style>
+          <Style TargetType="ScrollViewer">
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollViewer">
+              <Grid Background="{TemplateBinding Background}">
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"
+                    Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                <ScrollBar x:Name="PART_VerticalScrollBar" Style="{StaticResource SlimBar}" HorizontalAlignment="Right" Cursor="Arrow" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"
+                    Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset,Mode=OneWay,RelativeSource={RelativeSource TemplatedParent} }"/>
+              </Grid>
             </ControlTemplate></Setter.Value></Setter>
           </Style>
           <Style TargetType="CheckBox">
@@ -90,7 +100,7 @@ sealed partial class Program {
             <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="9,8"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="{{type}}">
               <Border x:Name="edge" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9">
-                <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False"/>
+                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
               </Border>
               <ControlTemplate.Triggers>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="edge" Property="BorderBrush" Value="{{Hex(purple)}}"/></Trigger>

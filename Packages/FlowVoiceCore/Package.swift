@@ -13,7 +13,8 @@ let package = Package(
     targets: [
         .target(
             name: "FlowVoiceCore",
-            path: "Sources/FlowVoiceCore"
+            path: "Sources/FlowVoiceCore",
+            resources: [.copy("Resources/Words.tsv")]
         ),
         .testTarget(
             name: "FlowVoiceCoreTests",
