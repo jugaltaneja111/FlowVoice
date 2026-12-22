@@ -21,6 +21,8 @@ You can also download the same file from a green GitHub Actions run: open the **
 
 GitHub Actions (`.github/workflows/build-ipa.yml`) runs on a Mac for pushes to `main`, pull requests, and manual runs. It generates the Xcode project from `project.yml`, runs the `FlowVoiceCore` tests, builds Release with signing disabled, ad-hoc signs the keyboard and the app so Flarestore can preserve `group.com.jugaltaneja.flowvoice`, then zips `Payload/` into `FlowVoice.ipa`. A successful main build publishes a release tagged `v` plus `MARKETING_VERSION`. If that release already exists, nothing new is published, so raise the version and update `.github/release-notes.md` to ship a new IPA.
 
+The Windows installer is published by `.github/workflows/windows-preview.yml` on `main`. It joins the iPhone release with the same source. When only the Windows version is raised, it gets its own `windows-v` release with the notes in `.github/windows-release-notes.md`.
+
 On a Mac:
 
 ```bash

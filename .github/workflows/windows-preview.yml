@@ -50,3 +50,28 @@ jobs:
           name: FlowVoice-Setup-x64
           path: installer/*.exe
           if-no-files-found: error
+
+  # Adds the installer to the matching iPhone release. When only Windows has a new version,
+  # it gets its own release with the current iPhone app. A published version is never replaced.
+  publish:
+    needs: desktop
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    concurrency:
+      group: windows-release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FlowVoice-Setup-x64
+          path: files
+      - name: Publish the Windows installer
+        run: bash scripts/publish-windows.sh files
