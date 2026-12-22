@@ -100,8 +100,7 @@ struct HomeView: View {
 
     private var statsHero: some View {
         let words = history.reduce(0) { $0 + $1.wordCount }
-        let duration = history.reduce(0.0) { $0 + $1.durationSeconds }
-        let wpm = duration > 0 ? Double(words) / (duration / 60) : 0
+        let pace = SpeakingPace(history.map { ($0.wordCount, $0.durationSeconds) }).wordsPerMinute
         return VStack(spacing: 18) {
             VStack(spacing: 14) {
                 if isDictating {
@@ -161,7 +160,7 @@ struct HomeView: View {
                 Spacer()
                 stat("\(words)", "Words")
                 Spacer()
-                stat(String(format: "%.0f", wpm), "Avg WPM")
+                stat(pace.map(String.init) ?? "–", "Avg WPM")
             }.padding(.horizontal, 10)
             if historyDisabled {
                 Label("New dictations aren’t saved", systemImage: "eye.slash").font(.footnote)
@@ -269,7 +268,11 @@ struct HomeView: View {
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 if open {
-                    Text("\(record.languageCode)  ·  \(record.durationSeconds, specifier: "%.1f") s  ·  \(record.wordsPerMinute, specifier: "%.0f") WPM")
+                    Group {
+                        if record.durationSeconds > 0 {
+                            Text("\(record.languageCode)  ·  \(record.durationSeconds, specifier: "%.1f") s  ·  \(record.wordsPerMinute, specifier: "%.0f") WPM")
+                        } else { Text(record.languageCode) }
+                    }
                         .font(.caption).foregroundStyle(FlowTheme.secondary)
                 }
             }
@@ -516,12 +519,12 @@ private struct ActivitySheet: View {
     @AppStorage("activity.dailyGoal") private var goal = 0
     @State private var period = 7
     @AppStorage("activity.typingSpeed") private var speed = 40
-    private var recordingTime: Double {
+    private var pace: SpeakingPace {
         let calendar = Calendar.current
         let now = Date()
         let start = calendar.date(byAdding: .day, value: 1 - period, to: calendar.startOfDay(for: now)) ?? now
-        return history.filter { $0.createdAt >= start && $0.createdAt <= now }
-            .reduce(0) { $0 + max(0, $1.durationSeconds) }
+        return SpeakingPace(history.filter { $0.createdAt >= start && $0.createdAt <= now }
+            .map { ($0.wordCount, $0.durationSeconds) })
     }
 
     var body: some View {
@@ -564,10 +567,10 @@ private struct ActivitySheet: View {
                     Text("Based on saved dictations. Only totals and the period are shared.")
                 }
                 Section {
-                    LabeledContent("Estimated time saved", value: "\(activity.minutesSaved(typingSpeed: speed, recordingSeconds: recordingTime)) min")
+                    LabeledContent("Estimated time saved", value: "\(pace.minutesSaved(typingSpeed: speed)) min")
                     Stepper("Typing speed · \(speed) WPM", value: $speed, in: 10...150, step: 5)
                 } footer: {
-                    Text("Estimated typing time minus recorded speech time for this period. Excludes editing and processing.")
+                    Text("Estimated typing time minus recorded speech time for this period. Excludes editing, processing and dictations without a recorded length.")
                 }
                 Section("Personal goal") {
                     Stepper(goal == 0 ? "Daily goal off" : "\(goal) words a day", value: $goal, in: 0...10000, step: 100)

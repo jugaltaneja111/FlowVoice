@@ -182,11 +182,12 @@ sealed partial class Store : IDisposable {
         while(rows.Read()) ids.Add(rows.GetString(0));
         return ids.ToArray();
     }
-    internal string SaveText(string text,string? original,string style,bool scratch,string? existing=null) {
+    internal string SaveText(string text,string? original,string style,bool scratch,string? existing=null,double seconds=0) {
         string id=existing??((scratch?"scratch-":"entry-")+DateTime.UtcNow.Ticks+"-"+Guid.NewGuid().ToString("N")+"-dict");
         using var tx=db.BeginTransaction();
         Put(id,text,tx);
         if(original!=null && existing==null)Put("raw:"+id,original,tx);
+        if(seconds>=.1)Put("seconds:"+id,seconds.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture),tx);
         Put("style:"+id,style,tx);
         Put("modified:"+id,DateTimeOffset.UtcNow.ToString("O"),tx);
         tx.Commit();
@@ -195,7 +196,7 @@ sealed partial class Store : IDisposable {
     internal void Remove(string id) {
         if(!id.StartsWith("entry-",StringComparison.Ordinal) && !id.StartsWith("scratch-",StringComparison.Ordinal))return;
         using var cmd=db.CreateCommand();
-        cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k)";
+        cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k,'seconds:'||$k)";
         cmd.Parameters.AddWithValue("$k",id);
         cmd.ExecuteNonQuery();
         Version++;

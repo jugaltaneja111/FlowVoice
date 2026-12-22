@@ -74,13 +74,13 @@ sealed partial class Program {
     }
     static void CheckWriting(Store db){
         db.Put("entry-1-dict","legacy");
-        string id=db.SaveText("edited","first","Natural",false);
+        string id=db.SaveText("edited","first","Natural",false,seconds:3);
         db.SaveText("second",null,"Email",false,id);
         string note=db.SaveText("note",null,"Natural",true);
         if(db.Get("raw:"+id)!="first" || db.Get(id)!="second" || db.Get("entry-1-dict")!="legacy" ||
            db.Entries().Length!=2 || db.Entries(true).Single()!=note)throw new Exception("History isolation failed");
         db.Remove(id);db.Remove(note);db.Remove("entry-1-dict");
-        if(db.Get("raw:"+id)!="" || db.Get("style:"+id)!="" || db.Entries(true).Length!=0 ||
+        if(db.Get("raw:"+id)!="" || db.Get("style:"+id)!="" || db.Get("seconds:"+id)!="" || db.Entries(true).Length!=0 ||
            !Duplicate(["br=Regards"],-1,"BR") || Expansion("term=a=b")!="a=b" ||
            SpeechOptions.Read(db).Host!="api.elevenlabs.io")throw new Exception("Writing check failed");
         db.Put("fillers","yes");db.Put("commands","yes");

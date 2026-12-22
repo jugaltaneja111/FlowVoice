@@ -332,6 +332,7 @@ sealed partial class Program : Application {
             }
             var speech=SpeechOptions.Read(store);
             Action<string> backup=id=>{usedBackup=id;phase="Transcribing · "+id;Draw();};
+            double seconds=clip.Seconds;
             string raw=await clip.Finish(async (part,ct)=>clip.Channels==2
                 ?await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct))
                 :(await route.Recognize(part,apiKey,speech,backup,ct)).Text,(index,total)=>{
@@ -358,7 +359,7 @@ sealed partial class Program : Application {
             if(scratchCapture)store.SaveText(last,raw,recordStyle,true);
             else if(store.Get("save","yes")=="yes"){
                 if(note)store.Put("entry-"+DateTime.UtcNow.Ticks+"-note",last);
-                else store.SaveText(last,raw,recordStyle,false);
+                else store.SaveText(last,raw,recordStyle,false,seconds:seconds);
             }
             if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
             if(note && store.Get("save","yes")!="yes" && Ask("Meeting transcribed","History is off. Remove the recovery audio now, or keep it for the next launch?","Remove",risky:true,no:"Keep"))store.ForgetMeeting();

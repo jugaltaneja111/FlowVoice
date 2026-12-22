@@ -174,8 +174,18 @@ final class HybridRoutingTests: XCTestCase {
         let report = DictationActivity(entries: [(now, 400), (earlier, 100)], fortnight: false, month: true, now: now)
         XCTAssertEqual(report.daily.count, 30)
         XCTAssertEqual(report.previous, 100)
-        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 120), 8)
-        XCTAssertEqual(report.minutesSaved(typingSpeed: 40, recordingSeconds: 900), 0)
+        XCTAssertEqual(SpeakingPace([(400, 120)]).minutesSaved(typingSpeed: 40), 8)
+        XCTAssertEqual(SpeakingPace([(400, 900)]).minutesSaved(typingSpeed: 40), 0)
+    }
+
+    func testPaceIgnoresDictationsWithoutALength() {
+        // 90 words in 40 seconds, next to synced ones with no length.
+        let pace = SpeakingPace([(90, 40), (500, 0), (36, .nan), (10, -1)])
+        XCTAssertEqual(pace.wordsPerMinute, 135)
+        XCTAssertEqual(pace.words, 90)
+        XCTAssertEqual(pace.minutesSaved(typingSpeed: 40), 2)
+        XCTAssertNil(SpeakingPace([(500, 0)]).wordsPerMinute)
+        XCTAssertEqual(SpeakingPace([(500, 0)]).minutesSaved(typingSpeed: 40), 0)
     }
 
     private func makeRouter(settings: FlowVoiceSettings, online: Bool, apiKey: String?) -> HybridAIRouter {

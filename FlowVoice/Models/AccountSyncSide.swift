@@ -153,9 +153,12 @@ private struct SyncedMeeting: Codable {
         }
         if KeyboardHistoryInbox.enabled {
             for record in try context.fetch(FetchDescriptor<DictationRecord>()) {
-                items["hist/" + record.id.uuidString.lowercased()] = ["text": record.cleanedText, "raw": record.rawText,
+                let id = "hist/" + record.id.uuidString.lowercased()
+                items[id] = ["text": record.cleanedText, "raw": record.rawText,
                     "created": Self.created(record.createdAt), "language": record.languageCode, "tone": record.toneRaw,
-                    "engine": record.engineRaw, "duration": String(record.durationSeconds)]
+                    "engine": record.engineRaw]
+                // Left out when unknown, so it never replaces a length another device has.
+                if record.durationSeconds > 0 { items[id]?["duration"] = String(record.durationSeconds) }
             }
         }
         return items
@@ -266,6 +269,7 @@ private struct SyncedMeeting: Codable {
         if let existing {
             existing.cleanedText = text
             existing.wordCount = words
+            if Self.seconds(fields) > 0 { existing.durationSeconds = Self.seconds(fields) }
             if let raw = fields["raw"], !raw.isEmpty { existing.rawText = raw }
         } else {
             let raw = fields["raw"] ?? ""

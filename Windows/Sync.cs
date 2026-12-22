@@ -93,6 +93,8 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
             if(!Handles(id) || !entries.TryAdd(id,key))continue;
             var fields=new Dictionary<string,string>{["text"]=store.Get(key),["created"]=Created(key)};
             if(!id.StartsWith("meet/",StringComparison.Ordinal)){fields["raw"]=store.Get("raw:"+key);if(id.StartsWith("hist/",StringComparison.Ordinal))fields["style"]=store.Get("style:"+key);}
+            // How long the dictation took, for words per minute on iPhone.
+            if(id.StartsWith("hist/",StringComparison.Ordinal) && store.Get("seconds:"+key) is {Length:>0} seconds)fields["duration"]=seconds;
             items[id]=fields;
         }
         return items;
@@ -131,6 +133,7 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
         }
         store.Put(key,Value(f,"text"));
         if(Value(f,"raw")!="")store.Put("raw:"+key,Value(f,"raw"));
+        if(kind=="hist" && double.TryParse(Value(f,"duration"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double seconds) && double.IsFinite(seconds) && seconds>0)store.Put("seconds:"+key,Value(f,"duration"));
         if(kind!="meet")store.Put("style:"+key,Core.Styles.Contains(Value(f,"style"))?Value(f,"style"):"Natural");
     }
     public void KeepCopy(string id,Dictionary<string,string> f){
@@ -148,8 +151,9 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
         void Need(bool ok,string what){if(!ok)throw new Exception("Sync storage: "+what);}
         db.Put("Dictionary","kal=Kal\nudin = UDIN\nbroken");db.Put("Snippets","br=Best regards");db.Put("key","secret");db.Put("mode","Email");
         string old="entry-"+DateTime.UtcNow.Ticks+"-note";db.Put(old,"Me: hello");
-        string typed=db.SaveText("Kal aana","कल आना","Hinglish",false),scratch=db.SaveText("idea",null,"Natural",true);
+        string typed=db.SaveText("Kal aana","कल आना","Hinglish",false,seconds:12.46),scratch=db.SaveText("idea",null,"Natural",true);
         var items=side.Read(None);
+        Need(items.Values.Single(x=>x.ContainsKey("duration"))["duration"]=="12.5","length");
         Need(items.Count==8,"count "+items.Count);
         Need(items[cipher.Name("dict","UDIN")]["term"]=="UDIN" && items["key/elevenlabs"]["value"]=="secret" && items["set/style"]["value"]=="Email" && !items.ContainsKey("set/region"),"values");
         Need(side.Read(id=>id=="set/region")["set/region"]["value"]=="Global","setting back to default");

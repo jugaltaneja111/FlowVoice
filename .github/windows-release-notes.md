@@ -1,4 +1,4 @@
-Windows 0.9.0 (x64).
+Windows 0.9.1 (x64).
 
 - **New look.** Every page is redrawn to match the iPhone app: cards, switches, clearer settings, a new recording panel, and matching light and dark themes. Privacy and Style choices now save as soon as you change them.
 - **Learns from your corrections.** Fix a misheard word right after dictating and it is added to your Dictionary, with Undo in the floating bar. FlowVoice reads only the field it inserted into, on this PC, for up to a minute, and does not save or send its contents. Turn it off in Settings → Privacy.

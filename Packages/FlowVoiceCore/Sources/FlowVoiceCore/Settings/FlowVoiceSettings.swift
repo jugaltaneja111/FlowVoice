@@ -317,9 +317,25 @@ public enum KeyboardAutomation {
     }
 }
 
-public extension DictationActivity {
-    func minutesSaved(typingSpeed: Int, recordingSeconds: Double) -> Int {
-        guard typingSpeed > 0, recordingSeconds.isFinite, recordingSeconds >= 0 else { return 0 }
-        return Int(max(0, Double(total) / Double(typingSpeed) - recordingSeconds / 60).rounded())
+/// Words and speaking time of the dictations whose length is known. Some have none, such as those
+/// synced from a PC with an earlier version, and their words must not count as spoken in no time.
+public struct SpeakingPace: Equatable, Sendable {
+    public private(set) var words = 0
+    public private(set) var seconds = 0.0
+
+    public init(_ entries: [(words: Int, seconds: Double)]) {
+        for entry in entries where entry.seconds.isFinite && entry.seconds > 0 {
+            words += entry.words
+            seconds += entry.seconds
+        }
+    }
+
+    public var wordsPerMinute: Int? {
+        seconds > 0 ? Int((Double(words) / (seconds / 60)).rounded()) : nil
+    }
+
+    public func minutesSaved(typingSpeed: Int) -> Int {
+        guard typingSpeed > 0 else { return 0 }
+        return Int(max(0, Double(words) / Double(typingSpeed) - seconds / 60).rounded())
     }
 }
