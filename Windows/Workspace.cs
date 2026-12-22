@@ -41,6 +41,7 @@ sealed partial class Program {
         brand.Children.Add(Text("FlowVoice",21,ink,true));nav.Children.Add(brand);
         nav.Children.Add(Small("WORKSPACE"));
         Nav("Home","\uE80F",()=>Open("Home"));
+        Nav("Scratchpad","\uE70F",()=>Open("Scratchpad"));
         Nav("Notetaker","\uE70B",()=>Open("Notetaker"));
         nav.Children.Add(new Border{Height=22});
         nav.Children.Add(Small("PERSONALISE"));
@@ -50,10 +51,11 @@ sealed partial class Program {
         nav.Children.Add(new Border{Height=22});
         Nav("Settings","\uE713",()=>Open("Settings"));
         Nav("Quit","\uE7E8",Quit);
-        nav.Children.Add(Text("Windows   /   0.3.9",12,muted));
-        if(page is "Home" or "Notetaker"){History(page=="Notetaker");return;}
+        nav.Children.Add(Text("Windows   /   0.4.0",12,muted));
+        if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         content.Children.Add(Text(page,29,ink,true));
         if(page=="Settings"){Settings();return;}
+        if(page is "Dictionary" or "Snippets"){Rules(page);return;}
         var options=new StackPanel();
         var modes=new ComboBox{ItemsSource=Core.Modes,SelectedItem=store.Get("mode","Natural"),Margin=new Thickness(6),Padding=new Thickness(8)};
         if(page=="Style") {options.Children.Add(Small("DEFAULT WRITING STYLE"));options.Children.Add(modes);}
@@ -85,12 +87,7 @@ sealed partial class Program {
         keys.Children.Add(choices);
         keys.Children.Add(Text("Saved automatically. Click the floating mic to start or finish.",13,muted));
         content.Children.Add(Card(keys,"#F6F5FF"));
-        var account=new StackPanel();
-        account.Children.Add(Text("ElevenLabs   /   Global",17,ink,true));
-        account.Children.Add(Text("Finish sends microphone audio to Scribe. Your key stays protected under your Windows account.",14,muted));
-        var key=new PasswordBox{Margin=new Thickness(6),Padding=new Thickness(9),Password=store.Get("key"),BorderBrush=Paint("#DBDAE8")};
-        AutomationProperties.SetName(key,"ElevenLabs key");
-        account.Children.Add(key);content.Children.Add(Card(account));
+        var saveProviders=Providers();
         var options=new StackPanel();
         options.Children.Add(Text("Typing and privacy",17,ink,true));
         CheckBox Option(string name,string label,string fallback) {
@@ -105,32 +102,38 @@ sealed partial class Program {
         var save=Option("save","Keep history on this PC","yes");
         content.Children.Add(Card(options));
         var button=Btn("Save settings",()=>{
-            store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("key",key.Password.Trim());store.Put("save",save.IsChecked==true?"yes":"no");
+            if(!saveProviders())return;
+            store.Put("system-audio",system.IsChecked==true?"yes":"no");store.Put("save",save.IsChecked==true?"yes":"no");
             store.Put("paste",paste.IsChecked==true?"yes":"no");store.Put("detect",detect.IsChecked==true?"yes":"no");
             prompt="";Draw();Open("Home");},true);
         button.HorizontalAlignment=HorizontalAlignment.Left;content.Children.Add(button);
     }
     void History(bool notes) {
-        var ids=store.Entries().Where(id=>id.EndsWith("-note")==notes).ToArray();
+        bool scratch=page=="Scratchpad";
+        var ids=store.Entries(scratch).Where(id=>id.EndsWith("-note")==notes).ToArray();
         var entries=ids.Select(id=>(id,date:new DateTime(long.Parse(id.Split('-')[1]),DateTimeKind.Utc).ToLocalTime(),body:store.Get(id))).ToArray();
         var today=entries.Where(x=>x.date.Date==DateTime.Today).ToArray();
         int words=today.Sum(x=>x.body.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length);
         var header=new DockPanel();
-        var status=Text(store.Get("key")==""?"Set up ElevenLabs":"ElevenLabs   ·   Scribe v3",13,muted);
+        var status=Text(store.Get("key")==""?"Set up ElevenLabs":store.Get("scribe","scribe_v3")+"  ·  "+store.Get("cleanup","Local"),13,muted);
         DockPanel.SetDock(status,Dock.Right);header.Children.Add(status);
-        header.Children.Add(Text(notes?"Notetaker":"Dictation",28,ink,true));
+        header.Children.Add(Text(scratch?"Scratchpad":notes?"Notetaker":"Dictation",28,ink,true));
         content.Children.Add(header);
+        if(scratch){
+            var choices=Row();choices.Children.Add(Btn("New note",()=>EditText(null,"",true),true));
+            choices.Children.Add(Text("Notes save on this PC even when history is off.",13,muted));content.Children.Add(choices);
+        }
         var hero=new DockPanel{Margin=new Thickness(6)};
         if(Waiting){
             var discard=Btn("Discard",Discard);discard.VerticalAlignment=VerticalAlignment.Center;
             DockPanel.SetDock(discard,Dock.Right);hero.Children.Add(discard);
         }
-        var action=Btn(Waiting?"Transcribe":busy?"Working…":mic!=null?"Finish":notes?"Record note":"Dictate here",()=>{if(Waiting)SubmitClip();else Toggle(notes);},true);
+        var action=Btn(Waiting?"Transcribe":busy?"Working…":mic!=null?"Finish":scratch?"Voice note":notes?"Record note":"Dictate here",()=>{if(Waiting)SubmitClip();else Toggle(notes,scratch:scratch);},true);
         action.IsEnabled=!busy;action.VerticalAlignment=VerticalAlignment.Center;
         action.Padding=new Thickness(18,13,18,13);DockPanel.SetDock(action,Dock.Right);hero.Children.Add(action);
         var copy=new StackPanel();
-        copy.Children.Add(Text(Waiting?(note?"Meeting ready for review":"Unsaved recording"):mic!=null?"Listening…":busy?phase:notes?Sources:activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
-        copy.Children.Add(Text(Waiting?(note?"Protected recovery audio is on this PC.":"Transcribe before quitting to keep the text."):notes?"Get consent first. Recovery audio stays on this PC until transcription or discard.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
+        copy.Children.Add(Text(Waiting?(note?"Meeting ready for review":"Unsaved recording"):mic!=null?"Listening…":busy?phase:scratch?"Quick capture":notes?Sources:activeId==0?"Choose a shortcut":hotkey,22,Brushes.White,true));
+        copy.Children.Add(Text(Waiting?(note?"Protected recovery audio is on this PC.":"Transcribe before quitting to keep the text."):scratch?"Use Voice note to save here. The global shortcut still dictates.":notes?"Get consent first. Recovery audio stays on this PC until transcription or discard.":activeId==0?"Open Settings to record a new shortcut.":holdMode?"Hold while speaking. Release to insert.":"Press to start. Press again to insert.",14,Paint("#D9D5FF")));
         copy.Children.Add(Text(((mic!=null || Waiting || busy?note:notes)?"2 hours":"10 minutes")+" max  ·  Stops for review at the limit",12,Paint("#CBC8EF")));
         hero.Children.Add(copy);
         var heroCard=Card(hero);
@@ -142,9 +145,9 @@ sealed partial class Program {
             stack.Children.Add(Small(label));stack.Children.Add(Text(value,19,ink,true));
             stats.Children.Add(stack);
         }
-        Stat("WORDS TODAY",words.ToString("N0"));Stat(notes?"NOTES TODAY":"DICTATIONS TODAY",today.Length.ToString());
+        Stat("WORDS TODAY",words.ToString("N0"));Stat(notes || scratch?"NOTES TODAY":"DICTATIONS TODAY",today.Length.ToString());
         Stat("DEFAULT STYLE",store.Get("mode","Natural"));content.Children.Add(Card(stats));
-        if(last!="" && lastWasNote==notes && !entries.Any(x=>x.body==last)){
+        if(!scratch && last!="" && lastWasNote==notes && !entries.Any(x=>x.body==last)){
             var recent=new StackPanel();recent.Children.Add(Small("LATEST   /   NOT SAVED"));
             recent.Children.Add(Text(last,15,ink));recent.Children.Add(Btn("Copy",()=>Copy(last)));
             content.Children.Add(Card(recent));
@@ -156,7 +159,7 @@ sealed partial class Program {
         var searchRow=Row();searchRow.Children.Add(Glyph("\uE721",muted,14));searchRow.Children.Add(search);
         var field=new Border{Background=Paint("#F3F3F8"),CornerRadius=new CornerRadius(10),Child=searchRow};
         DockPanel.SetDock(field,Dock.Right);tools.Children.Add(field);
-        tools.Children.Add(Text("History",19,ink,true));content.Children.Add(tools);
+        tools.Children.Add(Text(scratch?"Notes":"History",19,ink,true));content.Children.Add(tools);
         var rows=new StackPanel();content.Children.Add(rows);
         void Filter(int count) {
             rows.Children.Clear();query=search.Text;
@@ -166,6 +169,7 @@ sealed partial class Program {
                 foreach(var item in day){
                     var row=new DockPanel{Margin=new Thickness(0,8,0,8)};
                     var controls=Row();controls.VerticalAlignment=VerticalAlignment.Top;
+                    if(!notes)controls.Children.Add(Btn(scratch?"Edit":"Rewrite",()=>EditText(item.id,item.body,scratch)));
                     controls.Children.Add(Btn("Copy",()=>Copy(item.body)));
                     var delete=Btn("\uE74D",()=>{
                         if(MessageBox.Show("Delete this entry?","FlowVoice",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
@@ -180,7 +184,7 @@ sealed partial class Program {
                     rows.Children.Add(row);rows.Children.Add(new Border{Height=1,Background=Paint("#ECECF3")});
                 }
             }
-            if(found.Length==0)rows.Children.Add(Text(query!=""?"No matching entries.":store.Get("save","yes")=="yes"?"Your saved text will appear here.":"History is off in Settings.",14,muted));
+            if(found.Length==0)rows.Children.Add(Text(query!=""?"No matching entries.":scratch?"Save your first quick note above.":store.Get("save","yes")=="yes"?"Your saved text will appear here.":"History is off in Settings.",14,muted));
             if(found.Length>count)rows.Children.Add(Btn("Show more",()=>Filter(count+30)));
         }
         search.TextChanged+=(_,_)=>Filter(30);Filter(30);
