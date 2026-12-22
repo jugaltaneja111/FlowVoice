@@ -18,7 +18,7 @@ sealed partial class Program {
     const string PublicKey="sb_publishable_O69IfE9whv4Nn0lsd8oHNA_0fzKXvZ6";
     const string Redirect="http://127.0.0.1:49537/flowvoice";
     string? token, account;
-    string syncMessage="Only a random test ID is shared. Personal data stays local.";
+    string syncMessage="";
     bool syncing,hooksReady;
     sealed record SavedLogin(string Owner,string Email,string Access,string Refresh,long Until);
     SavedLogin? saved;
@@ -73,17 +73,15 @@ sealed partial class Program {
     }
     void CloudPanel(){
         var box=new StackPanel();
-        box.Children.Add(Text(SignedIn?"Device sync preview":"Google account",17,ink,true));
-        box.Children.Add(Text(account??"Optional. FlowVoice works on this PC without an account. To try device sync, use the same Google account on both devices. The first account you use is linked to this PC.",14,muted));
-        box.Children.Add(Text(syncMessage,13,muted));
-        if(string.IsNullOrEmpty(PublicKey)){box.Children.Add(Text("Awaiting Supabase setup",13,muted));content.Children.Add(Card(box));return;}
-        var buttons=Row();buttons.IsEnabled=!syncing;
-        if(token==null)buttons.Children.Add(Btn("Sign in with Google",()=>SyncPilot(true),true));
-        else {
-            buttons.Children.Add(Btn("Send and check test ID",()=>SyncPilot(false),true));
-            buttons.Children.Add(Btn("Sign out",()=>{SignOut();Render();}));
+        box.Children.Add(Text(SignedIn?"Your account":"Google account",17,ink,true));
+        box.Children.Add(Text(account??"Optional. FlowVoice works on this PC without an account. Sign in with the same Google account on each device to keep them the same. The first account you use is linked to this PC.",14,muted));
+        if(syncMessage!="")box.Children.Add(Text(syncMessage,13,muted));
+        if(SignedIn)SyncPanel(box);
+        else{
+            var buttons=Row();buttons.IsEnabled=!syncing;
+            buttons.Children.Add(Btn("Sign in with Google",Login,true));box.Children.Add(buttons);
         }
-        box.Children.Add(buttons);content.Children.Add(Card(box));
+        content.Children.Add(Card(box));
     }
     static string Url64(byte[] bytes)=>Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
     static async Task<string> Callback(string challenge,CancellationToken ct){
@@ -108,50 +106,46 @@ sealed partial class Program {
         await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Type: text/plain\r\n\r\nReturn to FlowVoice to check sign-in."),ct);
         return code??throw new IOException();
     }
-    async void SyncPilot(bool login){
+    static HttpClient Client(){
+        var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){BaseAddress=new Uri(Cloud)};
+        http.DefaultRequestHeaders.Add("apikey",PublicKey);return http;
+    }
+    async void Login(){
         if(syncing)return;
-        syncing=true;syncMessage=login?"Finish sign-in in your browser…":"Checking devices…";Render();
+        syncing=true;syncMessage="Finish sign-in in your browser…";Render();
+        bool done=false;
         try {
             using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3));
             var ct=timeout.Token;
-            using var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false}){BaseAddress=new Uri(Cloud)};
-            http.DefaultRequestHeaders.Add("apikey",PublicKey);
-            if(login){
-                var verifier=Url64(RandomNumberGenerator.GetBytes(32));
-                var code=await Callback(Url64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),ct);
-                using var res=await http.PostAsJsonAsync("/auth/v1/token?grant_type=pkce",new{auth_code=code,code_verifier=verifier},ct);
-                res.EnsureSuccessStatusCode();
-                using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
-                if(exiting)return;
-                try{SaveLogin(doc.RootElement);}catch(UnauthorizedAccessException){syncMessage="Use the Google account linked to this PC.";return;}
-                syncMessage="Signed in on this device. Only test IDs are shared.";
-                return;
-            }
-            if(saved==null)throw new IOException();
+            using var http=Client();
+            var verifier=Url64(RandomNumberGenerator.GetBytes(32));
+            var code=await Callback(Url64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),ct);
+            using var res=await http.PostAsJsonAsync("/auth/v1/token?grant_type=pkce",new{auth_code=code,code_verifier=verifier},ct);
+            res.EnsureSuccessStatusCode();
+            using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+            if(exiting)return;
+            SaveLogin(doc.RootElement);syncMessage="";done=true;
+        }catch(UnauthorizedAccessException){syncMessage="Use the Google account linked to this PC.";}
+        catch{token=account=null;syncMessage="Sign-in failed or cancelled. Try again.";}
+        finally{syncing=false;if(!exiting && page=="Settings")Render();}
+        if(done && Linked)SyncNow();
+    }
+    // A client signed in for the current account. Renews the session when it is about to end.
+    async Task<HttpClient> Authorized(CancellationToken ct){
+        if(saved==null)throw new UnauthorizedAccessException();
+        var http=Client();
+        try{
             if(saved.Until<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+90){
                 using var renewed=await http.PostAsJsonAsync("/auth/v1/token?grant_type=refresh_token",new{refresh_token=saved.Refresh},ct);
-                if(exiting)return;
-                if((int)renewed.StatusCode is 400 or 401 or 403){
-                    SignOut();syncMessage="Session ended. Sign in again to sync.";return;
-                }
+                if(exiting || saved==null)throw new OperationCanceledException();
+                if((int)renewed.StatusCode is 400 or 401 or 403){SignOut();throw new UnauthorizedAccessException();}
                 renewed.EnsureSuccessStatusCode();
                 using var fresh=JsonDocument.Parse(await renewed.Content.ReadAsStringAsync(ct));
-                if(exiting)return;
+                if(exiting)throw new OperationCanceledException();
                 SaveLogin(fresh.RootElement);
             }
             http.DefaultRequestHeaders.Authorization=new("Bearer",token);
-            http.DefaultRequestHeaders.Add("Prefer","resolution=merge-duplicates,missing=default");
-            const string path="/rest/v1/flowvoice_probe";
-            string sample=Guid.NewGuid().ToString();
-            using var write=await http.PostAsJsonAsync(path,new{platform="windows",sample},ct);
-            if(write.StatusCode==HttpStatusCode.Unauthorized && saved!=null)saved=saved with {Until=0};
-            write.EnsureSuccessStatusCode();
-            using var read=await http.GetAsync(path+"?select=sample&platform=eq.ios",ct);
-            read.EnsureSuccessStatusCode();
-            using var rows=JsonDocument.Parse(await read.Content.ReadAsStringAsync(ct));
-            var peer=rows.RootElement.GetArrayLength()==0?"Waiting for iPhone":rows.RootElement[0].GetProperty("sample").GetGuid().ToString()[..8];
-            syncMessage="Windows  "+sample[..8]+"     iPhone  "+peer;
-        } catch {if(login){token=account=null;}syncMessage=login?"Sign-in failed or cancelled. Try again.":"Check your connection or sign in again.";}
-        finally {syncing=false;if(!exiting && page=="Settings")Render();}
+            return http;
+        }catch{http.Dispose();throw;}
     }
 }

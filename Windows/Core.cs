@@ -47,7 +47,7 @@ static class Core {
             foreach(var line in block.Split('\n')) {
                 var pair=line.Split('=',2,StringSplitOptions.TrimEntries);
                 if(pair.Length==2 && pair[0].Length>0 && pair[1].Length>0)
-                    text=Regex.Replace(text,@"(?<!\w)"+Regex.Escape(pair[0])+@"(?!\w)",_=>pair[1],RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
+                    text=Regex.Replace(text,@"(?<!\w)"+Regex.Escape(pair[0])+@"(?!\w)",_=>pair[1].Replace('␤','\n'),RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
             }
         if(mode=="Concise") text=Regex.Replace(text,@"(?i)\bin order to\b","to");
         if(mode=="Professional" || mode=="Email") {
@@ -114,6 +114,9 @@ static class Core {
 }
 sealed partial class Store : IDisposable {
     readonly SqliteConnection db;
+    // Counts changes the account may need to know about.
+    internal long Version{get;private set;}
+    static bool Private(string key)=>key.StartsWith("sync-",StringComparison.Ordinal) || key is "supabase-session-v1" or "workspace-owner";
     internal Store(bool test=false,string? fixture=null) {
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice");
         if(!test) Directory.CreateDirectory(dir);
@@ -130,6 +133,7 @@ sealed partial class Store : IDisposable {
         cmd.Parameters.AddWithValue("$k",key);
         cmd.Parameters.AddWithValue("$v",ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
         cmd.ExecuteNonQuery();
+        if(!Private(key))Version++;
     }
     internal string Get(string key,string fallback="") {
         using var cmd=db.CreateCommand();
@@ -162,6 +166,7 @@ sealed partial class Store : IDisposable {
         cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k)";
         cmd.Parameters.AddWithValue("$k",id);
         cmd.ExecuteNonQuery();
+        Version++;
     }
     public void Dispose()=>db.Dispose();
 }

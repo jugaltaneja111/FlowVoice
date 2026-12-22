@@ -9,7 +9,7 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
     static let root = "https://oarhlbcioaaqxbndrfff.supabase.co"
     static let publicKey = "sb_publishable_O69IfE9whv4Nn0lsd8oHNA_0fzKXvZ6"
     @Published var email: String?
-    @Published var message = "Only random test IDs are shared. Personal data stays local."
+    @Published var message = ""
     @Published var working = false
     private struct Session: Codable {
         struct User: Codable { let email: String; let id: UUID }
@@ -100,7 +100,8 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
                         return
                     }
                     try self.save(result)
-                    self.message = "Signed in on this device. Only test IDs are shared."
+                    self.message = ""
+                    if AccountSync.shared.linked { Task { await AccountSync.shared.now() } }
                 } catch { self.message = "Sign-in failed. Try again." }
             }
         }
@@ -108,16 +109,16 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
         if session?.start() != true { working = false; session = nil; window = nil; message = "Unable to start sign-in." }
     }
 
-    private func call(_ path: String, _ body: [String:String]? = nil) async throws -> Data {
+    private func call(_ path: String, _ body: [String: String]) async throws -> Data {
+        try await send("POST", path, JSONEncoder().encode(body))
+    }
+    private func send(_ method: String, _ path: String, _ body: Data?) async throws -> Data {
         var request = URLRequest(url: URL(string: Self.root + path)!)
+        request.httpMethod = method
         request.setValue(Self.publicKey, forHTTPHeaderField: "apikey")
-        if let token, path.hasPrefix("/rest/") {
-            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-            request.setValue("resolution=merge-duplicates,missing=default", forHTTPHeaderField: "Prefer")
-        }
+        if let token, path.hasPrefix("/rest/") { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         if let body {
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(body)
+            request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let client = URLSession(configuration: .ephemeral)
@@ -130,25 +131,17 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
         return data
     }
 
-    func probe() async {
-        guard !working, token != nil else { return }
-        working = true
-        defer { working = false }
-        do {
-            if let current = saved, current.expiry.timeIntervalSinceNow < 90 {
-                let bytes = try await call("/auth/v1/token?grant_type=refresh_token",["refresh_token":current.value.refresh_token])
-                guard saved != nil else { return }
-                try save(JSONDecoder().decode(Session.self,from:bytes))
-            }
-            let sample = UUID().uuidString.lowercased()
-            let path = "/rest/v1/flowvoice_probe"
-            _ = try await call(path, ["platform":"ios","sample":sample])
-            let data = try await call(path + "?select=sample&platform=eq.windows")
-            struct Row: Decodable { let sample: UUID }
-            let rows = try JSONDecoder().decode([Row].self, from: data)
-            let peer = rows.first.map { String($0.sample.uuidString.lowercased().prefix(8)) } ?? "Waiting for Windows"
-            message = "iPhone  \(sample.prefix(8))\nWindows  \(peer)"
-        } catch { message = "Check your connection or sign in again." }
+    var owner: String? { saved?.value.user.id.uuidString }
+
+    /// A database request for the signed-in account. Renews the session when it is about to end.
+    func request(_ method: String, _ path: String, _ body: Data? = nil) async throws -> Data {
+        guard let current = saved else { throw URLError(.userAuthenticationRequired) }
+        if current.expiry.timeIntervalSinceNow < 90 {
+            let bytes = try await call("/auth/v1/token?grant_type=refresh_token",["refresh_token":current.value.refresh_token])
+            guard saved != nil else { throw URLError(.userAuthenticationRequired) }
+            try save(JSONDecoder().decode(Session.self,from:bytes))
+        }
+        return try await send(method, path, body)
     }
     func logout() {
         let status = SecItemDelete(query as CFDictionary)
@@ -164,26 +157,5 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
                 _ = try? await URLSession.shared.data(for:request)
             }
         }
-    }
-}
-
-struct DevicePilotPanel: View {
-    @ObservedObject var pilot: DevicePilot
-    var body: some View {
-        Section("Device sync preview") {
-            if DevicePilot.publicKey.isEmpty { Text("Awaiting Supabase setup") } else if let email = pilot.email {
-                Text(email)
-                Button("Send and check test ID") { Task { await pilot.probe() } }
-                Button("Sign out") { pilot.logout() }
-            } else {
-                Text("Optional. FlowVoice works on this iPhone without an account. The first account you use is linked to this iPhone.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Sign in with Google") { pilot.login() }
-            }
-            if pilot.working { ProgressView() }
-            Text(pilot.message).font(.footnote).foregroundStyle(.secondary)
-            Link("Privacy policy", destination: URL(string:"https://flowvoice.jtlab.in/privacy")!)
-            Link("Terms of service", destination: URL(string:"https://flowvoice.jtlab.in/terms")!)
-        }.disabled(pilot.working)
     }
 }

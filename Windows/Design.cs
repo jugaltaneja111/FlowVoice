@@ -40,7 +40,7 @@ sealed partial class Program {
         content.Children.Add(tabs);
         if(settingsTab=="Account"){
             CloudPanel();
-            content.Children.Add(Text("History and notes are stored on this PC. Device checks exchange random test IDs only.",14,muted));return;
+            content.Children.Add(Text("Without sync, your history and notes stay on this PC only. Recordings are never uploaded to your account.",14,muted));return;
         }
         if(settingsTab=="Appearance"){
             var themes=new StackPanel();

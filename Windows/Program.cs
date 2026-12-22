@@ -40,7 +40,7 @@ sealed partial class Program : Application {
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -206,6 +206,7 @@ sealed partial class Program : Application {
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {MessageBox.Show("Clipboard busy. Try again.");}}
 
     void Tick() {
+        AutoSync();
         var now=DateTime.UtcNow;
         if(mic!=null) {
             var elapsed=clock.Elapsed;

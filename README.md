@@ -1,6 +1,6 @@
 # FlowVoice
 
-FlowVoice is a voice dictation and note app for iPhone and Windows. No account is needed; Google sign-in is optional and only used for the device sync preview.
+FlowVoice is a voice dictation and note app for iPhone and Windows. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
 
 - **iPhone:** described below.
 - **Windows:** a separate C# app with offline speech models, in [`Windows/`](Windows/README.md). The installer is on the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).

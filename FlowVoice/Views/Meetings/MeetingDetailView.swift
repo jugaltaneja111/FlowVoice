@@ -7,6 +7,7 @@ import FlowVoiceCore
 
 struct MeetingDetailView: View {
     @Bindable var meeting: Meeting
+    @StateObject private var hold = SyncHold()
     @EnvironmentObject private var model: AppModel
     @Environment(\.modelContext) private var modelContext
 

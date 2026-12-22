@@ -401,6 +401,7 @@ private struct RewriteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var entries: [DictionaryEntry]
     let record: DictationRecord
+    @StateObject private var hold = SyncHold()
     @State private var mode: WritingMode = .professional
     @State private var draft = ""
     @State private var baseline = ""

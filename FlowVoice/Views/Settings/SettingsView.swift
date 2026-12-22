@@ -3,6 +3,7 @@ import FlowVoiceCore
 
 @MainActor struct SettingsView: View {
     @StateObject private var pilot = DevicePilot.shared
+    @ObservedObject private var sync = AccountSync.shared
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var openAIKey = ""
@@ -24,7 +25,7 @@ import FlowVoiceCore
     var body: some View {
         NavigationStack {
             List {
-                DevicePilotPanel(pilot: pilot)
+                AccountSyncPanel(pilot: pilot)
                 Section {
                     NavigationLink { writing } label: {
                         LabeledContent { Text(model.settings.writingMode.rawValue) } label: {
@@ -77,6 +78,7 @@ import FlowVoiceCore
             }
         }
         .onChange(of: model.settings) { _, _ in model.saveSettings() }
+        .onChange(of: sync.arrivals) { _, _ in loadKeys() }
         .onChange(of: historyDisabled) { _, disabled in
             if disabled { model.ipcStore.saveLastInsertedText("") }
         }

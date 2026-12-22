@@ -43,6 +43,14 @@ import FlowVoiceCore
                 .modelContainer(container)
                 .environmentObject(model)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))
+                .task(id: scenePhase) {
+                    // Sync when the app opens and every minute while it stays open.
+                    while scenePhase == .active, !Task.isCancelled {
+                        // Its own task, so leaving the app does not cut a sync short.
+                        await Task { await AccountSync.shared.quietly() }.value
+                        try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    }
+                }
                 .onOpenURL { url in
                     model.handleOpenURL(url)
                 }

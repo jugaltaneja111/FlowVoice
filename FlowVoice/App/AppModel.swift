@@ -68,6 +68,8 @@ final class AppModel: ObservableObject {
         seedIfNeeded(context: context)
     }
 
+    var syncContext: ModelContext? { modelContext }
+
     func saveSettings() {
         settings.languageCode = LanguageCatalog.sanitizedLanguageCode(settings.languageCode)
         settingsStore.save(settings)
@@ -123,6 +125,7 @@ final class AppModel: ObservableObject {
         do {
             try context.save()
             saveFailed = false
+            AccountSync.shared.afterEdit()
             return true
         } catch {
             saveFailed = true
@@ -579,6 +582,8 @@ final class AppModel: ObservableObject {
     }
 
     private func seedIfNeeded(context: ModelContext) {
+        // Examples are for a first launch. A synced iPhone may be empty on purpose.
+        guard !AccountSync.shared.linked else { return }
         guard let dictionaryCount = try? context.fetchCount(FetchDescriptor<DictionaryEntry>()),
               let snippetCount = try? context.fetchCount(FetchDescriptor<VoiceSnippet>()) else {
             lastError = "Could not read your dictionary. Reopen FlowVoice to retry."

@@ -87,7 +87,7 @@ sealed partial class Program {
             var current=index<0?"":lines[index];
             var phrase=Input(body,"SPOKEN PHRASE",Trigger(current));
             var value=Input(body,dict?"CORRECT SPELLING":"EXPANSION",Expansion(current));
-            var status=Text("Applied locally during formatting, except in Verbatim mode.",13,muted);body.Children.Add(status);
+            var status=Text("Applied locally during formatting, except in Verbatim mode."+(dict?"":" Use ␤ for a line break."),13,muted);body.Children.Add(status);
             body.Children.Add(Btn("Save",()=>{
                 string term=phrase.Text.Trim(),replacement=value.Text.Trim();
                 if(term=="" || term.Contains('=') || replacement=="" || (term+replacement).IndexOfAny(['\r','\n'])>=0){
