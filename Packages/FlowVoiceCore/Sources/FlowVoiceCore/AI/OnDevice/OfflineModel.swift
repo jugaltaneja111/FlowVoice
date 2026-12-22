@@ -43,6 +43,13 @@ public enum OfflineModel {
         File(source: "encoder-v2/2240ms/" + path, path: path, bytes: bytes, sha256: sha)
     }
 
+    /// The model sometimes starts Hindi in Arabic script. Languages that use the script are left alone.
+    public static func mistookHindi(_ text: String, languageCode: String) -> Bool {
+        let language = languageCode.lowercased().prefix { $0.isLetter }
+        return !["ar", "ur", "fa", "ps", "sd", "ug"].contains(String(language))
+            && text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+    }
+
     /// The first file that is absent or has the wrong size.
     public static func missing(in folder: URL) -> File? {
         files.first { file in

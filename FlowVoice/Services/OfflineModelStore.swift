@@ -8,7 +8,7 @@ final class DeviceSpeechEngine: OnDeviceSpeechEngine, @unchecked Sendable {
     private let apple = AppleSpeechEngine()
 
     func transcribe(audioFileURL: URL, languageCode: String, hints: [String], requiresOnDevice: Bool) async throws -> TranscriptionResult {
-        if let result = try await OfflineModelStore.shared.transcribe(audioFileURL) { return result }
+        if let result = try await OfflineModelStore.shared.transcribe(audioFileURL, languageCode: languageCode) { return result }
         return try await apple.transcribe(audioFileURL: audioFileURL, languageCode: languageCode, hints: hints, requiresOnDevice: requiresOnDevice)
     }
 }
@@ -97,7 +97,7 @@ final class OfflineModelStore: NSObject, ObservableObject {
     }
 
     /// Returns nil when Apple Speech should be used.
-    func transcribe(_ recording: URL) async throws -> TranscriptionResult? {
+    func transcribe(_ recording: URL, languageCode: String) async throws -> TranscriptionResult? {
         guard state == .ready, AppModel.current?.settings.offlineModel == true else { return nil }
         idle?.cancel()
         // Lets a recording finish after the person returns to the app they were typing in.
@@ -111,7 +111,7 @@ final class OfflineModelStore: NSObject, ObservableObject {
         }
         do {
             try await load()
-            return try await speech.transcribe(recording, model: Self.folder)
+            return try await speech.transcribe(recording, model: Self.folder, languageCode: languageCode)
         } catch {
             if error is CancellationError || KeyboardSpeechOutcome.isEmpty(error) { throw error }
             return nil

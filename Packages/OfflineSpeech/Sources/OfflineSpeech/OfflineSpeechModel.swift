@@ -25,7 +25,7 @@ public actor OfflineSpeechModel {
         }
     }
 
-    public func transcribe(_ recording: URL, model folder: URL) async throws -> TranscriptionResult {
+    public func transcribe(_ recording: URL, model folder: URL, languageCode: String = "") async throws -> TranscriptionResult {
         try await exclusively {
             let samples = try Self.samples(recording)
             guard !samples.isEmpty else { throw FlowVoiceAIError.emptyTranscript }
@@ -34,11 +34,13 @@ public actor OfflineSpeechModel {
             do {
                 for piece in self.splitsAtPauses ? SpeechPieces.split(samples) : [samples.indices] {
                     try Task.checkCancellation()
-                    await manager.reset()
-                    // Fixing the language to Hindi makes the model fail on English.
-                    await manager.setLanguage("auto")
-                    _ = try await manager.process(samples: samples[piece].map { Float($0) / 32_768 })
-                    let text = try await manager.finish().trimmingCharacters(in: .whitespacesAndNewlines)
+                    let audio = samples[piece].map { Float($0) / 32_768 }
+                    // Fixing the language to Hindi for everything makes the model fail on English.
+                    var text = try await Self.hear(audio, "auto", manager)
+                    if OfflineModel.mistookHindi(text, languageCode: languageCode) {
+                        let again = try await Self.hear(audio, "hi-IN", manager)
+                        if !again.isEmpty { text = again }
+                    }
                     guard !text.isEmpty else { continue }
                     segments.append(TranscriptionSegmentResult(text: text, startTime: Double(piece.lowerBound) / 16_000,
                                                                endTime: Double(piece.upperBound) / 16_000))
@@ -51,6 +53,13 @@ public actor OfflineSpeechModel {
             return TranscriptionResult(text: segments.map(\.text).joined(separator: " "), segments: segments,
                                        engine: .onDevice, providerName: OfflineModel.providerName)
         }
+    }
+
+    private static func hear(_ audio: [Float], _ language: String, _ manager: StreamingNemotronMultilingualAsrManager) async throws -> String {
+        await manager.reset()
+        await manager.setLanguage(language)
+        _ = try await manager.process(samples: audio)
+        return try await manager.finish().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func loaded(_ folder: URL) async throws -> StreamingNemotronMultilingualAsrManager {

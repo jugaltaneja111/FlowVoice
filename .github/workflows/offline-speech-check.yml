@@ -1,0 +1,39 @@
+name: Offline speech check
+on:
+  push:
+    branches: ['claude/vigilant-cerf-oy4e14']
+    paths: ['.github/workflows/offline-speech-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [split]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get public recordings
+        run: |
+          H=https://huggingface.co/datasets
+          for l in hi_in en_us; do curl -fsSL --retry 5 $H/google/fleurs/resolve/main/data/$l/audio/dev.tar.gz -o $l.tgz & done
+          curl -fsSL --retry 5 $H/Trelis/hiacc-adult-test-eval/resolve/main/data/adult_test-00000-of-00001.parquet -o mix.parquet & wait
+          python3 -m venv v && v/bin/pip -q install numpy pyarrow soundfile
+          v/bin/python scripts/speech-check/clips.py clips
+      - name: Build
+        run: swift build -c release --package-path Packages/OfflineSpeech --product OfflineSpeechCheck
+      - name: Transcribe
+        run: |
+          sysctl -n machdep.cpu.brand_string hw.memsize
+          /usr/bin/time -l Packages/OfflineSpeech/.build/release/OfflineSpeechCheck model clips result.tsv ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speech-${{ matrix.mode }}
+          path: |
+            result.tsv
+            long.json

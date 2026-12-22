@@ -54,6 +54,12 @@ final class OfflineSpeechTests: XCTestCase {
 }
 
 extension OfflineSpeechTests {
+    func testArabicScriptIsRetriedAsHindiExceptForItsOwnLanguages() {
+        XCTAssertTrue(OfflineModel.mistookHindi("حزارو दूर", languageCode: "en-IN"))
+        XCTAssertFalse(OfflineModel.mistookHindi("हज़ारों मील, so far", languageCode: "hi-IN"))
+        XCTAssertFalse(OfflineModel.mistookHindi("بہت شکریہ", languageCode: "ur-PK"))
+    }
+
     func testOfflineModelIsNamedOnlyWhereItRuns() throws {
         var settings = FlowVoiceSettings()
         func name(_ keyboard: Bool) -> String {
