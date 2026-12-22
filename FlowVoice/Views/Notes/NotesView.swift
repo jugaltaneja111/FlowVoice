@@ -152,6 +152,7 @@ struct NotesView: View {
 
 struct NoteDetailView: View {
     @Bindable var note: QuickNote
+    @StateObject private var hold = SyncHold()
 
     var body: some View {
         Form {

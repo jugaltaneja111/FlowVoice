@@ -23,17 +23,22 @@ enum TextUtilities {
         guard !text.isEmpty else { return text }
         var result = ""
         var capitalizeNext = true
+        var ended = false
         for character in text {
+            if character.isWhitespace {
+                // Only a break after the mark ends a sentence, so 4.5 and example.com stay as they are.
+                if ended || character.isNewline { capitalizeNext = true }
+                ended = false
+            } else if ".!?".contains(character) {
+                ended = true
+            } else if !"\"'”’)".contains(character) {
+                ended = false
+            }
             if capitalizeNext, character.isLetter {
                 result.append(contentsOf: String(character).uppercased())
                 capitalizeNext = false
             } else {
                 result.append(character)
-            }
-            if ".!?".contains(character) {
-                capitalizeNext = true
-            } else if character.isNewline {
-                capitalizeNext = true
             }
         }
         return result

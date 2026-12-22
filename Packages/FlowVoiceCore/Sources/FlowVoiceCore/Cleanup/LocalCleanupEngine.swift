@@ -26,8 +26,9 @@ public struct LocalCleanupEngine: Sendable {
         }
 
         text = spokenPunctuation.apply(to: text)
-        text = fillers.remove(from: text)
+        text = fillers.removeHesitations(from: text)
         text = corrections.resolve(text)
+        text = fillers.removePhrases(from: text)
         text = stutters.remove(from: text)
         let expansion = snippets.expand(text, snippets: request.snippets)
         text = expansion.text
@@ -63,8 +64,9 @@ public struct LocalCleanupEngine: Sendable {
         let expansion = snippets.expand(working, snippets: request.snippets)
         working = expansion.text
         working = dictionary.apply(to: working, entries: request.dictionary)
-        working = fillers.remove(from: working)
+        working = fillers.removeHesitations(from: working)
         working = corrections.resolve(working)
+        working = fillers.removePhrases(from: working)
         working = stutters.remove(from: working)
         working = dictionary.apply(to: working, entries: request.dictionary)
         return CleanupResult(text: TextUtilities.collapseWhitespace(working), engine: .cloud, expandedSnippetIDs: expansion.expandedIDs)

@@ -28,10 +28,10 @@ sealed partial class Program {
         return w;
     }
     void Present(Window w){
-        if(benchmarking || editing || syncing || busy || mic!=null || Waiting || !SignedIn){MessageBox.Show("Finish the current task first.");return;}
+        if(benchmarking || editing || syncing || busy || mic!=null || Waiting){MessageBox.Show("Finish the current task first.");return;}
         editing=true;
         try{w.ShowDialog();}finally{editing=false;}
-        if(!exiting && SignedIn)Render();
+        if(!exiting)Render();
     }
     void EditText(string? id,string body,bool scratch){
         var panel=new StackPanel();
@@ -57,9 +57,9 @@ sealed partial class Program {
                 }
                 var result=await Writing.Clean(store,input,(string)style.SelectedItem,cancel.Token,(string)target.SelectedItem);
                 if(cancel.IsCancellationRequested)return;
-                output.Text=result.Text;status.Text=result.Fallback?"AI unavailable or input too long. Showing local formatting.":"Preview only. Save to keep changes.";
+                output.Text=result.Text;status.Text=result.Fallback?"AI unavailable. Showing local formatting.":"Preview only. Save to keep changes.";
             }catch{status.Text="Unable to rewrite. Your entry is unchanged.";}
-            finally{actions.IsEnabled=style.IsEnabled=output.IsEnabled=true;}
+            finally{actions.IsEnabled=target.IsEnabled=style.IsEnabled=output.IsEnabled=true;}
         }));
         actions.Children.Add(Btn("Copy",()=>Copy(output.Text)));
         if(!scratch)actions.Children.Add(Btn("Save a note",()=>{
@@ -87,7 +87,7 @@ sealed partial class Program {
             var current=index<0?"":lines[index];
             var phrase=Input(body,"SPOKEN PHRASE",Trigger(current));
             var value=Input(body,dict?"CORRECT SPELLING":"EXPANSION",Expansion(current));
-            var status=Text("Applied locally during formatting, except in Verbatim mode.",13,muted);body.Children.Add(status);
+            var status=Text("Applied locally during formatting, except in Verbatim mode."+(dict?"":" Use ␤ for a line break."),13,muted);body.Children.Add(status);
             body.Children.Add(Btn("Save",()=>{
                 string term=phrase.Text.Trim(),replacement=value.Text.Trim();
                 if(term=="" || term.Contains('=') || replacement=="" || (term+replacement).IndexOfAny(['\r','\n'])>=0){

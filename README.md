@@ -1,8 +1,13 @@
 # FlowVoice
 
-FlowVoice is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
+FlowVoice is a voice dictation and note app for iPhone and Windows. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
 
-This repository is an Xcode project. It is not a web app.
+- **iPhone:** described below.
+- **Windows:** a separate C# app with offline speech models, in [`Windows/`](Windows/README.md). The installer is on the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).
+
+The iPhone app is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
+
+The iPhone app is an Xcode project. Neither app is a web app.
 
 ## Download the app
 
@@ -36,7 +41,7 @@ bash scripts/build-ipa.sh
 - macOS with Xcode 15 or later
 - iOS 17+ iPhone (keyboard dictation and background audio are device features)
 - Apple ID for signing. A free personal team is enough for sideloading
-- Optional: OpenAI or Groq API key for cloud transcription and cleanup
+- Optional: ElevenLabs API key for cloud transcription, and an OpenAI or Groq key for cloud cleanup
 
 ## Open the project
 
@@ -70,13 +75,15 @@ The project intentionally avoids paid-only entitlements such as CloudKit and Pus
 `HybridAIRouter` chooses an engine in this order:
 
 - **On-Device Only** or **Offline / Privacy Mode** → Apple `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`) plus the local cleanup / extractive meeting analyzer
-- **Auto** → cloud when the device is online and a key is present; otherwise on-device
-- **Cloud Only** → cloud, and surfaces a clear error if the device is offline or the key is missing
+- **Auto** → cloud cleanup when the device is online and a key is present; otherwise on-device
+- **Cloud Only** → cloud cleanup, and surfaces a clear error if the device is offline or the key is missing
 
-Cloud defaults:
+Speech-to-text is chosen separately under Settings → Speech Engine: Apple Speech or ElevenLabs. OpenAI and Groq are used for cleanup, not transcription.
 
-- OpenAI: `gpt-4o-transcribe` + `gpt-4o-mini` at `https://api.openai.com/v1`
-- Groq: `whisper-large-v3-turbo` + `llama-3.3-70b-versatile` at `https://api.groq.com/openai/v1`
+Cloud cleanup defaults:
+
+- OpenAI: `gpt-4o-mini` at `https://api.openai.com/v1`
+- Groq: `llama-3.3-70b-versatile` at `https://api.groq.com/openai/v1`
 
 The on-device path works with no account. `WhisperKitHookEngine` is the drop-in point if you later add WhisperKit.
 
@@ -106,7 +113,7 @@ cd Packages/FlowVoiceCore
 swift test
 ```
 
-The suite covers hybrid routing and fallback, filler / self-correction cleanup, the four style presets, dictionary replacement, snippet expansion, keyboard launch timeouts, App Group IPC encoding/decoding, provisioning-profile App Group parsing, and keyboard final-transcript insertion.
+The suite covers hybrid routing and fallback, filler / self-correction cleanup, unchanged values and terms in ordinary sentences, the four style presets, dictionary replacement, snippet expansion, keyboard launch timeouts, App Group IPC encoding/decoding, provisioning-profile App Group parsing, and keyboard final-transcript insertion.
 
 On a Mac you can also run the same tests from Xcode by opening `Packages/FlowVoiceCore`.
 

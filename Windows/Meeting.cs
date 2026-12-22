@@ -21,7 +21,7 @@ sealed partial class Store {
         using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT pcm FROM meeting ORDER BY id";
         using var rows=cmd.ExecuteReader();
-        var result=new Capture(new WaveFormat(16000,16,1),300);
+        var result=new Capture(new WaveFormat(16000,16,Get("meeting-channels","1")=="2"?2:1),300);
         while(rows.Read()){
             var pcm=ProtectedData.Unprotect((byte[])rows[0],null,DataProtectionScope.CurrentUser);
             result.Write(pcm,pcm.Length);
@@ -48,8 +48,11 @@ sealed class Meeting : IDisposable {
     volatile bool closed;
     internal bool SystemSound=>output!=null;
     internal string Failure {get;private set;}="";
-    internal Meeting(bool sound,Store journal,Action fault){
-        this.journal=journal;
+    readonly bool split;
+    internal Meeting(bool sound,bool split,Store journal,Action fault){
+        this.journal=journal;this.split=sound && split;
+        // Recordings made before 0.6 have no marker and are mono.
+        journal.Put("meeting-channels",this.split?"2":"1");
         if(!sound)return;
         output=new WasapiLoopbackCapture();
         var fmt=output.WaveFormat;
@@ -90,10 +93,15 @@ sealed class Meeting : IDisposable {
     }
     bool Commit(int length){
         var data=voice.GetBuffer();
-        var mixed=new byte[length];
+        var mixed=new byte[split?length*2:length];
         lock(ring){
             for(int i=0;i<length;i+=2){
                 int slot=(start+i/2)%ring.Length;
+                if(split){
+                    mixed[2*i]=data[i];mixed[2*i+1]=data[i+1];
+                    mixed[2*i+2]=(byte)ring[slot];mixed[2*i+3]=(byte)(ring[slot]>>8);
+                    continue;
+                }
                 int sample=Math.Clamp(BitConverter.ToInt16(data,i)+(int)ring[slot],-32768,32767);
                 mixed[i]=(byte)sample;mixed[i+1]=(byte)(sample>>8);
             }
@@ -119,7 +127,7 @@ sealed class Meeting : IDisposable {
     internal static int SimulateExit(Guid id){
         var path=Fixture(id);
         using(new FileStream(path,FileMode.CreateNew,FileAccess.Write)){}
-        var session=new Meeting(false,new Store(true,path),()=>{});
+        var session=new Meeting(false,false,new Store(true,path),()=>{});
         var bytes=new byte[40000];bytes[1]=19;
         if(!session.Append(bytes,bytes.Length))return 1;
         // End without stopping the recording, sealing a WAV or closing the connection.
@@ -149,18 +157,28 @@ sealed class Meeting : IDisposable {
     }
     internal static void Check(){
         CheckRestart();
+        CheckMix(false);CheckMix(true);
+    }
+    // The playback device is absent in checks, so set the layout directly.
+    Meeting(Store journal,bool split){this.journal=journal;this.split=split;journal.Put("meeting-channels",split?"2":"1");}
+    static void CheckMix(bool split){
         using var db=new Store(true);
-        using var test=new Meeting(false,db,()=>{});
+        using var test=new Meeting(db,split);
         var stereo=new float[96000];Array.Fill(stereo,.25f);
         var bytes=new byte[stereo.Length*4];Buffer.BlockCopy(stereo,0,bytes,0,bytes.Length);
         test.Playback(bytes,bytes.Length,WaveFormat.CreateIeeeFloatWaveFormat(48000,2),16000);
         var mic=new byte[72000];mic[1]=4;mic[32001]=4;
         test.Append(mic,40000);test.Append(new byte[32000],32000);
         using var clip=db.ReadMeeting();
-        if(clip.Length!=64000)throw new Exception("Recovery length");
+        if(clip.Length!=(split?128000:64000) || clip.Channels!=(split?2:1))throw new Exception("Recovery length");
         clip.Finish((wav,ct)=>{
             using var file=new WaveFileReader(new MemoryStream(wav));
-            var pcm=new byte[64000];file.Read(pcm,0,pcm.Length);
+            var pcm=new byte[file.Length];file.ReadExactly(pcm,0,pcm.Length);
+            if(split){
+                if(BitConverter.ToInt16(pcm,0)!=1024 || BitConverter.ToInt16(pcm,2)!=8191 ||
+                   BitConverter.ToInt16(pcm,64000)!=1024 || BitConverter.ToInt16(pcm,64002)!=0)throw new Exception("Separate channels");
+                return System.Threading.Tasks.Task.FromResult("ok");
+            }
             if(BitConverter.ToInt16(pcm,0)!=9215 || BitConverter.ToInt16(pcm,32000)!=1024)
                 throw new Exception("Mix or silence");
             return System.Threading.Tasks.Task.FromResult("ok");

@@ -7,6 +7,8 @@ using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Linq;
+using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
 
 namespace FlowVoice;
@@ -20,7 +22,16 @@ sealed record SpeechOptions(string Region,string Model,string Language) {
     internal static SpeechOptions Read(Store s)=>new(s.Get("region","Global"),s.Get("scribe","scribe_v3"),s.Get("language"));
 }
 
+sealed record Segment(double Start,double End,string Text);
+sealed record Heard(string Text,Segment[] Segments);
+
 static class Core {
+    // Correct spellings from the dictionary, offered to the speech engine as hints.
+    // Over 100 terms ElevenLabs applies a minimum charge per request.
+    internal static string[] Terms(string dictionary)=>dictionary.Split('\n')
+        .Select(line=>line.Split('=',2,StringSplitOptions.TrimEntries)).Where(pair=>pair.Length==2).Select(pair=>pair[1])
+        .Where(t=>t.Length is >1 and <=50 && t.IndexOfAny(['<','>','{','}','[',']','\\'])<0 && t.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length<=5)
+        .Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
     internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Hinglish","Verbatim"];
     internal static string Meeting(string app,string title) {
         app=app.ToLowerInvariant(); title=title.ToLowerInvariant();
@@ -36,7 +47,7 @@ static class Core {
             foreach(var line in block.Split('\n')) {
                 var pair=line.Split('=',2,StringSplitOptions.TrimEntries);
                 if(pair.Length==2 && pair[0].Length>0 && pair[1].Length>0)
-                    text=Regex.Replace(text,@"(?<!\w)"+Regex.Escape(pair[0])+@"(?!\w)",_=>pair[1],RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
+                    text=Regex.Replace(text,@"(?<!\w)"+Regex.Escape(pair[0])+@"(?!\w)",_=>pair[1].Replace('␤','\n'),RegexOptions.IgnoreCase,TimeSpan.FromSeconds(1));
             }
         if(mode=="Concise") text=Regex.Replace(text,@"(?i)\bin order to\b","to");
         if(mode=="Professional" || mode=="Email") {
@@ -56,10 +67,11 @@ static class Core {
         return fallback;
     }
     static readonly HttpClient client=new(new HttpClientHandler{AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(120)};
-    internal static async Task<string> Transcribe(byte[] audio,string key,SpeechOptions speech,CancellationToken token) {
+    internal static async Task<Heard> Transcribe(byte[] audio,string key,SpeechOptions speech,string[] terms,CancellationToken token) {
         using var body=new MultipartFormDataContent();
         body.Add(new StringContent(speech.Model),"model_id");
         if(speech.Language!="")body.Add(new StringContent(speech.Language),"language_code");
+        foreach(string term in terms)body.Add(new StringContent(term),"keyterms");
         var file=new ByteArrayContent(audio);
         file.Headers.ContentType=new("audio/wav");
         body.Add(file,"file","clip.wav");
@@ -68,11 +80,43 @@ static class Core {
         using var result=await client.SendAsync(request,token);
         if(!result.IsSuccessStatusCode) throw new InvalidOperationException($"ElevenLabs returned {(int)result.StatusCode}. Check your Global key and Scribe access.");
         using var doc=JsonDocument.Parse(await result.Content.ReadAsStringAsync(token));
-        return doc.RootElement.GetProperty("text").GetString()?.Trim()??"";
+        return Read(doc.RootElement);
+    }
+    // Joins timed words into sentences or phrases, split at pauses.
+    internal static Segment[] Group(IEnumerable<(double Start,double End,string Text)> words) {
+        var result=new List<Segment>();
+        var text=new StringBuilder();double start=0,end=0;
+        void Close(){
+            string t=text.ToString().Trim();
+            if(t!="")result.Add(new(start,end,t));
+            text.Clear();
+        }
+        foreach(var w in words) {
+            bool blank=string.IsNullOrWhiteSpace(w.Text);
+            if(text.Length>0 && !blank && (w.Start-end>.8 || (Regex.IsMatch(text.ToString(),@"[.!?।]\s*$") && w.Start-end>.25)))Close();
+            if(text.Length==0){if(blank)continue;start=w.Start;}
+            text.Append(w.Text);
+            if(!blank)end=Math.Max(start,w.End);
+        }
+        Close();
+        return result.ToArray();
+    }
+    internal static Heard Read(JsonElement root) {
+        string text=root.GetProperty("text").GetString()?.Trim()??"";
+        var words=new List<(double,double,string)>();
+        if(root.TryGetProperty("words",out var list) && list.ValueKind==JsonValueKind.Array)
+            foreach(var w in list.EnumerateArray())
+                if(w.TryGetProperty("start",out var a) && w.TryGetProperty("end",out var b) &&
+                   a.ValueKind==JsonValueKind.Number && b.ValueKind==JsonValueKind.Number)
+                    words.Add((a.GetDouble(),b.GetDouble(),w.GetProperty("text").GetString()??""));
+        return new(text,Group(words));
     }
 }
 sealed partial class Store : IDisposable {
     readonly SqliteConnection db;
+    // Counts changes the account may need to know about.
+    internal long Version{get;private set;}
+    static bool Private(string key)=>key.StartsWith("sync-",StringComparison.Ordinal) || key is "supabase-session-v1" or "workspace-owner";
     internal Store(bool test=false,string? fixture=null) {
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice");
         if(!test) Directory.CreateDirectory(dir);
@@ -89,6 +133,7 @@ sealed partial class Store : IDisposable {
         cmd.Parameters.AddWithValue("$k",key);
         cmd.Parameters.AddWithValue("$v",ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
         cmd.ExecuteNonQuery();
+        if(!Private(key))Version++;
     }
     internal string Get(string key,string fallback="") {
         using var cmd=db.CreateCommand();
@@ -121,6 +166,7 @@ sealed partial class Store : IDisposable {
         cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k)";
         cmd.Parameters.AddWithValue("$k",id);
         cmd.ExecuteNonQuery();
+        Version++;
     }
     public void Dispose()=>db.Dispose();
 }

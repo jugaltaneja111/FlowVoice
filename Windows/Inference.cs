@@ -63,6 +63,23 @@ static class Inference {
         }catch{Stop();throw;}
         finally{idle=new();_=Unload(idle.Token);gate.Release();}
     }
+    static (string Text,float[]? Times,string[]? Tokens) Offline(OfflineRecognizer engine,float[] audio){
+        using var stream=engine.CreateStream();
+        stream.AcceptWaveform(16000,audio);engine.Decode(stream);
+        var r=stream.Result;return (r.Text.Trim(),r.Timestamps,r.Tokens);
+    }
+    // Silence around the clip lets the streaming model settle on the first word and finish the last.
+    internal const float Lead=.5f;
+    internal static (string Text,float[]? Times,string[]? Tokens) Streaming(OnlineRecognizer engine,float[] audio,string language){
+        using var stream=engine.CreateStream();
+        stream.SetOption("language",language==""?"auto":language);
+        int lead=(int)(16000*Lead);
+        var padded=new float[lead+audio.Length+32000];audio.CopyTo(padded,lead);
+        stream.AcceptWaveform(16000,padded);stream.InputFinished();
+        while(engine.IsReady(stream))engine.Decode(stream);
+        var r=engine.GetResult(stream);
+        return (r.Text.Trim(),r.Timestamps?.Select(t=>t-Lead).ToArray(),r.Tokens);
+    }
     internal static async Task<int> Worker(string id,bool gpu){
         try{
             using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
@@ -76,9 +93,9 @@ static class Inference {
                 var f=File.Open(model.PathAt(i),FileMode.Open,FileAccess.Read,FileShare.Read);
                 locks.Add(f);await Model.Verify(f,model.Parts[i],default);
             }
-            WhisperFactory? whisper=null;OfflineRecognizer? parakeet=null;
+            WhisperFactory? whisper=null;OfflineRecognizer? parakeet=null;OnlineRecognizer? nemotron=null;
             LLamaWeights? weights=null;ModelParams? options=null;
-            if(model==Model.Whisper)whisper=WhisperFactory.FromPath(model.PathAt(0));
+            if(model==Model.Whisper || model==Model.Hinglish)whisper=WhisperFactory.FromPath(model.PathAt(0));
             else if(model==Model.Parakeet){
                 var config=new OfflineRecognizerConfig();
                 config.FeatConfig.SampleRate=16000;config.FeatConfig.FeatureDim=80;
@@ -89,6 +106,16 @@ static class Inference {
                 config.ModelConfig.NumThreads=Model.Threads;config.ModelConfig.Provider="cpu";
                 config.ModelConfig.ModelType="nemo_transducer";config.DecodingMethod="greedy_search";
                 parakeet=new OfflineRecognizer(config);
+            }else if(model==Model.Nemotron){
+                var config=new OnlineRecognizerConfig();
+                config.FeatConfig.SampleRate=16000;config.FeatConfig.FeatureDim=80;
+                config.ModelConfig.Transducer.Encoder=model.PathAt(0);
+                config.ModelConfig.Transducer.Decoder=model.PathAt(1);
+                config.ModelConfig.Transducer.Joiner=model.PathAt(2);
+                config.ModelConfig.Tokens=model.PathAt(3);
+                config.ModelConfig.NumThreads=Model.Threads;config.ModelConfig.Provider="cpu";
+                config.DecodingMethod="greedy_search";
+                nemotron=new OnlineRecognizer(config);
             }else{
                 LLama.Native.NativeLibraryConfig.All.WithCuda(false).WithVulkan(gpu).WithAutoFallback(true);
                 options=new ModelParams(model.PathAt(0)){ContextSize=4096,GpuLayerCount=gpu?99:0,Threads=Model.Threads};
@@ -97,22 +124,30 @@ static class Inference {
             while(await input.ReadLineAsync() is string line){
                 var req=JsonSerializer.Deserialize<InferenceRequest>(line)!;
                 var result=new StringBuilder();
+                var heard=new List<Segment>();
                 if(whisper!=null){
-                    using var processor=whisper.CreateBuilder().WithThreads(Model.Threads).WithLanguage(req.Language==""?"auto":req.Language).Build();
+                    var builder=whisper.CreateBuilder().WithThreads(Model.Threads).WithLanguage(req.Language==""?"auto":req.Language);
+                    if(req.Prompt!="")builder=builder.WithPrompt(req.Prompt);
+                    using var processor=builder.Build();
                     using var wav=new MemoryStream(req.Audio!);
-                    await foreach(var segment in processor.ProcessAsync(wav))result.Append(segment.Text.Trim()).Append(' ');
-                }else if(parakeet!=null){
+                    await foreach(var segment in processor.ProcessAsync(wav)){
+                        result.Append(segment.Text.Trim()).Append(' ');
+                        heard.Add(new(segment.Start.TotalSeconds,segment.End.TotalSeconds,segment.Text.Trim()));
+                    }
+                }else if(parakeet!=null || nemotron!=null){
                     using var wav=new WaveFileReader(new MemoryStream(req.Audio!));
                     if(wav.WaveFormat.SampleRate!=16000 || wav.WaveFormat.Channels!=1 || wav.WaveFormat.BitsPerSample!=16)return 3;
-                    var pcm=new byte[16000*2*25];
-                    while(wav.Position<wav.Length){
-                        int size=(int)Math.Min(wav.Length-wav.Position,pcm.Length);
-                        wav.ReadExactly(pcm,0,size);
-                        var floats=new float[size/2];
-                        for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,2*i)/32768f;
-                        using var stream=parakeet.CreateStream();
-                        stream.AcceptWaveform(16000,floats);parakeet.Decode(stream);
-                        result.Append(stream.Result.Text.Trim()).Append(' ');
+                    var pcm=new byte[wav.Length];wav.ReadExactly(pcm,0,pcm.Length);
+                    foreach(var (from,to) in parakeet!=null?Conversation.Windows(pcm):Conversation.Phrases(pcm).SelectMany(p=>Conversation.Windows(pcm,p.From,p.To))){
+                        var floats=new float[(to-from)/2];
+                        for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,from+2*i)/32768f;
+                        var part=parakeet!=null?Offline(parakeet,floats):Streaming(nemotron!,floats,req.Language);
+                        result.Append(part.Text).Append(' ');
+                        double offset=from/32000d,length=(to-from)/32000d;
+                        var times=part.Times;var tokens=part.Tokens;
+                        if(times!=null && tokens!=null && times.Length==tokens.Length && times.Length>0)
+                            heard.AddRange(Core.Group(tokens.Select((t,i)=>(offset+Math.Clamp(times[i],0,length),offset+Math.Clamp(times[i]+.1,0,length),t.Replace('▁',' ')))));
+                        else if(part.Text!="")heard.Add(new(offset,offset+length,part.Text));
                     }
                 }else{
                     var executor=new StatelessExecutor(weights!,options!){ApplyTemplate=false};
@@ -124,7 +159,8 @@ static class Inference {
                     }
                     if(result.ToString().Contains("<think>"))return 5;
                 }
-                await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(result.ToString().Trim()));
+                await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(model==Model.Qwen?result.ToString().Trim():
+                    JsonSerializer.Serialize(new Heard(result.ToString().Trim(),heard.ToArray()))));
                 GC.KeepAlive(locks);
             }
             return 0;

@@ -11,7 +11,7 @@ class BrowserCheck {
     [STAThread] static int Main() {
         var app=new Application();
         app.Startup+=async (_,_)=>{
-            try {app.Shutdown(await Test());}
+            try {int code=await Test();if(code!=0)Console.WriteLine("Failed check "+code);app.Shutdown(code);}
             catch(Exception ex){Console.WriteLine(ex);app.Shutdown(1);}
         };
         return app.Run();
@@ -61,8 +61,11 @@ class BrowserCheck {
                 Clipboard.SetText("Previous");
                 string result=await Desktop.Insert(h,field,"FlowTest\nsecond",true,CancellationToken.None);
                 Console.WriteLine(result);
+                Console.WriteLine("Page: "+window.Current.Name.Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
                 if(result!="Paste sent" || !window.Current.Name.Contains(token+"-pasted") || Clipboard.GetText()!="Previous")return 3;
-                if(await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None)!="Focus changed")return 4;
+                string wrong=await Desktop.Insert(h,field,"Wrong field",true,CancellationToken.None);
+                Console.WriteLine("Insert after focus moved: "+wrong);
+                if(wrong!="Focus changed")return 4;
                 await Task.Delay(2400);
                 if(!AutomationElement.FocusedElement.Current.IsPassword || Desktop.Target(h)!=null)return 5;
                 for(int i2=0;i2<60 && !window.Current.Name.Contains(token+"-dialog");i2++)await Task.Delay(100);
