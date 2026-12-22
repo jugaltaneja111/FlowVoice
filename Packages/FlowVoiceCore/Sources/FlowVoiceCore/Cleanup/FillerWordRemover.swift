@@ -1,52 +1,37 @@
 import Foundation
 
+/// Removes hesitations and discourse fillers. Phrases such as "you know" and "like" also carry
+/// meaning, so they go only where a pause or the surrounding words show they are filler.
 public struct FillerWordRemover: Sendable {
-    public var fillers: [String]
-
-    public init(fillers: [String] = FillerWordRemover.defaultFillers) {
-        self.fillers = fillers.sorted { $0.count > $1.count }
-    }
-
-    public static let defaultFillers = [
-        "you know",
-        "i mean",
-        "kind of",
-        "sort of",
-        "uh huh",
-        "um",
-        "uh",
-        "erm",
-        "er",
-        "ah",
-        "hmm",
-        "mm",
-        "mmm"
-    ]
+    public init() {}
 
     public func remove(from text: String) -> String {
-        var result = text
-        for filler in fillers {
-            let pattern = "(?i)(?<![\\w'])\(TextUtilities.escapeRegex(filler))(?![\\w'])"
-            result = result.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
-        }
-        result = removeFillerLike(from: result)
-        result = result.replacingOccurrences(of: "\\s+,", with: ",", options: .regularExpression)
-        result = result.replacingOccurrences(of: ",\\s*,+", with: ",", options: .regularExpression)
-        result = result.replacingOccurrences(of: "^[,\\s]+", with: "", options: .regularExpression)
-        return TextUtilities.collapseWhitespace(result)
+        removePhrases(from: removeHesitations(from: text))
     }
 
-    /// Removes discourse-marker "like" while keeping the verb ("I like pizza").
-    private func removeFillerLike(from text: String) -> String {
-        var result = text
-        let patterns = [
-            "(?i)(^|[\\s,])like([\\s,]+)",
-            "(?i)\\b(it's|it is|that's|that is|was|were|is|are|be)\\s+like\\b",
-            "(?i),\\s*like\\s*,"
-        ]
-        result = result.replacingOccurrences(of: patterns[0], with: "$1", options: .regularExpression)
-        result = result.replacingOccurrences(of: patterns[1], with: "$1", options: .regularExpression)
-        result = result.replacingOccurrences(of: patterns[2], with: ",", options: .regularExpression)
-        return result
+    public func removeHesitations(from text: String) -> String {
+        tidy(replace(text, [
+            (#"(?i)(?<![\w'’-])(?:um+|uh huh|uh+|erm+|hmm+)(?![\w'’-])"#, " "),
+            // "5 mm" is a measurement and capitals are initials.
+            (#"(?<![\w'’-])(?<!\d )(?:[Ee]r|[Aa]h|[Mm]m+)(?![\w'’-])"#, " ")
+        ]))
+    }
+
+    public func removePhrases(from text: String) -> String {
+        tidy(replace(text, [
+            (#"(?i)(^|[,;:.!?]\s*)(?:you know|i mean|kind of|sort of|like)\s*,"#, "$1"),
+            (#"(?i)(?<=\bthink|\bwell|\bbut|\band)\s+you know(?=\s+(?:i|we|he|she|they|it|it's|that's|there's)\b)"#, ""),
+            (#"(?i)(?<=\bis|\bare|\bwas|\bwere|\bit's|\bthat's|\bi'm|\bfeels|\blooks|\bseems|\bi)\s+(?:kind|sort) of(?=\s+(?!a\b|an\b|the\b)\w)"#, "")
+        ]))
+    }
+
+    private func replace(_ text: String, _ rules: [(String, String)]) -> String {
+        rules.reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+    }
+
+    private func tidy(_ text: String) -> String {
+        TextUtilities.collapseWhitespace(replace(text, [
+            (#"[ \t]+,"#, ","), (#",[ \t]*,+"#, ","), (#"^[,\s]+"#, "")
+        ]))
     }
 }
