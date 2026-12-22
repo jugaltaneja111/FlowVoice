@@ -26,7 +26,7 @@ sealed partial class Program {
     Window Editor(string title,StackPanel body){
         var w=new Window{Owner=main,Title="FlowVoice  ·  "+title,Width=640,Height=660,MinWidth=390,MinHeight=330,Background=pageFill,Foreground=ink,FontFamily=main.FontFamily,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false,
-            Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
+            Content=Slim(new(){Content=body})};
         w.SourceInitialized+=(_,_)=>TitleBar(w);
         body.Margin=new Thickness(24,16,24,24);body.Children.Add(Text(title,24,ink,true));
         return w;

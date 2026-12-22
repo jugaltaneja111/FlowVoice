@@ -140,11 +140,11 @@ sealed partial class Program : Application {
         var root=new DockPanel();nav.Margin=new Thickness(14,18,14,8);foot.Margin=new Thickness(14,6,14,14);
         var side=new DockPanel{Width=226};DockPanel.SetDock(side,Dock.Left);root.Children.Add(side);
         DockPanel.SetDock(foot,Dock.Bottom);side.Children.Add(foot);
-        side.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        side.Children.Add(Slim(new(){Content=nav}));
         DockPanel.SetDock(actions,Dock.Bottom);
         var body=new DockPanel();body.Children.Add(actions);
         content.Margin=new Thickness(26,20,26,30);
-        view.Content=content;view.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;view.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;body.Children.Add(view);
+        view.Content=content;body.Children.Add(Slim(view));
         surface.Child=body;root.Children.Add(surface);
         main.Content=root;
     }

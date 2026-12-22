@@ -63,7 +63,7 @@ sealed partial class Program {
               </Track></Grid>
             </ControlTemplate></Setter.Value></Setter>
           </Style>
-          <Style TargetType="ScrollViewer">
+          <Style x:Key="SlimScroll" TargetType="ScrollViewer">
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollViewer">
               <Grid Background="{TemplateBinding Background}">
                 <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}" CanContentScroll="{TemplateBinding CanContentScroll}"
@@ -73,6 +73,7 @@ sealed partial class Program {
               </Grid>
             </ControlTemplate></Setter.Value></Setter>
           </Style>
+          <Style TargetType="ScrollViewer" BasedOn="{StaticResource SlimScroll}"/>
           <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{{Hex(ink)}}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
@@ -115,6 +116,12 @@ sealed partial class Program {
         foreach(string key in new[]{"AccentFillColorDefaultBrush","AccentFillColorSecondaryBrush","AccentFillColorTertiaryBrush"})Resources[key]=accentFill;
         foreach(string key in new[]{"AccentTextFillColorPrimaryBrush","AccentTextFillColorSecondaryBrush"})Resources[key]=purple;
         Resources["ControlCornerRadius"]=new CornerRadius(9);
+    }
+
+    // A scroll area with the thin bar. It refers to the style by name, because the main one exists before the theme does.
+    static ScrollViewer Slim(ScrollViewer area){
+        area.SetResourceReference(FrameworkElement.StyleProperty,"SlimScroll");
+        area.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;area.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;return area;
     }
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint window,int name,ref int value,int size);

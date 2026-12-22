@@ -76,7 +76,7 @@ sealed partial class Program {
         var shot=new DrawingVisual();
         using(var draw=shot.RenderOpen()){
             draw.DrawRectangle(window==main?window.Background:Paint("#DDE3EC"),null,new Rect(0,0,w,h));
-            draw.DrawRectangle(new VisualBrush(root){Stretch=Stretch.None},null,new Rect(0,0,w,h));
+            draw.DrawRectangle(new VisualBrush(root){Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,w,h)},null,new Rect(0,0,w,h));
         }
         var bitmap=new RenderTargetBitmap((int)(w*1.5),(int)(h*1.5),144,144,PixelFormats.Pbgra32);bitmap.Render(shot);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
