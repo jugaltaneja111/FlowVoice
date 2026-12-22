@@ -1,13 +1,13 @@
 [Setup]
 AppId=FlowVoice.Desktop
 AppName=FlowVoice
-AppVersion=0.5.0
+AppVersion=0.5.1
 DefaultDirName={localappdata}\Programs\FlowVoice
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\installer
-OutputBaseFilename=FlowVoice-Setup-0.5.0-x64
+OutputBaseFilename=FlowVoice-Setup-0.5.1-x64
 SetupIconFile=FlowVoice.ico
 UninstallDisplayIcon={app}\FlowVoice.exe
 WizardStyle=modern
