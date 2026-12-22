@@ -26,7 +26,7 @@ sealed partial class Program {
         return hardware=$"{cpu}   ·   {Environment.ProcessorCount} logical cores   ·   {ram:0.#} GB available to runtime\n"+
             (Model.Vector?"AVX2 supported":"AVX2 unavailable · some models may not load")+"   ·   "+
             (VulkanLoader?"Vulkan loader detected":"CPU processing")+"\n"+
-            (ram<8?"Start with Whisper and rule-based cleanup.":"Try Parakeet for English or Whisper for Hindi. Add Qwen for translation.");
+            (ram<8?"Start with Nemotron and rule-based cleanup.":"Start with Nemotron. Add Hinglish for English letters or Qwen for translation.");
     }
     static bool VulkanLoader=>File.Exists(Path.Combine(Environment.SystemDirectory,"vulkan-1.dll"));
     void ModelPage(){
@@ -38,7 +38,7 @@ sealed partial class Program {
             meter=new ProgressBar{Minimum=0,Maximum=1,Value=downloaded,Height=5,Foreground=purple};
             content.Children.Add(meter);
         }
-        foreach(var model in Model.All){
+        foreach(var model in Model.All.Where(m=>m.Offered)){
             var row=new DockPanel();
             var buttons=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             DockPanel.SetDock(buttons,Dock.Right);row.Children.Add(buttons);

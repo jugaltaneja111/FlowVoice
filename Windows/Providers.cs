@@ -11,14 +11,14 @@ sealed partial class Program {
         var box=new StackPanel();
         box.Children.Add(Text("Speech & privacy",19,ink,true));
         var plan=Route.Read(store);
-        var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs",..Route.LocalSpeech],plan.Engine);
-        var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None",..Route.LocalSpeech],plan.Backup);
+        var engine=Choice(box,"SPEECH ENGINE",["ElevenLabs",..Route.Choices(plan.Engine)],plan.Engine);
+        var backup=Choice(box,"ON FAILURE · LOCAL ONLY",["None",..Route.Choices(plan.Backup)],plan.Backup);
         var strict=new CheckBox{Content="Strict offline processing · block cloud audio and text",IsChecked=plan.Strict,Margin=new Thickness(6)};
         var gpu=new CheckBox{Content="Use Vulkan for Qwen when available · CPU fallback",IsChecked=plan.Gpu && VulkanLoader,IsEnabled=VulkanLoader,Margin=new Thickness(6)};
         var hints=new CheckBox{Content="Send dictionary spellings to the speech engine",IsChecked=store.Get("hints","yes")=="yes",Margin=new Thickness(6)};
         box.Children.Add(strict);box.Children.Add(gpu);box.Children.Add(hints);
-        box.Children.Add(Text("Helps with names and terms in Whisper and ElevenLabs. ElevenLabs adds 20% to its transcription price when hints are sent. Parakeet does not use them.",13,muted));
-        box.Children.Add(Text("Optional sign-in and model downloads need internet. Parakeet does not support Hindi. Leave language blank for mixed speech.",13,muted));
+        box.Children.Add(Text("Helps ElevenLabs with names and terms, and adds 20% to its transcription price. Local models do not use hints, but your dictionary corrections still apply to their text.",13,muted));
+        box.Children.Add(Text("Optional sign-in and model downloads need internet. Nemotron suits Hindi, English and mixed speech. Hinglish writes in English letters. Parakeet has no Hindi. Leave language blank for mixed speech.",13,muted));
         content.Children.Add(Card(box));box=new StackPanel();
         box.Children.Add(Text("Transcription  ·  ElevenLabs",18,ink,true));
         box.Children.Add(Text("Only ElevenLabs mode sends audio to the selected ElevenLabs region. Use the region assigned to your key.",13,muted));
@@ -58,12 +58,12 @@ sealed partial class Program {
             string primary=(string)engine.SelectedItem,second=(string)backup.SelectedItem,language=(string)target.SelectedItem;
             bool offline=strict.IsChecked==true;
             if(offline && (primary=="ElevenLabs" || name=="OpenAI" || name=="Groq")){
-                MessageBox.Show("Select a Whisper or Parakeet model and Local or Qwen for offline processing.");return false;}
+                MessageBox.Show("Select a local speech model and Local or Qwen for offline processing.");return false;}
             if(primary==second || (primary!="ElevenLabs" && !Model.For(primary).Ready) || (second!="None" && !Model.For(second).Ready)){
                 MessageBox.Show("Download your selected speech models in Models and choose a different backup.");return false;}
             if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){MessageBox.Show("Download Qwen in Models first.");return false;}
             if(language!="Original" && name!="Qwen"){MessageBox.Show("Select Qwen processing to enable local translation.");return false;}
-            if(primary=="Parakeet" && (code=="hi" || code=="hin")){MessageBox.Show("Choose Whisper for Hindi or clear the language code.");return false;}
+            if(primary=="Parakeet" && (code=="hi" || code=="hin")){MessageBox.Show("Choose Nemotron for Hindi or clear the language code.");return false;}
             if((code!="" && !Regex.IsMatch(code,"^[a-z]{2,3}$")) || string.IsNullOrWhiteSpace(model.Text)){
                 MessageBox.Show("Use a two or three letter language code or leave it blank. Enter a Scribe model.");return false;}
             if((name=="OpenAI" && (open.Password.Trim()=="" || om.Text.Trim()=="")) ||

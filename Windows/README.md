@@ -2,11 +2,11 @@
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional and only used for the device sync preview, which exchanges random test IDs. History and notes stay on this PC.
 
-Whisper automatically detects language for all recording lengths when the language code is blank. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
+Local speech models detect the language when the language code is blank. A fixed code such as hi makes Nemotron fail on English. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
 
 ## First offline run
 
-1. Open Models and download Whisper Small for mixed languages or Parakeet for English. Whisper Large v3 Turbo is a larger multilingual model that needs a faster PC. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
+1. Open Models and download Nemotron for Hindi, English and mixed speech. It often writes English words in Hindi script. Hinglish writes everything in English letters and is slower. Parakeet covers English and European languages. Whisper Small is no longer offered but keeps working if you already have it. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
 2. Open Settings → Speech. Pick an installed engine and an optional second local engine. Turn on strict offline processing and choose Local (rules) or Qwen. Save. With ElevenLabs selected as primary, audio goes to ElevenLabs before any fallback. With local speech and cloud cleanup selected, text can leave the PC. Strict offline processing blocks both.
 3. Disconnect, try a short dictation in Notepad and inspect the original in History. Test hold, toggle, Scratchpad, mixed Hindi and English, then switch appearance. Try the same phrase after a few minutes to compare cold and warm response.
 4. To translate, install Qwen and choose a target in Speech settings, or open a history entry and select a target for that rewrite. Verbatim skips rewriting. Long text is rewritten in parts that end at a sentence. Check names and numbers before using any generated text. Meetings use transcription only. Parakeet processes long audio in blocks of up to 25 seconds, cut at the quietest point.
@@ -17,13 +17,14 @@ Models → Compare engines with my voice shows 50 short English, Hindi and mixed
 
 ## Dictionary hints
 
-Correct spellings from the Dictionary page are sent to Whisper and ElevenLabs as hints. ElevenLabs adds 20% to its transcription price when hints are used. Switch this off in Settings → Speech. Parakeet does not use hints.
+Correct spellings from the Dictionary page are sent to ElevenLabs as hints. ElevenLabs adds 20% to its transcription price when hints are used. Switch this off in Settings → Speech. Local models do not use hints, but dictionary corrections still apply to their text.
 
 ## Model storage
 
 Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer contains the Windows runtimes. Downloads use pinned Hugging Face revisions and SHA-256 checks. The worker rechecks each file before loading. Closing the app or three idle minutes releases loaded models. The Qwen Vulkan switch is optional and retries on CPU. Startup, explicit downloads, authentication and connection tests are separate from offline audio and text processing.
 
-- [Whisper Small and Large v3 Turbo Q5](https://huggingface.co/ggerganov/whisper.cpp) via Whisper.net.
+- [NVIDIA Nemotron 3.5 ASR 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b), [sherpa-onnx INT8 conversion](https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11), [OpenMDW 1.1](https://openmdw.ai/license/1-1/).
+- [Whisper Hindi2Hinglish Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex), [Q5 conversion](https://huggingface.co/Marquestra/Whisper-Hindi2Hinglish-Apex-GGML), Apache 2.0, via Whisper.net.
 - [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [sherpa-onnx INT8 conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [Qwen 3.5 4B](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF) Q4_K_M via LLamaSharp.
 
