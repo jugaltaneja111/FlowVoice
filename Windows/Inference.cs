@@ -121,7 +121,7 @@ static class Inference {
                         double offset=from/32000d,length=(to-from)/32000d;
                         var times=part.Timestamps;var tokens=part.Tokens;
                         if(times!=null && tokens!=null && times.Length==tokens.Length && times.Length>0)
-                            heard.AddRange(Conversation.Group(tokens.Select((t,i)=>(offset+times[i],offset+times[i]+.1,t.Replace('▁',' ')))));
+                            heard.AddRange(Core.Group(tokens.Select((t,i)=>(offset+times[i],offset+times[i]+.1,t.Replace('▁',' ')))));
                         else if(part.Text.Trim()!="")heard.Add(new(offset,offset+length,part.Text.Trim()));
                     }
                 }else{

@@ -82,6 +82,25 @@ static class Core {
         using var doc=JsonDocument.Parse(await result.Content.ReadAsStringAsync(token));
         return Read(doc.RootElement);
     }
+    // Joins timed words into sentences or phrases, split at pauses.
+    internal static Segment[] Group(IEnumerable<(double Start,double End,string Text)> words) {
+        var result=new List<Segment>();
+        var text=new StringBuilder();double start=0,end=0;
+        void Close(){
+            string t=text.ToString().Trim();
+            if(t!="")result.Add(new(start,end,t));
+            text.Clear();
+        }
+        foreach(var w in words) {
+            bool blank=string.IsNullOrWhiteSpace(w.Text);
+            if(text.Length>0 && !blank && (w.Start-end>.8 || (Regex.IsMatch(text.ToString(),@"[.!?।]\s*$") && w.Start-end>.25)))Close();
+            if(text.Length==0){if(blank)continue;start=w.Start;}
+            text.Append(w.Text);
+            if(!blank)end=Math.Max(start,w.End);
+        }
+        Close();
+        return result.ToArray();
+    }
     internal static Heard Read(JsonElement root) {
         string text=root.GetProperty("text").GetString()?.Trim()??"";
         var words=new List<(double,double,string)>();
@@ -90,7 +109,7 @@ static class Core {
                 if(w.TryGetProperty("start",out var a) && w.TryGetProperty("end",out var b) &&
                    a.ValueKind==JsonValueKind.Number && b.ValueKind==JsonValueKind.Number)
                     words.Add((a.GetDouble(),b.GetDouble(),w.GetProperty("text").GetString()??""));
-        return new(text,Conversation.Group(words));
+        return new(text,Group(words));
     }
 }
 sealed partial class Store : IDisposable {

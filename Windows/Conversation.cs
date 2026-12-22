@@ -16,25 +16,6 @@ static class Conversation {
     // Playback is exact silence when nothing plays. A microphone always has some noise.
     const double MicFloor=60,PlaybackFloor=20;
 
-    internal static Segment[] Group(IEnumerable<(double Start,double End,string Text)> words) {
-        var result=new List<Segment>();
-        var text=new StringBuilder();double start=0,end=0;
-        void Close(){
-            string t=text.ToString().Trim();
-            if(t!="")result.Add(new(start,end,t));
-            text.Clear();
-        }
-        foreach(var w in words) {
-            bool blank=string.IsNullOrWhiteSpace(w.Text);
-            if(text.Length>0 && !blank && (w.Start-end>.8 || (Regex.IsMatch(text.ToString(),@"[.!?।]\s*$") && w.Start-end>.25)))Close();
-            if(text.Length==0){if(blank)continue;start=w.Start;}
-            text.Append(w.Text);
-            if(!blank)end=Math.Max(start,w.End);
-        }
-        Close();
-        return result.ToArray();
-    }
-
     // Parakeet needs short input. Cut in the quietest tenth of a second so words stay whole.
     internal static IEnumerable<(int From,int To)> Windows(byte[] pcm) {
         const int second=32000,slice=3200;
@@ -101,7 +82,7 @@ static class Conversation {
     }
 
     internal static void Check() {
-        var groups=Group([(0,.3,"Hello"),(.3,.35," "),(.35,.6,"there."),(1,1.4,"Next"),(3,3.2,"later")]);
+        var groups=Core.Group([(0,.3,"Hello"),(.3,.35," "),(.35,.6,"there."),(1,1.4,"Next"),(3,3.2,"later")]);
         if(!groups.Select(g=>g.Text).SequenceEqual(["Hello there.","Next","later"]))throw new Exception("Segment groups");
         string text=Merge([new(0,1,"Can you hear me"),new(5,7,"please send the invoice today"),new(9,10,"Yes I will")],
             [new(2,3,"Yes"),new(5,7,"Please send the invoice today.")]);
