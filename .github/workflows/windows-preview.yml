@@ -51,6 +51,27 @@ jobs:
           path: installer/*.exe
           if-no-files-found: error
 
+  # Pictures of every page with made-up content, to review the design. Started by hand only.
+  screens:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
+      - shell: pwsh
+        run: |
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--screens',"$pwd\screens" -Wait -PassThru
+          if (Test-Path screens\error.txt) { Get-Content screens\error.txt }
+          if ($p.ExitCode -ne 0) { throw "Screens failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: error
+
   # Adds the installer to the matching iPhone release. When only Windows has a new version,
   # it gets its own release with the current iPhone app. A published version is never replaced.
   publish:

@@ -18,6 +18,7 @@ sealed partial class Program : Application {
     [STAThread] static int Main(string[] args) {
         if(args.Length==3 && args[0]=="--local-worker")return Inference.Worker(args[1],args[2]=="gpu").GetAwaiter().GetResult();
         if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
+        if(args.Length==2 && args[0]=="--screens")return Screens(args[1]);
         if(args.Contains("--check")) {
             try {
                 using var logo=TrayLogo();
@@ -140,6 +141,15 @@ sealed partial class Program : Application {
         b.MouseEnter+=(_,_)=>b.Opacity=.8;b.MouseLeave+=(_,_)=>b.Opacity=1;
         b.Click+=(_,_)=>action();return b;
     }
+    void Shell(){
+        main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
+        main.Background=Paint("#F5F5FA");main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
+        var root=new DockPanel();nav.Margin=new Thickness(15,16,0,14);
+        nav.Width=196;DockPanel.SetDock(nav,Dock.Left);root.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        surface.Padding=new Thickness(30,24,30,24);
+        surface.Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};root.Children.Add(surface);
+        main.Content=root;
+    }
     protected override void OnStartup(StartupEventArgs e) {
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
         MainWindow=main;
@@ -149,13 +159,7 @@ sealed partial class Program : Application {
             if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;
             main.Show();main.Activate();
         })),null,Timeout.Infinite,false);
-        main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
-        main.Background=Paint("#F5F5FA");main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
-        var root=new DockPanel();nav.Margin=new Thickness(15,16,0,14);
-        nav.Width=196;DockPanel.SetDock(nav,Dock.Left);root.Children.Add(new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
-        surface.Padding=new Thickness(30,24,30,24);
-        surface.Child=new ScrollViewer{Content=content,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};root.Children.Add(surface);
-        main.Content=root;
+        Shell();
         main.StateChanged+=(_,_)=>{if(main.WindowState!=WindowState.Minimized)restoreState=main.WindowState;};
         main.Closing+=(_,args)=>{if(!exiting){args.Cancel=true;main.Hide();}};
         tray.Icon=TrayLogo();
