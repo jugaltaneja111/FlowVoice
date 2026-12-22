@@ -152,6 +152,7 @@ sealed partial class Program : Application {
     }
     protected override void OnStartup(StartupEventArgs e) {
         ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        if(picturing)return;
         MainWindow=main;
         var signal=EventWaitHandle.OpenExisting(@"Local\FlowVoiceReopen");
         ThreadPool.RegisterWaitForSingleObject(signal,(_,_)=>Dispatcher.BeginInvoke(new Action(()=>{

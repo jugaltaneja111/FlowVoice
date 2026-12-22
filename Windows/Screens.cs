@@ -10,8 +10,9 @@ using System.Windows.Threading;
 namespace FlowVoice;
 // Saves a picture of every page, filled with made-up content, for design review.
 sealed partial class Program {
+    static bool picturing;
     static int Screens(string folder){
-        Directory.CreateDirectory(folder);
+        picturing=true;Directory.CreateDirectory(folder);
         try{
             var app=new Program(true);app.Sample();app.Shell();
             app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.WindowStartupLocation=WindowStartupLocation.Manual;
