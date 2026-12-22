@@ -1,6 +1,6 @@
 # FlowVoice Windows 0.7.1 preview
 
-Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. History and notes stay on this PC.
+Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. Without sync, history and notes stay on this PC.
 
 Local speech models detect the language when the language code is blank. A fixed code such as hi makes Nemotron fail on English. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
 
