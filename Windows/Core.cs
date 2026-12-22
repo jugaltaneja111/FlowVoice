@@ -10,6 +10,16 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 
 namespace FlowVoice;
+sealed record SpeechOptions(string Region,string Model,string Language) {
+    internal static readonly string[] Regions=["Global","India","US","EU","Singapore"];
+    internal string Host=>Region switch {
+        "India"=>"api.in.residency.elevenlabs.io","US"=>"api.us.elevenlabs.io",
+        "EU"=>"api.eu.residency.elevenlabs.io","Singapore"=>"api.sg.residency.elevenlabs.io",
+        _=>"api.elevenlabs.io"
+    };
+    internal static SpeechOptions Read(Store s)=>new(s.Get("region","Global"),s.Get("scribe","scribe_v3"),s.Get("language"));
+}
+
 static class Core {
     internal static readonly string[] Modes = ["Natural","Professional","Concise","Email","WhatsApp","Hinglish","Verbatim"];
     internal static string Meeting(string app,string title) {

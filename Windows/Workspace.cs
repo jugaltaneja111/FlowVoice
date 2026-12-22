@@ -58,19 +58,14 @@ sealed partial class Program {
         if(page is "Dictionary" or "Snippets"){Rules(page);return;}
         var options=new StackPanel();
         var modes=new ComboBox{ItemsSource=Core.Modes,SelectedItem=store.Get("mode","Natural"),Margin=new Thickness(6),Padding=new Thickness(8)};
-        if(page=="Style") {options.Children.Add(Small("DEFAULT WRITING STYLE"));options.Children.Add(modes);}
-        var help=page switch {
-            "Dictionary"=>("Correct names and terms","flow voice=FlowVoice"),
-            "Snippets"=>("Expand a spoken phrase","sign off=Kind regards"),
-            _=>("Override by application","OUTLOOK=Email")
-        };
-        options.Children.Add(Text(help.Item1,18,ink,true));
-        options.Children.Add(Text("One rule per line. For example, "+help.Item2,14,muted));
+        options.Children.Add(Small("DEFAULT WRITING STYLE"));options.Children.Add(modes);
+        options.Children.Add(Text("Override by application",18,ink,true));
+        options.Children.Add(Text("One rule per line. For example, OUTLOOK=Email. Hinglish converts Hindi script to approximate Latin spelling.",14,muted));
         var box=new TextBox{Text=store.Get(page),AcceptsReturn=true,Height=235,FontSize=15,
             Padding=new Thickness(12),Margin=new Thickness(6),TextWrapping=TextWrapping.Wrap,BorderBrush=Paint("#DBDAE8"),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         options.Children.Add(box);
-        var save=Btn("Save changes",()=>{store.Put(page,box.Text);if(page=="Style")store.Put("mode",(string)modes.SelectedItem);Open("Home");},true);
+        var save=Btn("Save changes",()=>{store.Put(page,box.Text);store.Put("mode",(string)modes.SelectedItem);Open("Home");},true);
         save.HorizontalAlignment=HorizontalAlignment.Left;options.Children.Add(save);
         content.Children.Add(Card(options));
     }
@@ -115,7 +110,7 @@ sealed partial class Program {
         var today=entries.Where(x=>x.date.Date==DateTime.Today).ToArray();
         int words=today.Sum(x=>x.body.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length);
         var header=new DockPanel();
-        var status=Text(store.Get("key")==""?"Set up ElevenLabs":store.Get("scribe","scribe_v3")+"  ·  "+store.Get("cleanup","Local"),13,muted);
+        var status=Text(store.Get("key")==""?"Set up ElevenLabs":store.Get("scribe","scribe_v3")+(notes?"":"  ·  "+store.Get("cleanup","Local")),13,muted);
         DockPanel.SetDock(status,Dock.Right);header.Children.Add(status);
         header.Children.Add(Text(scratch?"Scratchpad":notes?"Notetaker":"Dictation",28,ink,true));
         content.Children.Add(header);
