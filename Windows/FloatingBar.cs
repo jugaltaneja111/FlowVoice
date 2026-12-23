@@ -70,6 +70,10 @@ sealed partial class Program {
         } else if(Waiting) {
             Label(notice);Pill("Transcribe",SubmitClip);
             line.Children.Add(Tool("\uE74D","Discard recording",Discard));
+        } else if(prompt!="" && due!=null){
+            var meeting=due;Label(prompt+(meeting.Start>DateTime.Now?" starts at ":" started at ")+Clock(meeting.Start));
+            if(meeting.Link!=null)Pill("Join",()=>{Join(meeting);until=DateTime.UtcNow.AddMinutes(2);});
+            Pill("Start note",()=>Record(meeting));line.Children.Add(Tool("\uE711","Dismiss",()=>{prompt="";due=null;Draw();}));
         } else if(prompt!=""){
             Label(prompt+" meeting?   ·   "+Sources);
             Pill("Start note",()=>Toggle(true));line.Children.Add(Tool("\uE711","Dismiss",()=>{prompt="";Draw();}));

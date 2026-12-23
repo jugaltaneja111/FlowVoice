@@ -25,6 +25,12 @@ sealed partial class Program {
                 foreach(string view in new[]{"Home","Notetaker","Scratchpad","Dictionary","Snippets","Style","Models","Compare"}){
                     app.Open(view);app.Picture(app.main,Path.Combine(folder,look+"-"+view+".png"));
                 }
+                var hour=DateTime.Today.AddHours(DateTime.Now.Hour);
+                app.store.Put(CalendarKey,"x");app.calendarRead=true;app.upcoming=[new("1","Weekly review",hour,hour.AddHours(1),"https://meet.google.com/abc-defg-hij",true),
+                    new("2","Budget call with the finance and operations teams",hour.AddDays(1),hour.AddDays(1).AddMinutes(45),"https://zoom.us/j/1",true),new("3","Site visit",hour.AddDays(1).AddHours(1),hour.AddDays(1).AddHours(2),null,false)];
+                app.Open("Notetaker");app.Picture(app.main,Path.Combine(folder,look+"-Calendar.png"));
+                app.page="Settings";app.settingsTab="Account";app.Render();app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-CalendarSettings.png"));app.view.ScrollToTop();
+                app.store.Put(CalendarKey,"");
                 string talk=app.store.Entries().First(x=>x.EndsWith("-note"));
                 app.OpenMeeting(talk);app.Picture(app.main,Path.Combine(folder,look+"-Meeting.png"));
                 app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Meeting2.png"));app.view.ScrollToTop();
@@ -56,6 +62,7 @@ sealed partial class Program {
             app.bar.Show();
             app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-idle.png"));app.hover=true;app.Draw();app.Hint("Dictate",app.hotkey);app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
             app.hover=false;app.Notify("Learned Nemotron");app.offerCopy=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-notice.png"));
+            app.lessons=[];app.notice="";app.offerCopy=false;app.due=new("1","Weekly review",DateTime.Now.AddMinutes(1),DateTime.Now.AddMinutes(30),"https://meet.google.com/abc",true);app.prompt="Weekly review";app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-meeting.png"));
             app.exiting=true;app.store.Dispose();app.tray.Dispose();
             return 0;
         }catch(Exception e){File.WriteAllText(Path.Combine(folder,"error.txt"),e.ToString());return 1;}

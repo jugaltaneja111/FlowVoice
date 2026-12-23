@@ -17,6 +17,14 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet publish Windows/FlowVoice.csproj -c Release -r win-x64 --self-contained true -o preview
+        env:
+          GOOGLE_CALENDAR_CLIENT_ID: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID }}
+          GOOGLE_CALENDAR_CLIENT_SECRET: ${{ secrets.GOOGLE_CALENDAR_CLIENT_SECRET }}
+      - name: Say whether Google Calendar is included
+        shell: bash
+        env:
+          READY: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID != '' && secrets.GOOGLE_CALENDAR_CLIENT_SECRET != '' }}
+        run: if [ "$READY" = true ]; then echo "Google Calendar is included."; else echo "::warning::This installer has no Google Calendar connection. Its two repository secrets are missing."; fi
       - name: Check desktop behaviour
         shell: pwsh
         run: |

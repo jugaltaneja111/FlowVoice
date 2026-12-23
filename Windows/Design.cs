@@ -62,6 +62,7 @@ sealed partial class Program {
         if(settingsTab=="General"){General();return;}
         if(settingsTab=="Account"){
             CloudPanel();
+            CalendarSettings();
             content.Children.Add(Text("Without sync, your history and notes stay on this PC only. Recordings are never uploaded to your account.",13,muted));return;
         }
         if(settingsTab=="Speech"){

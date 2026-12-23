@@ -49,7 +49,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -210,7 +210,7 @@ sealed partial class Program : Application {
     }
     void Quit() {
         if((clip!=null || busy) && !Ask("Quit FlowVoice?",note?"Your saved meeting audio is kept, so you can finish it next time.":"The unfinished audio or transcription will be lost.","Quit",risky:!note))return;
-        exiting=true;StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;calendarStop?.Cancel();StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         foreach(var slot in new[]{dictation,voiceEditing})if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";view.ScrollToTop();if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -236,7 +236,8 @@ sealed partial class Program : Application {
             return;
         }
         if(busy || Waiting) return;
-        if(now>=until && (notice!="" || prompt!="")) {notice="";prompt="";Draw();}
+        if(now>=until && (notice!="" || prompt!="")) {notice="";prompt="";due=null;Draw();}
+        if(CalendarTick(now))return;
         if(now<snooze || notice!="" || prompt!="" || store.Get("detect")!="yes") return;
         prompt=Desktop.Meeting(Desktop.GetForegroundWindow());
         if(prompt!="") {until=now.AddSeconds(18);snooze=now.AddMinutes(10);Draw();}
@@ -246,12 +247,13 @@ sealed partial class Program : Application {
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
         if(mic!=null) {Stop(false);return;}
-        StopWatching();ClosePlayer();lessons=[];prompt=notice="";offerCopy=false;
+        StopWatching();ClosePlayer();lessons=[];prompt=notice="";due=null;offerCopy=false;
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
         CheckBox? listening=playback?new CheckBox{Content="I'm only listening. Leave out my microphone",IsChecked=store.Get("listening")=="yes",Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=ink}:null;
-        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;
+        string named=meeting?CalendarName():"";
+        if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;
         if(listening!=null)store.Put("listening",listening.IsChecked==true?"yes":"no");
         note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
@@ -267,6 +269,7 @@ sealed partial class Program : Application {
                 try {
                     this.meeting=new Meeting(playback,store.Get("speakers","yes")=="yes",db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})),listening?.IsChecked==true);
                     this.meeting.Begin();
+                    if(named!="")store.Put("meeting-title",named);
                 }catch{db.Dispose();throw;}
             }
             var session=this.meeting;

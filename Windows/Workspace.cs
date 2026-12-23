@@ -169,6 +169,7 @@ sealed partial class Program {
         bool home=!notes && !scratch;string first=FirstName;
         Title(scratch?"Scratchpad":notes?"Notetaker":Greeting(DateTime.Now.Hour)+(first==""?"":", "),"",side,home?first:"");
         Hero(notes,scratch);
+        if(notes)UpcomingPanel();
         // Same sum as on iPhone: all words over all speaking time. Dictations without a saved length are left out.
         FrameworkElement PaceTile(){
             var tile=Stat(Pace(entries.Select(x=>(Words(x.body),Length(x.id))))?.ToString("N0")??"–","Avg WPM","\uEC4A",2);

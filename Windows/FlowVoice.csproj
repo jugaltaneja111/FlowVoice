@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <Version>0.12.0</Version>
+    <Version>0.13.0</Version>
     <ApplicationIcon>FlowVoice.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
@@ -20,6 +20,11 @@
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
     <PackageReference Include="LLamaSharp.Backend.Vulkan" Version="0.30.0" />
     <Resource Include="../FlowVoice/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" Link="Icon.png"/>
+  </ItemGroup>
+  <!-- Google Calendar connection, from the build environment. Without it the calendar is not offered. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="GoogleCalendarClient" Value="$(GOOGLE_CALENDAR_CLIENT_ID)"/>
+    <AssemblyMetadata Include="GoogleCalendarSecret" Value="$(GOOGLE_CALENDAR_CLIENT_SECRET)"/>
   </ItemGroup>
   <!-- Speaker labels. Downloaded once when building, checked, and shipped with the app. -->
   <ItemGroup>
