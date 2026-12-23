@@ -49,6 +49,8 @@ class BrowserCheck {
             Clipboard.SetText("Previous");
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
             Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
+            Console.WriteLine("Trace: "+Desktop.Trace);
+            if(!Desktop.Title(h).Contains("-pasted")){await Task.Delay(3000);Console.WriteLine("Later: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));return 16;}
             return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:16;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }

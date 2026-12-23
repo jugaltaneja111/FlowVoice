@@ -235,6 +235,8 @@ static class Desktop {
         }
         return Same(window,original) && SendInput((uint)i,input,40)==i;
     }
+    // How the last paste was followed, for the browser check. Holds no text.
+    internal static string Trace="";
     // Identifies the other field that clearly has the focus now, or null when that is not certain.
     static string? Elsewhere(nint window,Editor original){
         if(GetForegroundWindow()!=window)return "window";
@@ -249,13 +251,15 @@ static class Desktop {
     static async Task Pasted(nint window,Editor original,string text,string? earlier){
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
+        Trace="start "+(earlier==null?"unreadable":"readable");void Note(string what)=>Trace+=" · "+clock.ElapsedMilliseconds+" "+what;
         await Task.Delay(300);
         while(clock.ElapsedMilliseconds<4000){
             string? now=earlier==null?null:Read(window,original);
-            if(now!=null && now!=earlier && Bare(now).Contains(wanted)){await Task.Delay(100);return;}
+            if(now!=null && now!=earlier && Bare(now).Contains(wanted)){Note("shown");await Task.Delay(100);return;}
             // Nothing more to wait for if the field was never readable, or the person or the page has moved on.
             // A busy page can also be unreadable for a moment. That is not the same, so keep waiting then.
             string? other=now==null?Elsewhere(window,original):null;
+            Note(now!=null?now==earlier?"same":"changed":other==null?"unsure":"elsewhere");
             if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last))return;
             last=other;
             await Task.Delay(100);
