@@ -196,7 +196,19 @@ struct AccountSyncPanel: View {
     var body: some View {
         Section {
             if let email = pilot.email {
-                Text(email)
+                HStack(spacing: 14) {
+                    AsyncImage(url: pilot.picture) { $0.resizable().scaledToFill() } placeholder: {
+                        Text((pilot.name ?? email).prefix(1).uppercased())
+                            .font(.title2.weight(.semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.accentColor.gradient)
+                    }
+                    .frame(width: 52, height: 52).clipShape(Circle()).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let name = pilot.name { Text(name).font(.headline) }
+                        Text(email).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
                 controls
                 Button("Sign out") { pilot.logout() }
             } else {

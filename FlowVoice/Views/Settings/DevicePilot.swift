@@ -12,7 +12,26 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
     @Published var message = ""
     @Published var working = false
     private struct Session: Codable {
-        struct User: Codable { let email: String; let id: UUID }
+        /// Only what Google shares at sign-in. A field of another type is ignored rather than refusing the sign-in.
+        struct Profile: Codable {
+            let name: String?, picture: String?
+            private enum Keys: String, CodingKey { case full_name, name, avatar_url, picture }
+            init(from decoder: Decoder) throws {
+                let box = try? decoder.container(keyedBy: Keys.self)
+                func text(_ keys: Keys...) -> String? {
+                    for key in keys { if let value = try? box?.decode(String.self, forKey: key), !value.isEmpty { return value } }
+                    return nil
+                }
+                name = text(.full_name, .name)
+                picture = text(.avatar_url, .picture)
+            }
+            func encode(to encoder: Encoder) throws {
+                var box = encoder.container(keyedBy: Keys.self)
+                try box.encodeIfPresent(name, forKey: .full_name)
+                try box.encodeIfPresent(picture, forKey: .avatar_url)
+            }
+        }
+        struct User: Codable { let email: String; let id: UUID; let user_metadata: Profile? }
         let access_token: String
         let refresh_token: String
         let expires_in: Int
@@ -21,6 +40,13 @@ final class DevicePilot: NSObject, ObservableObject, ASWebAuthenticationPresenta
     private struct Saved: Codable { let value: Session; let expiry: Date }
     private var saved: Saved?
     private var token: String? { saved?.value.access_token }
+    var name: String? { saved?.value.user.user_metadata?.name }
+    /// Only pictures that Google itself hosts are loaded.
+    var picture: URL? {
+        guard let url = saved?.value.user.user_metadata?.picture.flatMap(URL.init(string:)),
+              url.scheme == "https", url.host()?.hasSuffix(".googleusercontent.com") == true else { return nil }
+        return url
+    }
     private let query: [String:Any] = [
         kSecClass as String:kSecClassGenericPassword,
         kSecAttrService as String:"com.jugaltaneja.flowvoice.session",
