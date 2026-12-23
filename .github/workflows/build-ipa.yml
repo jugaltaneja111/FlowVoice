@@ -82,6 +82,10 @@ jobs:
 
   keyboard:
     if: github.event_name != 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -101,11 +105,11 @@ jobs:
           echo "$RUNNER_TEMP/$(dirname "$binary")" >> "$GITHUB_PATH"
 
       - name: Type with the keyboard and photograph it
-        run: bash scripts/keyboard-check/run.sh pictures
+        run: bash scripts/keyboard-check/run.sh pictures ${{ matrix.device }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: keyboard-pictures
+          name: keyboard-pictures-${{ matrix.device }}
           path: pictures
 
   publish:

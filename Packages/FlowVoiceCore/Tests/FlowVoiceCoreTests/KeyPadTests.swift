@@ -36,6 +36,42 @@ final class KeyPadTests: XCTestCase {
         }
     }
 
+    func testTabletKeysAreTallAndFillTheRows() {
+        for width: CGFloat in [744, 820, 834, 1024, 1133, 1376] {
+            let sizes = KeyboardSizes.fitting(width: width, tablet: true)
+            XCTAssertTrue(sizes.tablet)
+            XCTAssertGreaterThanOrEqual(sizes.key, 44)
+            for page in [KeyboardPage.letters, .numbers, .symbols] {
+                for field in [KeyboardField.text, .email, .url, .search] {
+                    for globe in [true, false] {
+                        let layout = KeyboardLayout(page: page, width: width, sizes: sizes, field: field, globe: globe)
+                        for row in 0..<4 {
+                            let keys = layout.keys.filter { abs($0.frame.minY - CGFloat(row) * (sizes.key + sizes.row)) < 1 }.sorted { $0.frame.minX < $1.frame.minX }
+                            if page != .letters || row != 1 {
+                                XCTAssertEqual(keys.first!.frame.minX, sizes.side, accuracy: 0.01)
+                                XCTAssertEqual(keys.last!.frame.maxX, width - sizes.side, accuracy: 0.01)
+                            }
+                            for (a, b) in zip(keys, keys.dropFirst()) { XCTAssertEqual(b.frame.minX - a.frame.maxX, sizes.gap, accuracy: 0.01) }
+                        }
+                        XCTAssertGreaterThan(layout.keys.first { $0.kind == .space }!.frame.width, width * 0.2)
+                        XCTAssertEqual(layout.keys.filter { $0.kind == .dismiss }.count, 1)
+                    }
+                }
+            }
+        }
+        // The floating keyboard, and an iPhone on its side.
+        XCTAssertEqual(KeyboardSizes.fitting(width: 320, tablet: true), .fitting(width: 320, landscape: false))
+        XCTAssertEqual(KeyboardSizes.fitting(width: 852, tablet: false), .fitting(width: 852, landscape: true))
+    }
+
+    func testHideKeyboardKey() {
+        var pad = KeyPad(width: 744) { KeyboardLayout(page: $0, width: 744, sizes: .fitting(width: 744, tablet: true)) }
+        let point = at(pad, .dismiss)
+        XCTAssertEqual(pad.down(1, point, 0), [.press])
+        XCTAssertEqual(pad.up(1, point, 0.1), [.dismiss])
+        XCTAssertTrue(pad.pressed.isEmpty)
+    }
+
     func testEveryPointHasAKey() {
         let layout = pad().layout
         func kind(_ x: CGFloat, _ y: CGFloat) -> KeyKind { layout.keys[layout.key(at: CGPoint(x: x, y: y))!].kind }

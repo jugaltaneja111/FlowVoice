@@ -20,6 +20,7 @@ targets:
       - package: FlowVoiceCore
     settings:
       base:
+        TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: com.jugaltaneja.keyboardcheck
         GENERATE_INFOPLIST_FILE: true
         INFOPLIST_KEY_UILaunchScreen_Generation: true

@@ -159,8 +159,10 @@ final class KeyboardPadView: UIView {
             let capital = title.first?.isUppercase == true
             cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22)
             cap.accessibilityLabel = title
+            // An iPad key darkens instead of showing its letter above the finger.
+            if setup.sizes.tablet, pressed { fill = theme.keyPressed }
         case .shift:
-            fill = theme.keyAlt
+            fill = pad.shift != .off && theme.isDark ? UIColor(white: 1, alpha: 0.32) : theme.keyAlt
             let name = pad.shift == .locked ? "capslock.fill" : pad.shift == .on ? "shift.fill" : "shift"
             cap.set(symbol: name, size: 19)
             cap.accessibilityLabel = pad.shift == .locked ? "caps lock" : "shift"
@@ -173,11 +175,15 @@ final class KeyboardPadView: UIView {
             cap.set(text: page == .letters ? "ABC" : page == .numbers ? "123" : "#+=", size: 17.75)
             cap.accessibilityLabel = page == .letters ? "letters" : page == .numbers ? "numbers" : "symbols"
         case .space:
-            cap.set(text: "", size: 16)
+            cap.set(text: "FlowVoice", size: 16)
             cap.accessibilityLabel = "space"
         case .globe:
             fill = theme.keyAlt
             cap.set(symbol: "globe", size: 19)
+        case .dismiss:
+            fill = theme.keyAlt
+            cap.set(symbol: "keyboard.chevron.compact.down", size: 19)
+            cap.accessibilityLabel = "hide keyboard"
         case .enter:
             fill = setup.returnIsBlue ? UIColor(red: 0, green: 122 / 255, blue: 1, alpha: 1) : theme.keyAlt
             if setup.returnIsBlue { tint = .white }
@@ -199,7 +205,7 @@ final class KeyboardPadView: UIView {
             choicesView.show(choices, frame: frame, theme: theme)
         } else { choicesView.isHidden = true }
 
-        if let key = pad.preview, let title = pad.title(key) {
+        if !setup.sizes.tablet, let key = pad.preview, let title = pad.title(key) {
             calloutHide?.cancel()
             calloutHide = nil
             callout.show(title, over: pad.layout.keys[key].frame, in: bounds.width, top: top, theme: theme)

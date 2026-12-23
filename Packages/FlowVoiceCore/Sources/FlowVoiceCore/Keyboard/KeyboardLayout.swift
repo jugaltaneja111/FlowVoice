@@ -3,7 +3,7 @@ import Foundation
 public enum KeyboardPage: Hashable, Sendable { case letters, numbers, symbols }
 
 public enum KeyKind: Hashable, Sendable {
-    case character(String), shift, delete, page(KeyboardPage), space, enter, globe
+    case character(String), shift, delete, page(KeyboardPage), space, enter, globe, dismiss
 }
 
 public struct KeyboardKey: Equatable, Sendable {
@@ -16,8 +16,17 @@ public enum KeyboardField: Hashable, Sendable { case text, email, url, search }
 
 public struct KeyboardSizes: Equatable, Sendable {
     public var side: CGFloat, gap: CGFloat, key: CGFloat, row: CGFloat, bottom: CGFloat, header: CGFloat
+    /// A docked iPad keyboard: wide keys, and a key that puts the keyboard away.
+    public var tablet = false
     public var keysHeight: CGFloat { key * 4 + row * 3 }
     public var total: CGFloat { header + keysHeight + bottom }
+
+    /// An iPad's floating keyboard is as narrow as a phone's and uses the phone's keys.
+    public static func fitting(width: CGFloat, tablet: Bool) -> KeyboardSizes {
+        guard tablet, width >= 500 else { return fitting(width: width, landscape: width >= 500) }
+        let key: CGFloat = width < 800 ? 44 : width < 1000 ? 48 : 54
+        return KeyboardSizes(side: 6, gap: width < 1000 ? 6 : 8, key: key, row: width < 1000 ? 9 : 10, bottom: 8, header: 58, tablet: true)
+    }
 
     /// Measured on Apple's keyboard by the OpenWhispr project.
     public static func fitting(width: CGFloat, landscape: Bool) -> KeyboardSizes {
@@ -48,7 +57,8 @@ public struct KeyboardLayout: Equatable, Sendable {
             for title in titles { keys.append(KeyboardKey(kind: .character(title), frame: rect(x, row, w))); x += w + gap }
         }
         func split(_ text: String) -> [String] { text.map(String.init) }
-        let edge = unit * 1.35
+        // On an iPad shift and delete reach the letters, so the row has even gaps.
+        let edge = sizes.tablet ? unit * 1.5 + gap / 2 : unit * 1.35
         switch page {
         case .letters:
             centred(split("qwertyuiop"), 0, unit)
@@ -61,11 +71,16 @@ public struct KeyboardLayout: Equatable, Sendable {
             centred(first ? split("1234567890") : split("[]{}#%^*+="), 0, unit)
             centred(first ? ["-", "/", ":", ";", "(", ")", currency, "&", "@", "\""] : ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"], 1, unit)
             keys.append(KeyboardKey(kind: .page(first ? .symbols : .numbers), frame: rect(side, 2, edge)))
-            let space = width - 2 * side - 2 * edge - 2 * (gap + unit * 0.35)
+            let space = width - 2 * side - 2 * edge - 2 * (sizes.tablet ? gap : gap + unit * 0.35)
             centred([".", ",", "?", "!", "'"], 2, (space - 4 * gap) / 5)
         }
         keys.append(KeyboardKey(kind: .delete, frame: rect(width - side - edge, 2, edge)))
 
+        if sizes.tablet {
+            keys += Self.tabletBottom(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe).map { KeyboardKey(kind: $0.0, frame: rect($0.1, 3, $0.2)) }
+            self.keys = keys
+            return
+        }
         let wide = unit * 2.5 + gap * 1.5
         var x = side
         let small = (wide - gap) / 2
@@ -86,6 +101,25 @@ public struct KeyboardLayout: Equatable, Sendable {
         for (title, w) in extra { keys.append(KeyboardKey(kind: .character(title), frame: rect(x, 3, w))); x += w + gap }
         keys.append(KeyboardKey(kind: .enter, frame: rect(right, 3, wide)))
         self.keys = keys
+    }
+
+    /// The kind, left edge and width of each key.
+    private static func tabletBottom(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool) -> [(KeyKind, CGFloat, CGFloat)] {
+        let extra: [String]
+        switch field {
+        case .text: extra = []
+        case .email: extra = ["@", "."]
+        case .url: extra = [".", "/", ".com"]
+        case .search: extra = ["."]
+        }
+        let left: [(KeyKind, CGFloat)] = [(.page(page == .letters ? .numbers : .letters), unit * 1.25)] + (globe ? [(.globe, unit * 0.75)] : [])
+        let right: [(KeyKind, CGFloat)] = extra.map { (.character($0), unit * 0.75) } + [(.enter, unit * 1.5 + sizes.gap / 2), (.dismiss, unit)]
+        let taken = (left + right).reduce(CGFloat(0)) { $0 + $1.1 + sizes.gap }
+        var x = sizes.side
+        return (left + [(.space, width - 2 * sizes.side - taken)] + right).map { key in
+            defer { x += key.1 + sizes.gap }
+            return (key.0, x, key.1)
+        }
     }
 
     /// The nearest key of the nearest row, so no gap or margin is dead.

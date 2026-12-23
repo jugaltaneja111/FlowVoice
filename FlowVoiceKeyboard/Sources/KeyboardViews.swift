@@ -1,6 +1,17 @@
 import UIKit
 import FlowVoiceCore
 
+enum KeyboardDevice {
+    /// FlowVoice is an iPhone app, so on an iPad iOS may describe the device as a phone. The hardware name does not.
+    static let isTablet: Bool = {
+        if UIDevice.current.userInterfaceIdiom == .pad || UIDevice.current.model.hasPrefix("iPad") { return true }
+        var system = utsname()
+        uname(&system)
+        return withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }.hasPrefix("iPad")
+    }()
+    static var microphone: String { isTablet ? "iPad Microphone" : "iPhone Microphone" }
+}
+
 struct KeyboardDrawerStatus {
     var summary: String
     var status: String
@@ -58,6 +69,7 @@ final class KeyboardIdleView: UIView {
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
     var onMenuChanged: (() -> Void)?
     var onOpenSettings: (() -> Void)?
+    var onDismiss: (() -> Void)?
     var drawerStatus: (() -> KeyboardDrawerStatus)?
     private(set) var isMenuVisible = false
     let pad = KeyboardPadView()
@@ -159,7 +171,7 @@ final class KeyboardIdleView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        sizes = .fitting(width: bounds.width, landscape: bounds.width >= 500)
+        sizes = .fitting(width: bounds.width, tablet: KeyboardDevice.isTablet)
         pad.frame = CGRect(x: 0, y: sizes.header, width: bounds.width, height: sizes.keysHeight + sizes.bottom)
         applySetup()
     }
@@ -303,6 +315,7 @@ final class KeyboardIdleView: UIView {
             guard let offset = cursor?.move(steps: steps, lines: lines), offset != 0 else { return }
             document?()?.adjustTextPosition(byCharacterOffset: offset)
             if hapticsOn { selection.selectionChanged() }
+        case .dismiss: onDismiss?()
         case .hold: break
         }
     }
@@ -632,14 +645,14 @@ final class KeyboardListeningView: UIView {
         switch snapshot.phase {
         case .recording:
             statusLabel.text = "Listening"
-            routeLabel.text = snapshot.inputRouteName.isEmpty ? "iPhone Microphone" : snapshot.inputRouteName
+            routeLabel.text = snapshot.inputRouteName.isEmpty ? KeyboardDevice.microphone : snapshot.inputRouteName
             if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
                 previewLabel.text = preview
                 previewLabel.isHidden = false
             }
         case .processing:
             statusLabel.text = "Transcribing…"
-            routeLabel.text = snapshot.inputRouteName.isEmpty ? "iPhone Microphone" : snapshot.inputRouteName
+            routeLabel.text = snapshot.inputRouteName.isEmpty ? KeyboardDevice.microphone : snapshot.inputRouteName
             waveform.isAnimating = true
             waveform.level = 0.35
             if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
@@ -659,7 +672,7 @@ final class KeyboardListeningView: UIView {
             return
         default:
             statusLabel.text = "Listening"
-            routeLabel.text = "iPhone Microphone"
+            routeLabel.text = KeyboardDevice.microphone
         }
         statusTopToChrome?.isActive = false
         statusTopToWaveform?.isActive = true

@@ -51,6 +51,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Otherwise iOS adds a second microphone below the keys.
+        hasDictationKey = true
         store.markKeyboardSeen()
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
@@ -134,7 +136,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private var wantedHeight: CGFloat {
         let width = view.bounds.width > 0 ? view.bounds.width : 393
-        let keys = KeyboardSizes.fitting(width: width, landscape: width >= 500).total
+        let keys = KeyboardSizes.fitting(width: width, tablet: KeyboardDevice.isTablet).total
         let needsButtons = snapshot.phase == .failed || (usingDirectCapture && directDictation.isPaused)
         return needsButtons && width < 500 ? max(keys, 320) : keys
     }
@@ -186,6 +188,7 @@ final class KeyboardViewController: UIInputViewController {
             height
         ])
 
+        idleView.onDismiss = { [weak self] in self?.dismissKeyboard() }
         idleView.document = { [weak self] in self?.textDocumentProxy }
         idleView.pad.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         idleView.drawerStatus = { [weak self] in

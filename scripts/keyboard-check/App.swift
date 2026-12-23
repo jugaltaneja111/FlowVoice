@@ -51,7 +51,7 @@ final class App: UIResponder, UIApplicationDelegate {
         if scene.hasPrefix("apple") {
             if scene == "apple-search" { field.returnKeyType = .search }
         } else {
-            let host = UIInputView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardSizes.fitting(width: UIScreen.main.bounds.width, landscape: false).total), inputViewStyle: .keyboard)
+            let host = UIInputView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total), inputViewStyle: .keyboard)
             let theme = KeyboardTheme.resolve(appearance: .default, trait: UIScreen.main.traitCollection)
             let content: UIView
             if scene.hasPrefix("listening") {
@@ -64,14 +64,28 @@ final class App: UIResponder, UIApplicationDelegate {
             } else {
                 keys.document = { [document] in document }
                 if scene == "search" { document.returnKeyType = .search; document.keyboardType = .webSearch }
+                if scene == "email" { document.keyboardType = .emailAddress }
                 keys.apply(theme: theme)
-                keys.apply(traits: KeyboardFieldTraits(document), globe: false)
+                keys.apply(traits: KeyboardFieldTraits(document), globe: KeyboardDevice.isTablet)
                 content = keys
             }
             content.frame = host.bounds
             content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(content)
             field.inputView = host
+        }
+        if scene == "wide" {
+            // An iPad on its side, shrunk to fit this screen.
+            let width: CGFloat = 1133, shrink = UIScreen.main.bounds.width / width
+            let height = KeyboardSizes.fitting(width: width, tablet: true).total
+            keys.removeFromSuperview()
+            keys.autoresizingMask = []
+            keys.bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            keys.center = CGPoint(x: UIScreen.main.bounds.midX, y: 400)
+            keys.transform = CGAffineTransform(scaleX: shrink, y: shrink)
+            controller.view.backgroundColor = .secondarySystemBackground
+            controller.view.addSubview(keys)
+            return true
         }
         field.becomeFirstResponder()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.play(scene) }
