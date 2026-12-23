@@ -8,13 +8,51 @@ using System.Threading.Tasks;
 using System.Windows.Automation;
 namespace FlowVoice;
 class BrowserCheck {
-    [STAThread] static int Main() {
+    [STAThread] static int Main(string[] args) {
         var app=new Application();
         app.Startup+=async (_,_)=>{
-            try {int code=await Test();if(code!=0)Console.WriteLine("Failed check "+code);app.Shutdown(code);}
+            try {int code=args.Length>0?await Mail(args[0]):await Test();if(code!=0)Console.WriteLine("Failed check "+code);app.Shutdown(code);}
             catch(Exception ex){Console.WriteLine(ex);app.Shutdown(1);}
         };
         return app.Run();
+    }
+    // A mail reply in a normally started browser. Accessibility is off until the first request, and the page is large.
+    static async Task<int> Mail(string browser){
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return 2;
+        var folder=Directory.CreateTempSubdirectory();
+        var token=Guid.NewGuid().ToString("N");
+        var path=Path.Combine(folder.FullName,"index.html");
+        File.WriteAllText(path,"<meta charset=utf-8><title>"+token+"</title>"+"""
+        <div id="list"></div>
+        <div class="Am aiL Al editable LW-avf tS-tW" id=":1ab" role="textbox" aria-multiline="true" aria-label="Message Body" contenteditable="true" g_editable="true"><div><br></div><div class="gmail_signature"><table><tr><td><b>Name</b></td></tr><tr><td>Company</td></tr></table></div></div>
+        <script>
+        const t=document.title,list=document.querySelector('#list'),box=document.querySelector('[contenteditable]');
+        list.style='height:300px;overflow:auto';
+        list.innerHTML=Array.from({length:6000},(_,i)=>`<div role="row"><span role="gridcell"><a href="#${i}">Sender ${i}</a></span><span role="gridcell"><b>Subject ${i}</b> <span>text of the message</span></span></div>`).join('');
+        box.focus();getSelection().collapse(box.firstChild,0);
+        box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted';});
+        setTimeout(()=>document.title=t+'-ready',1500);
+        </script>
+        """);
+        using var proc=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
+        try{
+            nint h=0;
+            for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"-ready");i++)await Task.Delay(250);
+            if(!Desktop.Title(h).Contains(token+"-ready")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
+            await Task.Delay(1500);
+            var clock=Stopwatch.StartNew();Desktop.Editor? field=null;
+            for(int i=0;i<60 && field==null;i++){
+                field=Desktop.Target(h);string seen="";
+                try{var e=AutomationElement.FocusedElement?.Current;seen=e?.ControlType.ProgrammaticName+" "+e?.ClassName+" "+e?.Name;}catch(Exception x){seen=x.GetType().Name;}
+                Console.WriteLine($"{clock.ElapsedMilliseconds} ms: {(field==null?"no field":"field found")} · focus {seen.Replace(token,"")}");
+                if(field==null)await Task.Delay(i<2?60*(i+1):150);
+            }
+            if(field==null)return 15;
+            Clipboard.SetText("Previous");
+            string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
+            Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
+            return result=="Paste sent" && Desktop.Title(h).Contains("-pasted")?0:16;
+        }finally{if(!proc.HasExited)proc.Kill(true);}
     }
     static async Task<int> Test(){
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return 2;

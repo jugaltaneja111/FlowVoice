@@ -106,6 +106,13 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
+      - name: Mail reply probe
+        continue-on-error: true
+        run: |
+          choco install brave -y --no-progress | Select-Object -Last 3
+          $brave = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
+          foreach ($b in "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",$brave) { if ($b) { 1..3 | ForEach-Object { "--- $b $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "$b"; "exit $LASTEXITCODE" } } }
+          exit 0
       - run: |
           $failed = 0
           1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release; if ($LASTEXITCODE -ne 0) { $failed++ } }
