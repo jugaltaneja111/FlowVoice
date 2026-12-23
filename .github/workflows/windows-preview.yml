@@ -133,3 +133,19 @@ jobs:
           1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release; if ($LASTEXITCODE -ne 0) { $failed++ } }
           "Failed $failed of 8"
           if ($failed) { exit 1 }
+  # The mail reply on a large, slow page, repeated for the same reason.
+  mail:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
+      - run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          $failed = 0
+          1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "$edge"; if ($LASTEXITCODE -ne 0) { $failed++ } }
+          "Failed $failed of 8"
+          if ($failed) { exit 1 }

@@ -235,16 +235,29 @@ static class Desktop {
         }
         return Same(window,original) && SendInput((uint)i,input,40)==i;
     }
+    // Identifies the other field that clearly has the focus now, or null when that is not certain.
+    static string? Elsewhere(nint window,Editor original){
+        if(GetForegroundWindow()!=window)return "window";
+        try{
+            var node=AutomationElement.FocusedElement;var data=node.Current;var kind=data.ControlType;
+            if(data.ProcessId!=original.Pid || !data.HasKeyboardFocus || kind==ControlType.Pane || kind==ControlType.Document || kind==ControlType.Window)return null;
+            var id=node.GetRuntimeId();
+            return id.SequenceEqual(original.Id)?null:string.Join('.',id);
+        }catch{return null;}
+    }
     // A busy page can read the clipboard late, and would then paste the restored text. Wait until the field shows ours.
     static async Task Pasted(nint window,Editor original,string text,string? earlier){
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
-        var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);
+        var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
         await Task.Delay(300);
         while(clock.ElapsedMilliseconds<4000){
             string? now=earlier==null?null:Read(window,original);
             if(now!=null && now!=earlier && Bare(now).Contains(wanted)){await Task.Delay(100);return;}
-            // The field cannot be read, or the page has moved on to another one. There is nothing more to wait for.
-            if(now==null && clock.ElapsedMilliseconds>=1000)return;
+            // Nothing more to wait for if the field was never readable, or the person or the page has moved on.
+            // A busy page can also be unreadable for a moment. That is not the same, so keep waiting then.
+            string? other=now==null?Elsewhere(window,original):null;
+            if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last))return;
+            last=other;
             await Task.Delay(100);
         }
     }
