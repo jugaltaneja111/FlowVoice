@@ -11,9 +11,13 @@ final class KeyboardDirectDictation {
     var onPartial: ((String) -> Void)?
 
     private let capture = WebAudioCapture()
-    private var pcm = Data()
-    private var startedAt: Date?
+    /// Written as it is spoken, so nothing is lost when iOS stops the keyboard.
+    private var file: RecordingFile?
     private(set) var isRecording = false
+    /// iOS stopped the microphone, for example because the screen turned off.
+    private(set) var isPaused = false
+    var onPause: (() -> Void)?
+    var fileName: String? { file?.url.lastPathComponent }
     private var realtime: ElevenLabsRealtimeSession?
     private var realtimeReady = false
     private var pendingChunks: [Data] = []
@@ -22,16 +26,45 @@ final class KeyboardDirectDictation {
         capture.attach(to: view)
         capture.onStarted = { [weak self] in
             self?.isRecording = true
+            self?.isPaused = false
         }
         capture.onAudio = { [weak self] data, rms in
             guard let self else { return }
-            self.pcm.append(data)
+            self.file?.append(data)
             self.onLevel?(rms)
             self.forwardRealtime(data)
         }
-        capture.onEnded = { [weak self] _ in
-            self?.isRecording = false
+        capture.onEnded = { [weak self] reason in
+            guard let self else { return }
+            self.isRecording = false
+            guard reason != "stopped", self.file != nil else { return }
+            self.isPaused = true
+            // The live connection has a gap now. The whole file is transcribed instead.
+            self.dropRealtime()
+            self.onPause?()
         }
+    }
+
+    private func dropRealtime() {
+        realtime?.close()
+        realtime = nil
+        realtimeReady = false
+        pendingChunks.removeAll()
+    }
+
+    /// Takes over a recording that an earlier keyboard process left behind.
+    func adopt(_ url: URL) -> Bool {
+        guard RecordingFile.repair(url) > 0, let file = try? RecordingFile(url: url) else { return false }
+        self.file = file
+        isPaused = true
+        return true
+    }
+
+    func resume() {
+        guard file != nil, !isRecording else { return }
+        isPaused = false
+        isRecording = true
+        capture.start()
     }
 
     func start(
@@ -39,10 +72,12 @@ final class KeyboardDirectDictation {
         apiKey: String,
         useRealtime: Bool,
         keyterms: [String]
-    ) {
-        pcm.removeAll(keepingCapacity: true)
+    ) throws {
+        file?.close()
+        let directory = AppGroupConstants.containerURL ?? FileManager.default.temporaryDirectory
+        file = try RecordingFile(url: directory.appendingPathComponent(RecordingFile.newName()))
         pendingChunks.removeAll()
-        startedAt = Date()
+        isPaused = false
         isRecording = true
         realtimeReady = false
         realtime?.close()
@@ -83,42 +118,39 @@ final class KeyboardDirectDictation {
         }
     }
 
-    func start() {
-        start(settings: .default, apiKey: "", useRealtime: false, keyterms: [])
-    }
-
     func cancel() {
+        let url = file?.url
+        file?.close()
+        file = nil
         capture.stop()
-        pcm.removeAll()
-        pendingChunks.removeAll()
-        realtime?.close()
-        realtime = nil
-        realtimeReady = false
+        if let url { try? FileManager.default.removeItem(at: url) }
+        dropRealtime()
         isRecording = false
-        startedAt = nil
+        isPaused = false
     }
 
-    func finish() async throws -> (url: URL, duration: TimeInterval, pcm: Data, realtimeText: String?) {
+    func finish() async throws -> (url: URL, duration: TimeInterval, realtimeText: String?) {
+        guard let file else { throw FlowVoiceAIError.emptyTranscript }
+        let running = isRecording
         capture.stop()
         isRecording = false
-        let duration = Date().timeIntervalSince(startedAt ?? Date())
-        try await Task.sleep(nanoseconds: 500_000_000)
-        startedAt = nil
-        guard pcm.count > 1600, !KeyboardSpeechOutcome.nearSilent(pcm) else {
-            realtime?.close()
-            realtime = nil
+        isPaused = false
+        // The last sound is still on its way from WebKit.
+        if running { try await Task.sleep(nanoseconds: 500_000_000) }
+        let duration = file.seconds
+        file.close()
+        self.file = nil
+        guard !RecordingFile.isSilent(file.url) else {
+            dropRealtime()
+            try? FileManager.default.removeItem(at: file.url)
             throw FlowVoiceAIError.emptyTranscript
         }
         var realtimeText: String?
         if let realtime {
             realtimeText = try? await realtime.finish()
-            realtime.close()
-            self.realtime = nil
+            dropRealtime()
         }
-        let directory = AppGroupConstants.containerURL ?? FileManager.default.temporaryDirectory
-        let url = directory.appendingPathComponent("keyboard-dictation-\(UUID().uuidString).wav")
-        try WAVWriter.write(pcm16le: pcm, sampleRate: Int(WebAudioCapture.sampleRate), to: url)
-        return (url, max(duration, 0.01), pcm, realtimeText)
+        return (file.url, max(duration, 0.01), realtimeText)
     }
 
     private func forwardRealtime(_ data: Data) {

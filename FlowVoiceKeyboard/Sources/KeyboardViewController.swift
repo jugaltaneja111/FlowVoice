@@ -3,8 +3,7 @@ import Network
 import FlowVoiceCore
 
 @objc(KeyboardViewController)
-final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
-    var enableInputClicksWhenVisible: Bool { true }
+final class KeyboardViewController: UIInputViewController {
 
     private let store = AppGroupStore()
     private let settingsStore = SettingsStore.appGroupStore()
@@ -37,6 +36,18 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var lastLook = Date()
     // The selected text while an edit instruction is being recorded.
     private var editTarget: String?
+    /// The app was asked to open and this keyboard is still on screen, so it may not have opened.
+    private var isOpeningApp = false
+    private var isVisible = false
+    private var ticks = 0
+    private var lastTheme: KeyboardTheme?
+
+    override func loadView() {
+        // Key clicks need an input view that allows them.
+        let keys = ClickingInputView(frame: .zero, inputViewStyle: .keyboard)
+        keys.allowsSelfSizing = true
+        inputView = keys
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -63,6 +74,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             self.snapshot.audioLevel = min(1, max(0, level * 8))
             self.listeningView.apply(snapshot: self.snapshot)
         }
+        directDictation.onPause = { [weak self] in
+            guard let self, self.usingDirectCapture else { return }
+            self.snapshot.audioLevel = 0
+            self.refreshUI()
+        }
         directDictation.onPartial = { [weak self] text in
             guard let self, self.usingDirectCapture else { return }
             self.snapshot.partialText = text
@@ -71,15 +87,32 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshAppearance()
         refreshUI()
         startPolling()
+        takeOverRecording()
         recoverStuckLaunchIfNeeded()
+        // Contacts' names, and text shortcuts from iOS Settings. They stay in memory.
+        requestSupplementaryLexicon { [weak self] lexicon in
+            let entries = lexicon.entries.map { ($0.userInput, $0.documentText) }
+            DispatchQueue.main.async { self?.useWords(entries) }
+        }
+    }
+
+    private var lexicon: [(String, String)] = []
+    private func useWords(_ entries: [(String, String)]? = nil) {
+        if let entries { lexicon = entries }
+        let shortcuts = lexicon.filter { $0.0.caseInsensitiveCompare($0.1) != .orderedSame }
+        idleView.learn(words: lexicon.flatMap { [$0.0, $0.1] } + store.loadPersonalization().dictionary.map(\.term),
+                       shortcuts: Dictionary(shortcuts.map { ($0.0.lowercased(), $0.1) }, uniquingKeysWith: { first, _ in first }))
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
-        snapshot = store.loadSnapshot()
+        isVisible = true
+        if !usingDirectCapture { snapshot = store.loadSnapshot() }
+        useWords()
         refreshAppearance()
+        idleView.start()
         refreshUI()
         recoverStuckLaunchIfNeeded()
     }
@@ -89,12 +122,27 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshAppearance()
         idleView.refreshFromDocument()
         refreshUI()
+        // iOS otherwise holds back touches near the screen's edge, where Q, A and delete are.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let height = wantedHeight
+        if heightConstraint?.constant != height { heightConstraint?.constant = height }
+    }
+
+    private var wantedHeight: CGFloat {
+        let width = view.bounds.width > 0 ? view.bounds.width : 393
+        let keys = KeyboardSizes.fitting(width: width, landscape: width >= 500).total
+        let needsButtons = snapshot.phase == .failed || (usingDirectCapture && directDictation.isPaused)
+        return needsButtons && width < 500 ? max(keys, 320) : keys
     }
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
-        idleView.refreshFromDocument()
         refreshAppearance()
+        idleView.refreshFromDocument()
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -104,6 +152,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isVisible = false
+        // The app did open, or the person left. Do not start recording here later.
+        isOpeningApp = false
+        idleView.stop()
         stopWatching()
     }
 
@@ -118,7 +170,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         view.addSubview(idleView)
         view.addSubview(listeningView)
 
-        let height = view.heightAnchor.constraint(equalToConstant: KeyboardMetrics.keyboardHeight)
+        let height = view.heightAnchor.constraint(equalToConstant: wantedHeight)
         height.priority = .defaultHigh
         heightConstraint = height
 
@@ -134,23 +186,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             height
         ])
 
-        idleView.documentContext = { [weak self] in
-            self?.textDocumentProxy.documentContextBeforeInput
-        }
+        idleView.document = { [weak self] in self?.textDocumentProxy }
+        idleView.pad.globeButton.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
         idleView.drawerStatus = { [weak self] in
             self?.drawerSummary() ?? KeyboardDrawerStatus(summary: "On-device Apple Speech", status: "Keyboard ready")
-        }
-        idleView.onInsert = { [weak self] text in
-            self?.textDocumentProxy.insertText(text)
-        }
-        idleView.onDelete = { [weak self] in
-            self?.textDocumentProxy.deleteBackward()
-        }
-        idleView.onDeleteWord = { [weak self] in
-            self?.deleteCurrentWord()
-        }
-        idleView.onReturn = { [weak self] in
-            self?.textDocumentProxy.insertText("\n")
         }
         idleView.selectedText = { [weak self] in self?.textDocumentProxy.selectedText }
         idleView.replaceSelection = { [weak self] original, replacement in
@@ -165,9 +204,6 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
         idleView.onDictate = { [weak self] in
             self?.beginDictation()
-        }
-        idleView.onReplaceCurrentWord = { [weak self] suggestion in
-            self?.replaceCurrentWord(with: suggestion)
         }
         idleView.onSettingsChanged = { [weak self] settings in
             guard let self else { return }
@@ -202,7 +238,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             self?.openContainerApp()
         }
         listeningView.onRetry = { [weak self] in
-            self?.beginDictation()
+            guard let self else { return }
+            if self.usingDirectCapture, self.directDictation.isPaused {
+                self.directDictation.resume()
+                self.refreshUI()
+            } else { self.beginDictation() }
         }
     }
 
@@ -211,9 +251,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             appearance: textDocumentProxy.keyboardAppearance ?? .default,
             trait: traitCollection
         )
-        view.backgroundColor = theme.background
-        idleView.apply(theme: theme)
-        listeningView.apply(theme: theme)
+        if theme != lastTheme {
+            lastTheme = theme
+            view.backgroundColor = theme.background
+            idleView.apply(theme: theme)
+            listeningView.apply(theme: theme)
+        }
+        idleView.apply(traits: KeyboardFieldTraits(textDocumentProxy), globe: needsInputModeSwitchKey)
         idleView.apply(settings: displaySettings)
     }
 
@@ -258,28 +302,71 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func startPolling() {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            self?.reloadSnapshot()
-            self?.lookForCorrections()
+            guard let self else { return }
+            self.ticks += 1
+            // Notifications bring news at once. While nothing is recorded, looking twice a second is enough.
+            if self.snapshot.phase != .idle || self.ticks % 4 == 0 { self.reloadSnapshot() }
+            self.lookForCorrections()
         }
     }
 
     private func recoverStuckLaunchIfNeeded() {
+        guard !usingDirectCapture else { return }
         snapshot = store.loadSnapshot()
-        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
-            failLaunch()
+        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) { launchTimedOut() }
+    }
+
+    /// The app did not start recording in time.
+    private func launchTimedOut() {
+        if isOpeningApp, isVisible {
+            isOpeningApp = false
+            startDirectDictation()
+        } else { resetToIdle() }
+    }
+
+    private func resetToIdle() {
+        snapshot.phase = .idle
+        snapshot.partialText = ""
+        snapshot.finalText = ""
+        snapshot.errorMessage = nil
+        snapshot.audioLevel = 0
+        snapshot.updatedAt = Date()
+        store.saveSnapshot(snapshot)
+        refreshUI()
+    }
+
+    /// Continues with a recording whose process iOS has ended: this keyboard's own, or the app's.
+    private func takeOverRecording() {
+        guard !usingDirectCapture, DictationFlow.isAbandoned(store.loadSnapshot()) else { return }
+        snapshot = store.loadSnapshot()
+        guard snapshot.phase == .recording, let open = store.loadOpenRecording(), let container = AppGroupConstants.containerURL,
+              directDictation.adopt(container.appendingPathComponent(open.fileName)) else {
+            store.saveOpenRecording(nil)
+            if store.loadPendingKeyboardAudio() != nil {
+                failImmediately("Couldn’t transcribe. Your recording is saved. Tap Open FlowVoice to try again.")
+            } else { resetToIdle() }
+            return
         }
+        // A new identity tells the app, should it wake up again, to leave the file alone.
+        snapshot.sessionID = UUID()
+        store.saveSnapshot(snapshot)
+        store.saveOpenRecording(OpenRecording(fileName: open.fileName, sessionID: snapshot.sessionID))
+        usingDirectCapture = true
+        didInsertFinalResult = false
+        refreshUI()
     }
 
     private func reloadSnapshot() {
         if usingDirectCapture { return }
         snapshot = store.loadSnapshot()
+        if DictationFlow.isAbandoned(snapshot) { return takeOverRecording() }
         let meter = store.loadMeter()
         snapshot.audioLevel = meter.level
         if !meter.routeName.isEmpty {
             snapshot.inputRouteName = meter.routeName
         }
         if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
-            failLaunch()
+            launchTimedOut()
             return
         }
         if snapshot.phase == .launching, snapshot.isContainerReady {
@@ -305,8 +392,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         idleView.isHidden = listening
         listeningView.isHidden = !listening
         idleView.apply(settings: displaySettings)
-        listeningView.apply(snapshot: snapshot)
-        heightConstraint?.constant = snapshot.phase == .failed ? 392 : KeyboardMetrics.keyboardHeight
+        if listening { listeningView.apply(snapshot: snapshot, paused: usingDirectCapture && directDictation.isPaused) }
+        let height = wantedHeight
+        if heightConstraint?.constant != height { heightConstraint?.constant = height }
     }
 
     private func beginDictation() {
@@ -349,6 +437,23 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return
         }
 
+        // The app can record while the screen is off, which a keyboard cannot.
+        settings = settingsStore.load()
+        if settings.recordThroughApp, AppGroupConstants.isAppGroupAvailable {
+            usingDirectCapture = false
+            let result = DictationFlow.keyboardMicTapped(
+                snapshot: snapshot, languageCode: settings.languageCode, tone: settings.defaultTone,
+                context: settings.defaultContext, quietMode: settings.quietModeDefault)
+            if result.shouldOpenContainerApp, let command = result.command {
+                store.saveCommand(command)
+                store.saveSnapshot(result.snapshot)
+                snapshot = result.snapshot
+                isOpeningApp = true
+                refreshUI()
+                openContainerApp()
+                return
+            }
+        }
         startDirectDictation()
     }
 
@@ -375,12 +480,19 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         fallbackNote = resolution.fallbackNote
         let personalization = store.loadPersonalization()
         let hints = DictionaryCorrector().hints(from: personalization.dictionary)
-        directDictation.start(
-            settings: settings,
-            apiKey: apiKey,
-            useRealtime: resolution.useElevenLabs && settings.elevenLabs.keyboardMode == .realtime,
-            keyterms: hints
-        )
+        do {
+            try directDictation.start(
+                settings: settings,
+                apiKey: apiKey,
+                useRealtime: resolution.useElevenLabs && settings.elevenLabs.keyboardMode == .realtime,
+                keyterms: hints
+            )
+            // Lets another process finish the recording. An edit instruction is not worth keeping.
+            store.saveOpenRecording(editTarget == nil ? directDictation.fileName.map { OpenRecording(fileName: $0, sessionID: snapshot.sessionID) } : nil)
+        } catch {
+            usingDirectCapture = false
+            failImmediately("Not enough space to record. Free some storage and try again.")
+        }
     }
 
     private func finishDictation() {
@@ -408,6 +520,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshUI()
         do {
             let captured = try await directDictation.finish()
+            // From here on the file is kept for another try, also if iOS ends the keyboard.
+            store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
+            store.saveOpenRecording(nil)
             settings = settingsStore.load()
             let personalization = store.loadPersonalization()
             let hints = DictionaryCorrector().hints(from: personalization.dictionary)
@@ -434,14 +549,15 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                     }
                 }
                 try? FileManager.default.removeItem(at: captured.url)
+                store.clearPendingKeyboardAudio()
                 usingDirectCapture = false
             } catch {
                 usingDirectCapture = false
                 if KeyboardSpeechOutcome.isEmpty(error) {
                     try? FileManager.default.removeItem(at: captured.url)
+                    store.clearPendingKeyboardAudio()
                     return endSilentCapture()
                 }
-                store.savePendingKeyboardAudio(fileName: captured.url.lastPathComponent)
                 if case AppTranscription.required(let message) = error {
                     failImmediately(message)
                 } else {
@@ -459,19 +575,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func endSilentCapture() {
         directDictation.cancel()
+        store.saveOpenRecording(nil)
         usingDirectCapture = false
-        snapshot.phase = .idle
-        snapshot.partialText = ""
-        snapshot.finalText = ""
-        snapshot.errorMessage = nil
-        snapshot.audioLevel = 0
-        snapshot.updatedAt = Date()
-        store.saveSnapshot(snapshot)
-        refreshUI()
+        resetToIdle()
     }
 
     private func transcribeCapturedAudio(
-        _ captured: (url: URL, duration: TimeInterval, pcm: Data, realtimeText: String?),
+        _ captured: (url: URL, duration: TimeInterval, realtimeText: String?),
         hints: [String]
     ) async throws -> (String, String) {
         if let realtime = captured.realtimeText?.trimmingCharacters(in: .whitespacesAndNewlines), !realtime.isEmpty {
@@ -550,8 +660,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func cancelDictation() {
         editTarget = nil
+        isOpeningApp = false
         if usingDirectCapture {
             directDictation.cancel()
+            store.saveOpenRecording(nil)
             usingDirectCapture = false
         }
         snapshot = store.loadSnapshot()
@@ -602,6 +714,19 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func insertCompletedTextIfNeeded() {
         snapshot = store.loadSnapshot()
+        if let selected = editTarget, !usingDirectCapture, snapshot.phase == .completed {
+            // The app has transcribed an edit instruction.
+            let instruction = snapshot.finalText
+            snapshot.phase = .processing
+            snapshot.finalText = ""
+            snapshot.partialText = "Editing..."
+            snapshot.updatedAt = Date()
+            store.saveSnapshot(snapshot)
+            usingDirectCapture = true
+            refreshUI()
+            Task { await edit(selected, saying: { instruction }) }
+            return
+        }
         let persisted = lastInsertedSession ?? store.loadLastInsertedSession()
         let decision = KeyboardTranscriptInsertion.decide(
             snapshot: snapshot,
@@ -699,12 +824,23 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return idleView.showEditMessage("Needs Apple Intelligence, or an OpenAI or Groq key in FlowVoice settings.")
         }
         snapshot = store.loadSnapshot()
-        guard !snapshot.isContainerReady else {
-            return idleView.showEditMessage("The FlowVoice app is using the microphone. Stop dictation there and try again.")
-        }
         stopWatching()
         editTarget = selected
         fallbackNote = nil
+        didInsertFinalResult = false
+        if snapshot.isContainerReady {
+            // The app has the microphone, so it records the instruction.
+            var result = DictationFlow.keyboardMicTapped(
+                snapshot: snapshot, languageCode: settings.languageCode, tone: settings.defaultTone,
+                context: settings.defaultContext, quietMode: settings.quietModeDefault)
+            result.command?.isInstruction = true
+            guard let command = result.command, command.kind == .start else { return }
+            store.saveCommand(command)
+            store.saveSnapshot(result.snapshot)
+            DarwinNotifier.post(DarwinNotificationName.command)
+            snapshot = result.snapshot
+            return refreshUI()
+        }
         startDirectDictation()
     }
 
@@ -714,20 +850,24 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         snapshot.updatedAt = Date()
         store.saveSnapshot(snapshot)
         refreshUI()
+        await edit(selected) {
+            let captured = try await self.directDictation.finish()
+            // An instruction is not a dictation, so nothing is kept for a retry.
+            defer { try? FileManager.default.removeItem(at: captured.url) }
+            let hints = DictionaryCorrector().hints(from: self.store.loadPersonalization().dictionary)
+            do { return try await self.transcribeCapturedAudio(captured, hints: hints).0 }
+            catch AppTranscription.required {
+                return try await KeyboardSpeechTranscriber.transcribe(fileURL: captured.url, languageCode: self.settings.languageCode, hints: hints)
+            }
+        }
+    }
+
+    private func edit(_ selected: String, saying: () async throws -> String) async {
         var message = "Could not edit. Nothing was changed."
         var result: String?
         let edit = voiceEdit()
         do {
-            let captured = try await directDictation.finish()
-            // An instruction is not a dictation, so nothing is kept for a retry.
-            defer { try? FileManager.default.removeItem(at: captured.url) }
-            let hints = DictionaryCorrector().hints(from: store.loadPersonalization().dictionary)
-            var instruction: String
-            do { instruction = try await transcribeCapturedAudio(captured, hints: hints).0 }
-            catch AppTranscription.required {
-                instruction = try await KeyboardSpeechTranscriber.transcribe(fileURL: captured.url, languageCode: settings.languageCode, hints: hints)
-            }
-            instruction = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+            let instruction = try await saying().trimmingCharacters(in: .whitespacesAndNewlines)
             guard !instruction.isEmpty else { throw FlowVoiceAIError.emptyTranscript }
             guard editTarget == selected else { return }
             let text = try await edit.apply(instruction, to: selected)
@@ -740,23 +880,6 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         editTarget = nil
         endSilentCapture()
         if let result { idleView.showEdit(selected, result, by: edit.provider?.label ?? "") } else { idleView.showEditMessage(message) }
-    }
-
-    private func replaceCurrentWord(with suggestion: String) {
-        let before = textDocumentProxy.documentContextBeforeInput ?? ""
-        let word = KeyboardTypingHelpers.currentWord(before: before)
-        for _ in 0..<word.count {
-            textDocumentProxy.deleteBackward()
-        }
-        textDocumentProxy.insertText(suggestion)
-    }
-
-    private func deleteCurrentWord() {
-        let before = textDocumentProxy.documentContextBeforeInput
-        let count = KeyboardTypingHelpers.wordDeleteCount(before: before)
-        for _ in 0..<count {
-            textDocumentProxy.deleteBackward()
-        }
     }
 
     private func failLaunch() {
@@ -793,7 +916,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                 guard let self else { return }
                 self.lastURLOpenSucceeded = success || KeyboardURLOpener.openViaResponderChain(url, from: self)
                 if self.lastURLOpenSucceeded == false {
-                    self.failLaunch()
+                    if self.isOpeningApp { self.launchTimedOut() } else { self.failLaunch() }
                 }
             }
         }
@@ -801,4 +924,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             // The SwiftUI opener is asynchronous; timeout handles a silent failure.
         }
     }
+}
+
+private final class ClickingInputView: UIInputView, UIInputViewAudioFeedback {
+    var enableInputClicksWhenVisible: Bool { true }
 }

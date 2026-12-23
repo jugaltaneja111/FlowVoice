@@ -23,6 +23,10 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var offlineModel = false
     /// Let the app transcribe keyboard recordings with it. A keyboard has too little memory for the model.
     public var offlineModelInKeyboard = false
+    /// The keyboard records through the app, which iOS lets continue while the screen is off.
+    public var recordThroughApp = true
+    /// How long the app keeps the microphone ready after a dictation. Zero means until it is turned off.
+    public var microphoneMinutes = 15
     public func usesOfflineModel(forKeyboard: Bool) -> Bool { offlineModel && (!forKeyboard || offlineModelInKeyboard) }
     public var hybridMode: HybridMode
     public var privacyMode: Bool
@@ -91,6 +95,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         learnFromCorrections = try container.decodeIfPresent(Bool.self, forKey: .learnFromCorrections) ?? true
         offlineModel = try container.decodeIfPresent(Bool.self, forKey: .offlineModel) ?? false
         offlineModelInKeyboard = try container.decodeIfPresent(Bool.self, forKey: .offlineModelInKeyboard) ?? false
+        recordThroughApp = try container.decodeIfPresent(Bool.self, forKey: .recordThroughApp) ?? true
+        microphoneMinutes = try container.decodeIfPresent(Int.self, forKey: .microphoneMinutes) ?? 15
         hybridMode = try container.decodeIfPresent(HybridMode.self, forKey: .hybridMode) ?? .auto
         privacyMode = try container.decodeIfPresent(Bool.self, forKey: .privacyMode) ?? false
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai

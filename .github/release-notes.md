@@ -1,11 +1,8 @@
-## iPhone 2.3.1 (26)
+## iPhone 2.4.0 (27)
 
-- **Your Google name and picture** appear in Settings after you sign in. If you are already signed in, they appear within about an hour of using the app with sync on.
+- **Recording continues when the screen turns off.** The first dictation opens FlowVoice; go back to your app and keep talking, then tap ✓. FlowVoice stays ready for 15 minutes after each dictation, so the next ones start in the keyboard. Change this in Settings → Keyboard & history.
+- **A keyboard that feels like Apple's.** New key design, accents on a long press, hold the space bar to move the cursor, auto-correction, and typing that keeps up with two thumbs. Vibration is optional, in Settings → Keyboard & history.
+- **Upcoming meetings** from your iPhone's calendars appear in Notetaker. Events stay on the phone.
+- **Transcribe again** for meetings recorded on this iPhone.
 
-## Windows 0.11.0 (x64)
-
-- **A new look**, a new floating bar, and your Google name and picture.
-- **Start with Windows** and **Always show the floating bar** are in Settings → General.
-- Everything from 0.10: meeting summaries, playback, importing recordings and saving minutes.
-
-Quit FlowVoice before running the installer. It is unsigned, so Windows may show a warning.
+iOS shows an orange dot while the microphone is ready.

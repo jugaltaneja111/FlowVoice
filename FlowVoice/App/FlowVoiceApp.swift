@@ -40,6 +40,7 @@ import FlowVoiceCore
                         }
                     }
                 }
+                .overlay { KeyboardRecordingScreen(audio: model.audioSession) }
                 .modelContainer(container)
                 .environmentObject(model)
                 .preferredColorScheme(appearance == "system" ? nil : (appearance == "dark" ? .dark : .light))

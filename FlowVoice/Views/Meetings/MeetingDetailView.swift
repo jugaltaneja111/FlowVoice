@@ -24,6 +24,7 @@ struct MeetingDetailView: View {
     @State private var editing: ActionItem?
     @State private var adding = false
     @State private var exporting = false
+    @State private var redoing = false
 
     var body: some View {
         List {
@@ -45,19 +46,19 @@ struct MeetingDetailView: View {
                 }
             }
             if !meeting.processingState.hasPrefix("ready") {
-                Section("Processing") {
-                    Text(meeting.processingState)
+                Section(isFromElsewhere ? "From another device" : "Processing") {
+                    Text(isFromElsewhere ? "The recording stays on the device that made it. To transcribe it again, open the meeting there. The new transcript then appears here." : meeting.processingState)
                     if model.processingIDs.contains(meeting.id) {
                         ProgressView()
                     } else if !model.recorder.isRecording {
-                        Button(meeting.segments.isEmpty ? "Retry transcription" : "Retry summary") {
+                        Button(meeting.segments.isEmpty ? "Retry transcription" : isFromElsewhere ? "Create summary" : "Retry summary") {
                             Task { await model.process(meeting: meeting, in: modelContext) }
                         }
                     }
                 }
             }
             Section("Summary") {
-                Text(meeting.summary.isEmpty ? "Summary will appear after processing." : meeting.summary)
+                Text(!meeting.summary.isEmpty ? meeting.summary : isFromElsewhere ? "No summary yet." : "Summary will appear after processing.")
                 if !meeting.takeaways.isEmpty {
                     ForEach(meeting.takeaways, id: \.self) { takeaway in
                         Label(takeaway, systemImage: "checkmark.circle")
@@ -150,7 +151,22 @@ struct MeetingDetailView: View {
             }
         }
         .toolbar {
+            if canTranscribeAgain {
+                Menu {
+                    Button("Transcribe again…", systemImage: "arrow.clockwise") { redoing = true }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("More")
+            }
             Button("Minutes", systemImage: "square.and.arrow.up") { exporting = true }
+        }
+        .confirmationDialog("Transcribe this recording again?", isPresented: $redoing, titleVisibility: .visible) {
+            Button("Transcribe again") {
+                player?.stop()
+                playing = false
+                Task { await model.process(meeting: meeting, in: modelContext, again: true) }
+            }
+        } message: {
+            Text("The new transcript replaces this one, with the speaker names, summary and action items. With ElevenLabs you are charged for the audio again. If it fails, the current transcript stays.")
         }
         .sheet(isPresented: $exporting) { MinutesEditor(meeting: meeting.dto) }
         .sheet(isPresented: $adding) { FollowUpEditor(meeting: meeting, item: nil) }
@@ -175,6 +191,15 @@ struct MeetingDetailView: View {
         }
         .navigationTitle(meeting.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// PC recordings never sync, so this phone has only the text.
+    private var isFromElsewhere: Bool { meeting.audioFileName == nil && meeting.processingState == "Transcript from another device" }
+
+    private var canTranscribeAgain: Bool {
+        guard let name = meeting.audioFileName, !meeting.segments.isEmpty, !model.recorder.isRecording,
+              !model.processingIDs.contains(meeting.id) else { return false }
+        return FileManager.default.fileExists(atPath: AudioFileRecorder.directory.appendingPathComponent(name).path)
     }
 
     private func play(_ time: Double) {

@@ -6,7 +6,7 @@ public enum AppGroupConstants {
     public static let dictateURL = URL(string: "flowvoice://dictate")!
     public static let settingsURL = URL(string: "flowvoice://settings")!
     public static let heartbeatTimeout: TimeInterval = 8
-    public static let launchTimeout: TimeInterval = 5
+    public static let launchTimeout: TimeInterval = 4
 
     /// Candidate App Group IDs from the signed provisioning profile, AltStore
     /// `ALTAppGroups`, then the built-in FlowVoice group. Profile IDs are sorted
@@ -110,6 +110,11 @@ public struct DictationCommand: Codable, Hashable, Sendable {
     public var context: ContextPreset
     public var quietMode: Bool
     public var issuedAt: Date
+    /// The words say how to change selected text, so they are not cleaned up or kept in history.
+    public var isInstruction: Bool?
+
+    /// Old commands must not start the microphone when the app is opened later.
+    public var isFresh: Bool { abs(Date().timeIntervalSince(issuedAt)) < 60 }
 
     public init(
         id: UUID = UUID(),
@@ -118,8 +123,10 @@ public struct DictationCommand: Codable, Hashable, Sendable {
         tone: ToneStyle = .casual,
         context: ContextPreset = .none,
         quietMode: Bool = false,
-        issuedAt: Date = Date()
+        issuedAt: Date = Date(),
+        isInstruction: Bool? = nil
     ) {
+        self.isInstruction = isInstruction
         self.id = id
         self.kind = kind
         self.languageCode = languageCode
@@ -258,6 +265,8 @@ public final class AppGroupStore: @unchecked Sendable {
         public static let appGroupProbe = "ipc.appGroup.probe"
         public static let personalization = "ipc.personalization.cache"
         public static let pendingKeyboardAudio = "ipc.keyboard.pendingAudio"
+        public static let openRecording = "ipc.keyboard.openRecording"
+        public static let heartbeat = "ipc.container.heartbeat"
         public static let keyboardFullAccess = "ipc.keyboard.fullAccess"
     }
 
@@ -270,7 +279,36 @@ public final class AppGroupStore: @unchecked Sendable {
         self.fileManager = fileManager
     }
 
+    /// The app reports here that it is ready to record. This is apart from the snapshot, so that
+    /// reporting every two seconds never undoes what the keyboard has just written there.
+    public func saveHeartbeat(active: Bool, now: Date = Date()) {
+        defaults.set(["active": active, "at": now.timeIntervalSince1970] as [String: Any], forKey: Key.heartbeat)
+        defaults.synchronize()
+    }
+
+    public func saveOpenRecording(_ recording: OpenRecording?) {
+        if let recording, let data = try? DictationIPCCodec.encode(recording) { defaults.set(data, forKey: Key.openRecording) }
+        else { defaults.removeObject(forKey: Key.openRecording) }
+        defaults.synchronize()
+    }
+
+    public func loadOpenRecording() -> OpenRecording? {
+        guard let data = defaults.data(forKey: Key.openRecording),
+              let recording = try? DictationIPCCodec.decode(OpenRecording.self, from: data),
+              RecordingFile.isRecordingName(recording.fileName) else { return nil }
+        return recording
+    }
+
     public func loadSnapshot() -> DictationSessionSnapshot {
+        var snapshot = storedSnapshot()
+        if let beat = defaults.dictionary(forKey: Key.heartbeat), let active = beat["active"] as? Bool, let at = beat["at"] as? Double {
+            snapshot.audioSessionActive = active
+            snapshot.lastHeartbeat = Date(timeIntervalSince1970: at)
+        }
+        return snapshot
+    }
+
+    private func storedSnapshot() -> DictationSessionSnapshot {
         lock.lock()
         defer { lock.unlock() }
         if let data = defaults.data(forKey: Key.snapshot),
@@ -531,6 +569,16 @@ public enum DictationFlow {
         next.partialText = "Opening FlowVoice to start background audio..."
         next.updatedAt = Date()
         return KeyboardMicResult(snapshot: next, command: command, shouldOpenContainerApp: true)
+    }
+
+    /// The process that was recording or transcribing has gone.
+    public static func isAbandoned(_ snapshot: DictationSessionSnapshot, now: Date = Date()) -> Bool {
+        switch snapshot.phase {
+        case .recording: return !snapshot.isContainerReady
+        // The app also transcribes without a microphone session, so give it time.
+        case .processing: return !snapshot.isContainerReady && now.timeIntervalSince(snapshot.updatedAt) > 120
+        default: return false
+        }
     }
 
     public static func shouldTimeoutLaunch(

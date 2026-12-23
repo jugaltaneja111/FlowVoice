@@ -54,6 +54,8 @@ final class AppModel: ObservableObject {
         )
         self.keyboardSeen = ipcStore.keyboardHasBeenSeen()
         ipcStore.publishAppGroupProbe("flowvoice-app-ready")
+        audioSession.idleMinutes = { [weak self] in self?.settings.microphoneMinutes ?? 15 }
+        recorder.onEnd = { [weak self] in self?.audioSession.recordingEnded() }
         startIPCObservers()
         Self.current = self
         OfflineModelStore.shared.start()
@@ -135,12 +137,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func process(meeting: Meeting, in modelContext: ModelContext) async {
+    /// `again` replaces an existing transcript once the new one has arrived.
+    func process(meeting: Meeting, in modelContext: ModelContext, again: Bool = false) async {
         guard !processingIDs.contains(meeting.id), !recorder.isRecording else { return }
         processingIDs.insert(meeting.id)
         defer { processingIDs.remove(meeting.id) }
+        let earlierState = meeting.processingState
+        var transcribed = false
         do {
-            if meeting.segments.isEmpty {
+            if meeting.segments.isEmpty || again {
                 guard let name = meeting.audioFileName, name == (name as NSString).lastPathComponent else {
                     throw CocoaError(.fileNoSuchFile)
                 }
@@ -178,6 +183,9 @@ final class AppModel: ObservableObject {
                     }
                 }
                 let words = dictionaryEntries()
+                for old in meeting.segments { modelContext.delete(old) }
+                meeting.segments.removeAll()
+                transcribed = true
                 for part in segments {
                     var text = part.text
                     if settings.englishLetters, EnglishLetters.hasHindiScript(text) {
@@ -201,7 +209,7 @@ final class AppModel: ObservableObject {
                     dictionary: dictionaryEntries()
                 )
             )
-            meeting.title = analysis.title
+            if !again, !UpcomingMeetings.keepsName(meeting.id) { meeting.title = analysis.title }
             meeting.summary = analysis.summary
             meeting.takeaways = analysis.takeaways
             meeting.processingState = analysis.engine == .cloud ? "ready · cloud" : "ready · on-device"
@@ -217,7 +225,8 @@ final class AppModel: ObservableObject {
             }
             try modelContext.save()
         } catch {
-            meeting.processingState = meeting.segments.isEmpty ? "Transcription interrupted" : "Summary interrupted"
+            if again, !transcribed { meeting.processingState = earlierState }
+            else { meeting.processingState = meeting.segments.isEmpty ? "Transcription interrupted" : "Summary interrupted" }
             lastError = error.localizedDescription
             saveChanges(modelContext)
         }
@@ -312,6 +321,7 @@ final class AppModel: ObservableObject {
     }
 
     private var openingKeyboard = false
+    private var captureIsInstruction = false
 
     func beginDictationSessionFromKeyboard() async {
         guard shortcutStatus == nil, !openingKeyboard else { return }
@@ -326,8 +336,7 @@ final class AppModel: ObservableObject {
             return
         }
         if let name = ipcStore.loadPendingKeyboardAudio(),
-           name == (name as NSString).lastPathComponent, name.hasPrefix("keyboard-dictation"),
-           name.hasSuffix(".wav"), let container = AppGroupConstants.containerURL {
+           RecordingFile.isRecordingName(name), let container = AppGroupConstants.containerURL {
             guard FileManager.default.fileExists(atPath: container.appendingPathComponent(name).path) else {
                 ipcStore.clearPendingKeyboardAudio()
                 publishFailure("The previous recording is unavailable. Tap the mic to start again.")
@@ -337,7 +346,11 @@ final class AppModel: ObservableObject {
             await transcribePendingKeyboardAudio(container.appendingPathComponent(name))
             return
         }
-        guard !recorder.isRecording else { return }
+        guard !audioSession.isCapturing else { return }
+        guard !recorder.isRecording else {
+            publishFailure("FlowVoice is already recording. Finish that recording first.")
+            return
+        }
         selectedTab = .dictation
         let granted = await PermissionService.requestAll()
         guard granted else {
@@ -345,7 +358,12 @@ final class AppModel: ObservableObject {
             return
         }
         do {
-            try audioSession.activate(quietMode: settings.quietModeDefault)
+            let quiet = settings.quietModeDefault
+            do { try audioSession.startListening(quietMode: quiet) } catch {
+                // iOS can refuse the microphone for a moment while it switches between apps.
+                try await Task.sleep(nanoseconds: 400_000_000)
+                try audioSession.startListening(quietMode: quiet)
+            }
             var snapshot = ipcStore.loadSnapshot()
             snapshot = DictationFlow.containerReady(
                 snapshot: snapshot,
@@ -385,6 +403,7 @@ final class AppModel: ObservableObject {
             snapshot.finalText = processed.cleaned
             snapshot.partialText = processed.cleaned
             snapshot.engine = processed.engine
+            snapshot.audioLevel = 0
             snapshot.updatedAt = Date()
             ipcStore.saveSnapshot(snapshot)
             ipcStore.clearPendingKeyboardAudio()
@@ -395,7 +414,7 @@ final class AppModel: ObservableObject {
                 ipcStore.clearPendingKeyboardAudio()
                 return endSilentKeyboardSession(fileURL)
             }
-            publishFailure(error.localizedDescription)
+            publishFailure("Couldn’t transcribe. Your recording is saved. Tap Open FlowVoice to try again. (\(error.localizedDescription))")
         }
     }
 
@@ -405,9 +424,10 @@ final class AppModel: ObservableObject {
         if command.id == lastProcessedCommandID { return }
         if command.kind == .start {
             let state = ipcStore.loadSnapshot()
-            guard ipcStore.loadPendingKeyboardAudio() == nil,
+            guard !audioSession.isCapturing,
                   !recorder.isRecording,
-                  fromLaunch || (!openingKeyboard && audioSession.isActive && state.phase == .recording && state.isContainerReady)
+                  command.isFresh,
+                  fromLaunch ? state.phase == .ready : (!openingKeyboard && audioSession.isListening && state.phase == .recording && state.isContainerReady)
             else { return }
         }
         lastProcessedCommandID = command.id
@@ -417,17 +437,7 @@ final class AppModel: ObservableObject {
         case .stop:
             await finishKeyboardDictation()
         case .cancel:
-            stopMeterPublishing()
-            recorder.cancel()
-            var snapshot = ipcStore.loadSnapshot()
-            snapshot.phase = .cancelled
-            snapshot.partialText = ""
-            snapshot.finalText = ""
-            snapshot.audioLevel = 0
-            snapshot.updatedAt = Date()
-            ipcStore.saveSnapshot(snapshot)
-            ipcStore.publishMeter(level: 0, routeName: audioSession.currentInputRouteName())
-            DarwinNotifier.post(DarwinNotificationName.state)
+            cancelKeyboardDictation()
         case .undo, .ping:
             break
         }
@@ -435,7 +445,9 @@ final class AppModel: ObservableObject {
 
     private func startKeyboardDictation(_ command: DictationCommand) async {
         do {
-            _ = try recorder.start(quietMode: command.quietMode, sessionPrepared: true)
+            guard let container = AppGroupConstants.containerURL else { throw CocoaError(.fileNoSuchFile) }
+            try audioSession.beginCapture(OpenRecording(fileName: RecordingFile.newName(), sessionID: command.id), in: container)
+            captureIsInstruction = command.isInstruction == true
             var snapshot = ipcStore.loadSnapshot()
             snapshot.sessionID = command.id
             snapshot.languageCode = command.languageCode
@@ -444,7 +456,7 @@ final class AppModel: ObservableObject {
             snapshot = DictationFlow.recording(
                 snapshot: snapshot,
                 routeName: audioSession.currentInputRouteName(),
-                level: recorder.level
+                level: audioSession.level
             )
             ipcStore.saveSnapshot(snapshot)
             startMeterPublishing()
@@ -454,42 +466,64 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func finishKeyboardDictation() async {
+    func cancelKeyboardDictation() {
         stopMeterPublishing()
-        guard let result = recorder.stop() else {
-            endSilentKeyboardSession(nil)
+        audioSession.cancelCapture()
+        ipcStore.saveOpenRecording(nil)
+        var snapshot = ipcStore.loadSnapshot()
+        snapshot.phase = .cancelled
+        snapshot.partialText = ""
+        snapshot.finalText = ""
+        snapshot.audioLevel = 0
+        snapshot.updatedAt = Date()
+        ipcStore.saveSnapshot(snapshot)
+        DarwinNotifier.post(DarwinNotificationName.state)
+    }
+
+    func finishKeyboardDictation() async {
+        stopMeterPublishing()
+        var recording = audioSession.endCapture()
+        // The app was restarted while it recorded.
+        if recording == nil, let open = ipcStore.loadOpenRecording(), let container = AppGroupConstants.containerURL {
+            let url = container.appendingPathComponent(open.fileName)
+            let seconds = RecordingFile.repair(url)
+            if seconds > 0 { recording = (url, seconds) }
+        }
+        guard let result = recording, !RecordingFile.isSilent(result.url) else {
+            ipcStore.saveOpenRecording(nil)
+            endSilentKeyboardSession(recording?.url)
             return
         }
-        publishPhase(.processing, partial: "Cleaning up...")
+        if captureIsInstruction {
+            ipcStore.saveOpenRecording(nil)
+            return await transcribeInstruction(result.url)
+        }
+        // Kept for another try until the text is saved.
+        ipcStore.savePendingKeyboardAudio(fileName: result.url.lastPathComponent)
+        ipcStore.saveOpenRecording(nil)
+        await transcribePendingKeyboardAudio(result.url)
+    }
+
+    /// An instruction for editing selected text goes back to the keyboard as spoken.
+    private func transcribeInstruction(_ url: URL) async {
+        captureIsInstruction = false
+        publishPhase(.processing, partial: "Editing...")
+        defer { try? FileManager.default.removeItem(at: url) }
         do {
-            let processed = try await transcribeAndClean(
-                fileURL: result.url,
-                duration: result.duration,
-                language: ipcStore.loadSnapshot().languageCode,
-                tone: ipcStore.loadSnapshot().tone,
-                context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
-                keyboard: true
-            )
-            guard persistDictation(
-                raw: processed.raw,
-                cleaned: processed.cleaned,
-                duration: result.duration,
-                engine: processed.engine
-            ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
-            try? FileManager.default.removeItem(at: result.url)
+            let result = try await router.transcribe(TranscriptionRequest(
+                audio: AudioPayload(fileURL: url, mimeType: "audio/wav", durationSeconds: 0),
+                languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
+                dictionaryHints: router.dictionaryHints(from: dictionaryEntries()),
+                quietMode: false, diarize: false))
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
-            snapshot.finalText = processed.cleaned
-            snapshot.partialText = processed.cleaned
-            snapshot.engine = processed.engine
+            snapshot.finalText = result.text
             snapshot.audioLevel = 0
             snapshot.updatedAt = Date()
             ipcStore.saveSnapshot(snapshot)
             DarwinNotifier.post(DarwinNotificationName.result)
-            DarwinNotifier.post(DarwinNotificationName.state)
         } catch {
-            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentKeyboardSession(result.url) }
-            publishFailure(error.localizedDescription)
+            endSilentKeyboardSession(nil)
         }
     }
 
@@ -567,14 +601,7 @@ final class AppModel: ObservableObject {
 
     private func publishMeter() {
         let route = audioSession.currentInputRouteName()
-        ipcStore.publishMeter(level: recorder.level, routeName: route)
-        var snapshot = ipcStore.loadSnapshot()
-        guard snapshot.phase == .recording else { return }
-        snapshot.audioLevel = recorder.level
-        snapshot.inputRouteName = route
-        snapshot.lastHeartbeat = Date()
-        snapshot.updatedAt = Date()
-        ipcStore.saveSnapshot(snapshot)
+        ipcStore.publishMeter(level: audioSession.level, routeName: route)
     }
 
     private func publishPhase(_ phase: DictationPhase, partial: String = "") {

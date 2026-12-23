@@ -1,0 +1,231 @@
+import XCTest
+@testable import FlowVoiceCore
+
+final class KeyPadTests: XCTestCase {
+    private let width: CGFloat = 393
+    private func pad(_ field: KeyboardField = .text, globe: Bool = false) -> KeyPad {
+        let width = self.width
+        return KeyPad(width: width) { KeyboardLayout(page: $0, width: width, sizes: .fitting(width: width, landscape: false), field: field, globe: globe, currency: "₹") }
+    }
+    private func at(_ pad: KeyPad, _ kind: KeyKind) -> CGPoint {
+        let frame = pad.layout.keys.first { $0.kind == kind }!.frame
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+    private func tap(_ pad: inout KeyPad, _ kind: KeyKind, _ time: Double = 0) -> [KeyEffect] {
+        let point = at(pad, kind)
+        return pad.down(1, point, time) + pad.up(1, point, time + 0.05)
+    }
+    private func text(_ effects: [KeyEffect]) -> String {
+        effects.map { if case .insert(let s) = $0 { return s }; return $0 == .space ? " " : "" }.joined()
+    }
+
+    func testKeysFillTheRowsWithoutOverlap() {
+        for width: CGFloat in [320, 375, 393, 440, 852] {
+            for page in [KeyboardPage.letters, .numbers, .symbols] {
+                for field in [KeyboardField.text, .email, .url, .search] {
+                    for globe in [true, false] {
+                        let keys = KeyboardLayout(page: page, width: width, sizes: .fitting(width: width, landscape: width > 600), field: field, globe: globe).keys
+                        for (i, a) in keys.enumerated() {
+                            XCTAssertGreaterThan(a.frame.width, 15)
+                            XCTAssertTrue(a.frame.minX >= 3.9 && a.frame.maxX <= width - 3.9, "\(a) \(width)")
+                            for b in keys[(i + 1)...] { XCTAssertFalse(a.frame.insetBy(dx: 0.1, dy: 0.1).intersects(b.frame), "\(a) \(b)") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testEveryPointHasAKey() {
+        let layout = pad().layout
+        func kind(_ x: CGFloat, _ y: CGFloat) -> KeyKind { layout.keys[layout.key(at: CGPoint(x: x, y: y))!].kind }
+        XCTAssertEqual(kind(1, 75), .character("a"))
+        XCTAssertEqual(kind(392, 75), .character("l"))
+        XCTAssertEqual(kind(0, -20), .character("q"))
+        XCTAssertEqual(kind(200, 400), .space)
+        for x in stride(from: CGFloat(0), to: width, by: 3) { for y in stride(from: CGFloat(-10), to: 230, by: 3) { XCTAssertNotNil(layout.key(at: CGPoint(x: x, y: y))) } }
+    }
+
+    func testFastTypingKeepsItsOrder() {
+        var pad = pad()
+        var out: [KeyEffect] = []
+        out += pad.down(1, at(pad, .character("t")), 0)
+        XCTAssertEqual(text(out), "")
+        out += pad.down(2, at(pad, .character("h")), 0.03)
+        XCTAssertEqual(text(out), "t")
+        out += pad.down(3, at(pad, .space), 0.06)
+        out += pad.up(2, at(pad, .character("h")), 0.07)
+        out += pad.down(4, at(pad, .character("e")), 0.08)
+        out += pad.up(1, at(pad, .character("t")), 0.09)
+        out += pad.up(3, at(pad, .space), 0.1)
+        out += pad.up(4, at(pad, .character("e")), 0.12)
+        XCTAssertEqual(text(out), "th e")
+        XCTAssertTrue(pad.pressed.isEmpty)
+    }
+
+    func testSlidingToTheNextKeyTypesThatOne() {
+        var pad = pad()
+        _ = pad.down(1, at(pad, .character("g")), 0)
+        _ = pad.move(1, at(pad, .character("h")), 0.1)
+        XCTAssertEqual(pad.preview.flatMap(pad.title), "h")
+        XCTAssertEqual(text(pad.up(1, at(pad, .character("h")), 0.2)), "h")
+    }
+
+    func testShift() {
+        var pad = pad()
+        pad.suggestCapital(true)
+        XCTAssertEqual(text(tap(&pad, .character("a"))), "A")
+        XCTAssertEqual(text(tap(&pad, .character("a"))), "a")
+        _ = tap(&pad, .shift, 1)
+        pad.suggestCapital(false)
+        XCTAssertEqual(text(tap(&pad, .character("b"), 2)), "B")
+        _ = tap(&pad, .shift, 3); _ = tap(&pad, .shift, 3.2)
+        XCTAssertEqual(pad.shift, .locked)
+        XCTAssertEqual(text(tap(&pad, .character("c"), 4) + tap(&pad, .character("d"), 5)), "CD")
+        _ = tap(&pad, .shift, 6)
+        XCTAssertEqual(pad.shift, .off)
+        // Held like on a computer.
+        _ = pad.down(9, at(pad, .shift), 7)
+        XCTAssertEqual(text(tap(&pad, .character("e"), 7.1) + tap(&pad, .character("f"), 7.3)), "EF")
+        _ = pad.up(9, at(pad, .shift), 7.5)
+        XCTAssertEqual(pad.shift, .off)
+    }
+
+    func testPagesReturnToLetters() {
+        var pad = pad()
+        _ = tap(&pad, .page(.numbers))
+        XCTAssertEqual(pad.layout.page, .numbers)
+        _ = tap(&pad, .space)
+        XCTAssertEqual(pad.layout.page, .numbers)
+        XCTAssertEqual(text(tap(&pad, .character("₹"))), "₹")
+        _ = tap(&pad, .space)
+        XCTAssertEqual(pad.layout.page, .letters)
+        _ = tap(&pad, .page(.numbers))
+        _ = tap(&pad, .character("'"))
+        XCTAssertEqual(pad.layout.page, .letters)
+        // Press 123, slide to a symbol, let go.
+        _ = pad.down(1, at(pad, .page(.numbers)), 0)
+        let five = at(pad, .character("5"))
+        _ = pad.move(1, five, 0.2)
+        XCTAssertEqual(text(pad.up(1, five, 0.3)), "5")
+        XCTAssertEqual(pad.layout.page, .letters)
+    }
+
+    func testHoldingAKeyOffersAlternates() {
+        for (key, second) in [("e", "è"), ("o", "ò")] {
+            var pad = pad()
+            let point = at(pad, .character(key))
+            XCTAssertTrue(pad.down(1, point, 0).contains(.hold(touch: 1, after: KeyPad.alternatesDelay)))
+            XCTAssertEqual(pad.held(1, key: pad.letter(under: 1), 0.45), [.tick])
+            let row = pad.choices!
+            XCTAssertEqual(row.options[row.selected], key)
+            XCTAssertTrue(row.frame.minX >= 0 && row.frame.maxX <= width)
+            let target = row.frame.minX + 4 + (CGFloat(row.options.firstIndex(of: second)!) + 0.5) * row.cell
+            _ = pad.move(1, CGPoint(x: target, y: point.y), 0.6)
+            XCTAssertEqual(text(pad.up(1, CGPoint(x: target, y: point.y), 0.7)), second)
+            XCTAssertNil(pad.choices)
+        }
+        // A late timer for a key the finger has left does nothing.
+        var pad = pad()
+        _ = pad.down(1, at(pad, .character("e")), 0)
+        let old = pad.letter(under: 1)
+        _ = pad.move(1, at(pad, .character("u")), 0.2)
+        XCTAssertEqual(pad.held(1, key: old, 0.45), [])
+    }
+
+    func testHoldingSpaceMovesTheCursor() {
+        var pad = pad()
+        let point = at(pad, .space)
+        _ = pad.down(1, point, 0)
+        XCTAssertEqual(pad.held(1, key: nil, 0.36), [.tick, .trackpad(true)])
+        XCTAssertEqual(pad.move(1, CGPoint(x: point.x + 20, y: point.y), 1), [.move(steps: 2, lines: 0)])
+        XCTAssertEqual(pad.up(1, point, 1.2), [.trackpad(false)])
+        XCTAssertFalse(pad.isTrackpad)
+        XCTAssertEqual(text(tap(&pad, .space, 3)), " ")
+    }
+
+    func testDeleteAndFields() {
+        var pad = pad(.email, globe: true)
+        let point = at(pad, .delete)
+        XCTAssertEqual(pad.down(1, point, 0), [.press, .delete(held: true)])
+        XCTAssertEqual(pad.up(1, point, 1), [.deleteEnded])
+        XCTAssertEqual(text(tap(&pad, .character("@"))), "@")
+        XCTAssertTrue(pad.layout.keys.contains { $0.kind == .globe })
+        _ = pad.down(1, point, 0)
+        XCTAssertEqual(pad.cancel(1), [.deleteEnded])
+    }
+
+    func testAutocorrectFixesSlipsAndLeavesHinglishAlone() {
+        func fix(_ word: String, _ guesses: [String], _ mine: Set<String> = []) -> String? { Autocorrect.correction(for: word, guesses: guesses, mine: mine) }
+        XCTAssertEqual(fix("tomorow", ["tomorrow"]), "tomorrow")
+        XCTAssertEqual(fix("meetign", ["meeting"]), "meeting")
+        XCTAssertEqual(fix("i", []), "I")
+        XCTAssertEqual(fix("Dont", []), "Don't")
+        for word in ["nahi", "kaise", "accha", "theek", "karna", "mujhe", "kal", "hello", "Sharma", "GST", "iPhone"] {
+            XCTAssertNil(fix(word, ["nah", "raise", "karma", "help", "Sharia"]), word)
+        }
+        XCTAssertNil(fix("tomorow", ["tomorrow"], ["tomorow"]))
+        XCTAssertNil(fix("tomorow", ["tomato"]))
+    }
+}
+
+final class RecordingFileTests: XCTestCase {
+    func testARecordingOutlivesItsProcess() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let url = folder.appendingPathComponent(RecordingFile.newName())
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertTrue(RecordingFile.isRecordingName(url.lastPathComponent))
+        XCTAssertFalse(RecordingFile.isRecordingName("../keyboard-dictation-1.wav"))
+        let loud = Data((0..<16_000).flatMap { _ in [UInt8(0), UInt8(8)] })
+        var file: RecordingFile? = try RecordingFile(url: url)
+        file!.append(loud)
+        file = nil // Ended without closing.
+        XCTAssertEqual(RecordingFile.repair(url), 1, accuracy: 0.001)
+        let second = try RecordingFile(url: url)
+        second.append(loud)
+        XCTAssertEqual(second.seconds, 2, accuracy: 0.001)
+        second.close()
+        XCTAssertFalse(second.append(loud))
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(data.count, 44 + 64_000)
+        XCTAssertEqual(data[40..<44].enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }, 64_000)
+        XCTAssertEqual(data[4..<8].enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }, 64_036)
+        XCTAssertFalse(RecordingFile.isSilent(url))
+        // Half a sample left by a crash.
+        let handle = try FileHandle(forUpdating: url)
+        try handle.seekToEnd(); try handle.write(contentsOf: Data([1])); try handle.close()
+        XCTAssertEqual(RecordingFile.repair(url), 2, accuracy: 0.001)
+        XCTAssertEqual(try Data(contentsOf: url).count, 44 + 64_000)
+        XCTAssertEqual(RecordingFile.repair(folder.appendingPathComponent("missing.wav")), 0)
+    }
+
+    func testHeartbeatDoesNotUndoTheKeyboard() throws {
+        let name = "test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = AppGroupStore(defaults: defaults)
+        store.saveSnapshot(DictationSessionSnapshot(phase: .recording))
+        XCTAssertTrue(DictationFlow.isAbandoned(store.loadSnapshot()))
+        store.saveHeartbeat(active: true)
+        XCTAssertEqual(store.loadSnapshot().phase, .recording)
+        XCTAssertTrue(store.loadSnapshot().isContainerReady)
+        XCTAssertFalse(DictationFlow.isAbandoned(store.loadSnapshot()))
+        store.saveHeartbeat(active: true, now: Date().addingTimeInterval(-30))
+        XCTAssertTrue(DictationFlow.isAbandoned(store.loadSnapshot()))
+        store.saveOpenRecording(OpenRecording(fileName: "../x.wav", sessionID: UUID()))
+        XCTAssertNil(store.loadOpenRecording())
+        let open = OpenRecording(fileName: RecordingFile.newName(), sessionID: UUID())
+        store.saveOpenRecording(open)
+        XCTAssertEqual(store.loadOpenRecording(), open)
+        store.saveOpenRecording(nil)
+        XCTAssertNil(store.loadOpenRecording())
+    }
+}
+
+final class MeetingLinkTests: XCTestCase {
+    func testFindsTheJoinAddress() {
+        XCTAssertEqual(MeetingLink.find(in: ["Room 4", "Join: https://us02web.zoom.us/j/123?pwd=a\nThanks"])?.absoluteString, "https://us02web.zoom.us/j/123?pwd=a")
+        XCTAssertEqual(MeetingLink.find(in: ["<a href=\"https://meet.google.com/abc-defg-hij\">"])?.host, "meet.google.com")
+        XCTAssertNil(MeetingLink.find(in: ["https://zoom.us.example.com/j/1", "http://zoom.us/j/1", "https://example.com/meet.google.com", "https://zoom.us/"]))
+    }
+}

@@ -1,0 +1,27 @@
+# A small app that shows the keyboard's views in a simulator, beside Apple's keyboard.
+name: KeyboardCheck
+options:
+  bundleIdPrefix: com.jugaltaneja
+packages:
+  FlowVoiceCore:
+    path: ../../Packages/FlowVoiceCore
+targets:
+  KeyboardCheck:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: App.swift
+      - path: ../../FlowVoiceKeyboard/Sources/KeyboardViews.swift
+      - path: ../../FlowVoiceKeyboard/Sources/KeyboardPadView.swift
+      - path: ../../FlowVoiceKeyboard/Sources/KeyboardChrome.swift
+      - path: ../../FlowVoiceKeyboard/Sources/KeyboardQuickDrawer.swift
+    dependencies:
+      - package: FlowVoiceCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jugaltaneja.keyboardcheck
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        SWIFT_VERSION: "5.9"
+        CODE_SIGNING_ALLOWED: NO

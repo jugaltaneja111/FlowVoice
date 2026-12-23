@@ -33,7 +33,9 @@ enum KeyboardSpeechTranscriber {
             session.task = recognizer.recognitionTask(with: request) { result, error in
                 session.handle(result: result, error: error)
             }
-            session.scheduleTimeouts()
+            // Long recordings need longer than a sentence does.
+            let bytes = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            session.scheduleTimeouts(limit: max(hardTimeout, Double(bytes ?? 0) / 32_000))
         }
     }
 
@@ -104,7 +106,7 @@ private final class RecognitionSession: @unchecked Sendable {
         }
     }
 
-    func scheduleTimeouts() {
+    func scheduleTimeouts(limit: TimeInterval) {
         let finalize = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
         finalize.schedule(deadline: .now() + KeyboardSpeechTranscriber.finalizeTimeout, repeating: 0.25)
         finalize.setEventHandler { [weak self] in
@@ -114,7 +116,7 @@ private final class RecognitionSession: @unchecked Sendable {
         finalizeTimer = finalize
 
         let hard = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
-        hard.schedule(deadline: .now() + KeyboardSpeechTranscriber.hardTimeout)
+        hard.schedule(deadline: .now() + limit)
         hard.setEventHandler { [weak self] in
             self?.finishSuccessOrEmpty()
         }

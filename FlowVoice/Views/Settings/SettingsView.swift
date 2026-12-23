@@ -19,6 +19,8 @@ import FlowVoiceCore
     @AppStorage("flowvoice.appearance") private var appearance = "system"
     @AppStorage(KeyboardHistoryInbox.disabledKey, store: AppGroupConstants.sharedDefaults) private var historyDisabled = false
     @AppStorage("keyboard.suggestions", store: AppGroupConstants.sharedDefaults) private var suggestions = true
+    @AppStorage("keyboard.autocorrect", store: AppGroupConstants.sharedDefaults) private var autocorrect = true
+    @AppStorage("keyboard.haptics", store: AppGroupConstants.sharedDefaults) private var haptics = false
     @State private var loaded = false
     @State private var savedKeyPresent = false
 
@@ -228,13 +230,27 @@ import FlowVoiceCore
                 Text("When you fix a misheard word with the FlowVoice keyboard, it is added to your dictionary. For up to a minute after a dictation, the keyboard compares the text around the cursor on this iPhone. That text is not saved or sent.")
             }
             Section {
-                Toggle("Word suggestions", isOn: $suggestions)
-                Toggle(isOn: $model.settings.holdToDictate) {
-                    settingsLabel("Hold to dictate", subtitle: "Keyboard records while the mic is held")
+                Toggle("Keep recording when the screen turns off", isOn: $model.settings.recordThroughApp)
+                if model.settings.recordThroughApp {
+                    Picker("Keep the microphone ready for", selection: $model.settings.microphoneMinutes) {
+                        Text("5 minutes").tag(5)
+                        Text("15 minutes").tag(15)
+                        Text("1 hour").tag(60)
+                        Text("Until I turn it off").tag(0)
+                    }
                 }
+            } header: { Text("Recording") } footer: {
+                Text(model.settings.recordThroughApp
+                     ? "The first time, the keyboard’s microphone button opens FlowVoice. Go back to your app and keep talking. FlowVoice stays ready for the time above after each dictation, so the next ones start in the keyboard. iOS shows an orange dot while the microphone is ready. Nothing is kept between dictations."
+                     : "The keyboard records by itself. iOS pauses it when the screen turns off; what you said so far is kept.")
+            }
+            Section("Typing") {
+                Toggle("Word suggestions", isOn: $suggestions)
+                Toggle("Auto-correction", isOn: $autocorrect)
+                Toggle("Vibrate on key press", isOn: $haptics)
             }
             Section("Keyboard setup") {
-                Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone. FlowVoice records in the keyboard when it can, and only opens the app if that path is unavailable.")
+                Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone.")
                     .font(.footnote)
                     .foregroundStyle(FlowTheme.secondary)
             }

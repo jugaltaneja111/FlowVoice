@@ -22,6 +22,7 @@ struct RootTabView: View {
                 .tag(AppTab.scratchpad)
         }
         .safeAreaInset(edge: .top) {
+            MicrophoneReadyBar(audio: model.audioSession)
             if model.saveFailed {
                 Button("Unsaved changes · Retry save") { model.saveChanges(modelContext) }
                     .foregroundStyle(.red).padding(8)

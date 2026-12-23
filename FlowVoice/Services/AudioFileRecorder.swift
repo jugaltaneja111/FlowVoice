@@ -14,6 +14,30 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     private var meterTimer: Timer?
     private var startedAt: Date?
     private var accumulated: TimeInterval = 0
+    private var interruptions: NSObjectProtocol?
+    private var interrupted = false
+    var onEnd: (() -> Void)?
+
+    override init() {
+        super.init()
+        // iOS pauses the recorder during a call. Continue when the call ends.
+        interruptions = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let began = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
+            MainActor.assumeIsolated { self?.interruption(began: began) }
+        }
+    }
+
+    private func interruption(began: Bool) {
+        guard isRecording else { return }
+        if began, !isPaused {
+            pause()
+            interrupted = true
+        } else if !began, interrupted {
+            interrupted = false
+            try? AVAudioSession.sharedInstance().setActive(true)
+            resume()
+        }
+    }
 
     func start(quietMode: Bool, sessionPrepared: Bool = false) throws -> URL {
         guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
@@ -68,6 +92,8 @@ final class AudioFileRecorder: NSObject, ObservableObject {
         }
         elapsed = accumulated
         startedAt = nil
+        interrupted = false
+        onEnd?()
         guard let fileURL else { return nil }
         return (fileURL, accumulated)
     }
@@ -85,6 +111,8 @@ final class AudioFileRecorder: NSObject, ObservableObject {
         isPaused = false
         elapsed = 0
         level = 0
+        interrupted = false
+        onEnd?()
     }
 
     private func configureSession(quietMode: Bool) throws {

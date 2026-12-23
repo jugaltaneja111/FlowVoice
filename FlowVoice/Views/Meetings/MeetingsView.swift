@@ -19,6 +19,9 @@ struct MeetingsView: View {
     @State private var confirmImport = false
     @State private var converting = false
     @State private var showAsk = false
+    @StateObject private var upcoming = UpcomingMeetings()
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     private var filtered: [Meeting] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -39,10 +42,7 @@ struct MeetingsView: View {
                             Text("COMING UP")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(FlowTheme.secondary)
-                            FlowCard {
-                                Label("All set for the day", systemImage: "checkmark.circle")
-                                    .font(.headline)
-                            }
+                            comingUp
                         }
 
                         Picker("Library", selection: $libraryTab) {
@@ -136,10 +136,66 @@ struct MeetingsView: View {
                 case .failure(let error): model.lastError = error.localizedDescription
                 }
             }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { upcoming.refresh() } }
+            .task {
+                // Finished meetings leave the list.
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    upcoming.refresh()
+                }
+            }
             .sheet(isPresented: $showAsk) {
                 askSheet
             }
         }
+    }
+
+    @ViewBuilder private var comingUp: some View {
+        switch upcoming.access {
+        case .fullAccess:
+            if upcoming.items.isEmpty {
+                FlowCard { Label("No more meetings today or tomorrow", systemImage: "checkmark.circle").font(.headline) }
+            }
+            ForEach(upcoming.items) { item in
+                FlowCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title).font(.headline).foregroundStyle(FlowTheme.ink).lineLimit(2)
+                            Text(time(item)).font(.subheadline).foregroundStyle(FlowTheme.secondary)
+                        }
+                        HStack {
+                            Button("Record", systemImage: "record.circle") { Task { await startMeeting(named: item.title) } }
+                                .disabled(isRecording || converting || model.recorder.isRecording)
+                            if let link = item.link { Button("Join", systemImage: "video") { openURL(link) } }
+                        }.buttonStyle(.bordered).controlSize(.small).tint(.indigo)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        case .notDetermined:
+            FlowCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("See your next meetings here").font(.headline)
+                    Text("FlowVoice reads the calendars on this iPhone. Events stay on the phone.")
+                        .font(.subheadline).foregroundStyle(FlowTheme.secondary)
+                    Button("Connect calendar") { Task { await upcoming.connect() } }
+                        .buttonStyle(.borderedProminent).tint(.indigo)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        default:
+            FlowCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Calendar access is off").font(.headline)
+                    Button("Open iOS Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                        .buttonStyle(.bordered).tint(.indigo)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func time(_ item: UpcomingMeetings.Item) -> String {
+        if item.start <= Date() { return "Now, until " + item.end.formatted(date: .omitted, time: .shortened) }
+        let day = Calendar.current.isDateInToday(item.start) ? "Today" : "Tomorrow"
+        return day + ", " + item.start.formatted(date: .omitted, time: .shortened) + " – " + item.end.formatted(date: .omitted, time: .shortened)
     }
 
     private func emptyState(_ title: String, _ subtitle: String) -> some View {
@@ -219,7 +275,8 @@ struct MeetingsView: View {
         }
     }
 
-    private func startMeeting() async {
+    private func startMeeting(named name: String? = nil) async {
+        guard !isRecording, !model.recorder.isRecording else { return }
         let granted = await PermissionService.requestAll()
         guard granted else {
             model.lastError = "Microphone permission is required to record meetings."
@@ -229,10 +286,11 @@ struct MeetingsView: View {
             try model.audioSession.activate(quietMode: false)
             let url = try model.recorder.start(quietMode: false)
             let meeting = Meeting(
-                title: "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))",
+                title: name ?? "Meeting \(Date().formatted(date: .abbreviated, time: .shortened))",
                 audioFileName: url.lastPathComponent,
                 languageCode: model.settings.languageCode
             )
+            if name != nil { UpcomingMeetings.keepName(meeting.id) }
             modelContext.insert(meeting)
             model.saveChanges(modelContext)
             activeMeeting = meeting

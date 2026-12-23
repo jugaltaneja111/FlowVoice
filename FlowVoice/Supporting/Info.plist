@@ -35,6 +35,8 @@
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>17.0</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>FlowVoice shows your next meetings, so you can record notes for them. Events stay on this iPhone.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>FlowVoice uses the microphone for dictation, meetings, and voice notes.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

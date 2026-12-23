@@ -1,0 +1,132 @@
+import UIKit
+import FlowVoiceCore
+
+/// Text around a cursor, standing in for the app that is being typed into.
+final class Document: NSObject, UITextDocumentProxy {
+    var before = "", after = ""
+    var documentContextBeforeInput: String? { before }
+    var documentContextAfterInput: String? { after }
+    var selectedText: String? { nil }
+    var documentInputMode: UITextInputMode? { nil }
+    var documentIdentifier = UUID()
+    var hasText: Bool { !before.isEmpty }
+    var keyboardType = UIKeyboardType.default
+    var returnKeyType = UIReturnKeyType.default
+    var autocapitalizationType = UITextAutocapitalizationType.sentences
+    var autocorrectionType = UITextAutocorrectionType.default
+    func insertText(_ text: String) { before += text }
+    func deleteBackward() { if !before.isEmpty { before.removeLast() } }
+    func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
+    func unmarkText() {}
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        let text = Array(before + after), at = max(0, min(text.count, before.count + offset))
+        before = String(text[..<at]); after = String(text[at...])
+    }
+}
+
+final class Press: UITouch {
+    var point = CGPoint.zero
+    var time: TimeInterval = 0
+    override func location(in view: UIView?) -> CGPoint { point }
+    override var timestamp: TimeInterval { time }
+}
+
+@main
+final class App: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+    let document = Document()
+    let keys = KeyboardIdleView()
+    var held: Press?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let scene = UserDefaults.standard.string(forKey: "scene") ?? "keys"
+        let controller = UIViewController()
+        controller.view.backgroundColor = .systemBackground
+        let field = UITextField(frame: CGRect(x: 20, y: 120, width: 340, height: 44))
+        field.borderStyle = .roundedRect
+        controller.view.addSubview(field)
+        window = UIWindow(frame: UIScreen.main.bounds)
+        window?.rootViewController = controller
+        window?.makeKeyAndVisible()
+        if scene.hasPrefix("apple") {
+            if scene == "apple-search" { field.returnKeyType = .search }
+        } else {
+            let host = UIInputView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardSizes.fitting(width: UIScreen.main.bounds.width, landscape: false).total), inputViewStyle: .keyboard)
+            let theme = KeyboardTheme.resolve(appearance: .default, trait: UIScreen.main.traitCollection)
+            let content: UIView
+            if scene.hasPrefix("listening") {
+                let view = KeyboardListeningView()
+                view.apply(theme: theme)
+                var snapshot = DictationSessionSnapshot(phase: .recording)
+                snapshot.audioLevel = 0.6
+                view.apply(snapshot: snapshot, paused: scene == "listening-paused")
+                content = view
+            } else {
+                keys.document = { [document] in document }
+                if scene == "search" { document.returnKeyType = .search; document.keyboardType = .webSearch }
+                keys.apply(theme: theme)
+                keys.apply(traits: KeyboardFieldTraits(document), globe: false)
+                content = keys
+            }
+            content.frame = host.bounds
+            content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            host.addSubview(content)
+            field.inputView = host
+        }
+        field.becomeFirstResponder()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.play(scene) }
+        return true
+    }
+
+    private func cap(_ label: String) -> UIView {
+        keys.pad.subviews.first { $0.accessibilityLabel == label && $0.isAccessibilityElement && !($0 is UIButton) }!
+    }
+    private func type(_ text: String) {
+        for character in text {
+            let name = character == " " ? "space" : character == "<" ? "delete" : String(character)
+            let found = keys.pad.subviews.first { ($0.accessibilityLabel ?? "").lowercased() == name && $0.isAccessibilityElement && !($0 is UIButton) }!
+            _ = found.accessibilityActivate()
+        }
+    }
+    private func hold(_ label: String) {
+        let touch = Press(), view = cap(label)
+        touch.point = CGPoint(x: view.frame.midX, y: view.frame.midY)
+        touch.time = ProcessInfo.processInfo.systemUptime
+        held = touch
+        keys.pad.touchesBegan([touch], with: nil)
+    }
+
+    private func play(_ scene: String) {
+        switch scene {
+        case "typing": type("meet tomorow")
+        case "press": type("hi "); hold("t")
+        case "press-top": type("hi "); hold("p")
+        case "accents": type("hi "); hold("e")
+        case "numbers": _ = cap("numbers").accessibilityActivate()
+        case "test": test()
+        default: break
+        }
+    }
+
+    private func test() {
+        var failures: [String] = []
+        func expect(_ keysTyped: String, _ wanted: String) {
+            document.before = ""; document.after = ""
+            keys.start()
+            type(keysTyped)
+            if document.before != wanted { failures.append("\(keysTyped) gave \(document.before), not \(wanted)") }
+        }
+        expect("hello there  ok", "Hello there. Ok")
+        expect("teh cat", "The cat")
+        expect("see you tomorow ", "See you tomorrow ")
+        expect("nahi yaar kaise ho ", "Nahi yaar kaise ho ")
+        expect("see you tomorow <", "See you tomorow")
+        expect("abc<<", "A")
+        let start = CACurrentMediaTime()
+        document.before = ""
+        for _ in 0..<10 { type("the quick brown fox ") }
+        let each = (CACurrentMediaTime() - start) * 1000 / 200
+        let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n", each)
+        try? report.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+    }
+}

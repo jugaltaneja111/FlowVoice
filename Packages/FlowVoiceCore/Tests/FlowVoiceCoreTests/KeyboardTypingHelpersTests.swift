@@ -2,19 +2,17 @@ import XCTest
 @testable import FlowVoiceCore
 
 final class KeyboardTypingHelpersTests: XCTestCase {
-    // The package runs on macOS. Guard the extension's construction order here
-    // because UIKit raises an exception before the keyboard controller can load.
-    func testKeyboardRowAttachesKeysBeforeActivatingRelativeWidths() throws {
+    // The package runs on macOS, so the extension's own source is read here.
+    func testKeysAreNotBuiltFromConstraintsAndVibrationIsOffByDefault() throws {
         var root = URL(fileURLWithPath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
-        let path = root.appendingPathComponent("FlowVoiceKeyboard/Sources/KeyboardViews.swift")
-        let source = try String(contentsOf: path, encoding: .utf8)
-        for key in ["toggle", "ret"] {
-            let attachment = try XCTUnwrap(source.range(of: "row.addArrangedSubview(\(key))"))
-            let width = try XCTUnwrap(source.range(of: "\(key).widthAnchor.constraint(equalTo: row.widthAnchor"))
-            XCTAssertLessThan(attachment.lowerBound, width.lowerBound)
-        }
-        XCTAssertFalse(source.contains("UIImpactFeedbackGenerator"))
+        let folder = root.appendingPathComponent("FlowVoiceKeyboard/Sources")
+        // Relative key widths once made UIKit stop the keyboard before it could load. Frames cannot.
+        let pad = try String(contentsOf: folder.appendingPathComponent("KeyboardPadView.swift"), encoding: .utf8)
+        XCTAssertFalse(pad.contains("NSLayoutConstraint") || pad.contains("Anchor.constraint"))
+        let views = try String(contentsOf: folder.appendingPathComponent("KeyboardViews.swift"), encoding: .utf8)
+        XCTAssertTrue(views.contains("hapticsOn: Bool { AppGroupConstants.sharedDefaults.bool(forKey: \"keyboard.haptics\") }"))
+        XCTAssertEqual(views.components(separatedBy: "impactOccurred").count, views.components(separatedBy: "if hapticsOn { impact.impactOccurred").count)
     }
 
     func testAutoCapAtStartAndAfterSentence() {
