@@ -9,7 +9,17 @@ Local speech models detect the language when the language code is blank. A fixed
 1. Open Models and download Nemotron for Hindi, English and mixed speech. It often writes English words in Hindi script. Hinglish writes everything in English letters and is slower. Parakeet covers English and European languages. Whisper Small is no longer offered but keeps working if you already have it. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
 2. Open Settings → Speech. Pick an installed engine and an optional second local engine. Turn on Offline only and choose Local or Qwen. Save. With ElevenLabs selected as primary, audio goes to ElevenLabs before any fallback. With local speech and cloud cleanup selected, text can leave the PC. Offline only blocks both.
 3. Disconnect, try a short dictation in Notepad and inspect the original in History. Test hold, toggle, Scratchpad, mixed Hindi and English, then switch appearance. Try the same phrase after a few minutes to compare cold and warm response.
-4. To translate, install Qwen and choose a target in Speech settings, or open a history entry and select a target for that rewrite. Verbatim skips rewriting. Long text is rewritten in parts that end at a sentence. Check names and numbers before using any generated text. Meetings use transcription only. Parakeet processes long audio in blocks of up to 25 seconds, cut at the quietest point.
+4. To translate, install Qwen and choose a target in Speech settings, or open a history entry and select a target for that rewrite. Verbatim skips rewriting. Long text is rewritten in parts that end at a sentence. Check names and numbers before using any generated text. Meetings use the same service only for their summary. Parakeet processes long audio in blocks of up to 25 seconds, cut at the quietest point.
+
+## Meeting notes
+
+Notetaker records a call or imports an audio or video file of up to 2 hours. Each meeting has its own page:
+
+- **Summary and action items.** Written by the service chosen under Settings → Speech → Dictation cleanup: Qwen on this PC, or OpenAI or Groq, which receive the transcript. With Local, Qwen is used if it is installed. Long meetings are read in parts. Check names, dates and who does what.
+- **Playback.** Click a time in the transcript to listen from there. Recordings stay on this PC, take about 29 MB an hour and never sync. Turn off Keep recordings in Settings → Privacy, or delete one recording from the meeting's menu.
+- **Minutes.** Choose a template, edit the text, then save a Word document, print, or save a PDF with Microsoft Print to PDF.
+
+Calls are labelled Me and Others. Imported files and microphone-only recordings have one label, because speakers are not told apart yet. Click a label to rename it. Text, summary and tasks sync with the iPhone app.
 
 ## Compare engines with your own voice
 

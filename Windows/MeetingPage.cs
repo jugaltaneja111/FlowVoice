@@ -210,6 +210,7 @@ sealed partial class Program {
         foreach(string point in d.Takeaways){
             var line=new DockPanel{Margin=new Thickness(0,8,0,0)};var dot=Glyph("\uE73E",purple,12);dot.Margin=new Thickness(1,5,11,0);dot.VerticalAlignment=VerticalAlignment.Top;line.Children.Add(dot);line.Children.Add(Para(point,ink));inner.Children.Add(line);
         }
+        if(d.Summary!="")inner.Children.Add(new TextBlock{Text="Written by AI. Check names, dates and amounts before sharing.",FontSize=12.5,Foreground=muted,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,11,0,0)});
     }
 
     void TaskCard(string key,MeetingDetail d){

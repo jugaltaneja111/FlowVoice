@@ -91,6 +91,7 @@ sealed partial class Program {
         // The built-in menus and lists use the same accent instead of the Windows one.
         foreach(string key in new[]{"AccentFillColorDefaultBrush","AccentFillColorSecondaryBrush","AccentFillColorTertiaryBrush"})Resources[key]=accentFill;
         foreach(string key in new[]{"AccentTextFillColorPrimaryBrush","AccentTextFillColorSecondaryBrush"})Resources[key]=purple;
+        foreach(string key in new[]{"SliderThumbBackground","SliderThumbBackgroundPointerOver","SliderThumbBackgroundPressed","SliderTrackValueFill","SliderTrackValueFillPointerOver","SliderTrackValueFillPressed"})Resources[key]=accentFill;
         Resources["ControlCornerRadius"]=new CornerRadius(9);
     }
 
