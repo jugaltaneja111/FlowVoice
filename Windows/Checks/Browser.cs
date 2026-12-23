@@ -40,13 +40,9 @@ class BrowserCheck {
             for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"-ready");i++)await Task.Delay(250);
             if(!Desktop.Title(h).Contains(token+"-ready")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
             await Task.Delay(1500);
-            var clock=Stopwatch.StartNew();Desktop.Editor? field=null;
-            for(int i=0;i<60 && field==null;i++){
-                field=Desktop.Target(h);string seen="";
-                try{var e=AutomationElement.FocusedElement?.Current;seen=e?.ControlType.ProgrammaticName+" "+e?.ClassName+" "+e?.Name;}catch(Exception x){seen=x.GetType().Name;}
-                Console.WriteLine($"{clock.ElapsedMilliseconds} ms: {(field==null?"no field":"field found")} · focus {seen.Replace(token,"")}");
-                if(field==null)await Task.Delay(i<2?60*(i+1):150);
-            }
+            var clock=Stopwatch.StartNew();
+            var field=await Desktop.InitialTarget(h);
+            Console.WriteLine($"{(field==null?"No field":"Field found")} after {clock.ElapsedMilliseconds} ms");
             if(field==null)return 15;
             Clipboard.SetText("Previous");
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);

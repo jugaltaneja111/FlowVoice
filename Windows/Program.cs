@@ -212,11 +212,9 @@ sealed partial class Program : Application {
     async void InsertAgain(){
         if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
         if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
-        var field=Desktop.Target(source);
-        if(field==null){Notify("Click the field, then Insert");return;}
         busy=true;phase="Inserting…";Draw();
-        string result;
-        try {result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
+        string result;Desktop.Editor? field=null;
+        try {field=await Desktop.InitialTarget(source);result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
         finally {busy=false;}
         if(!exiting)Notify(result);
         if(result is "Paste sent" or "Typing sent")Watch(source,field,last);
@@ -382,7 +380,8 @@ sealed partial class Program : Application {
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
             else {
                 phase="Inserting…";Draw();
-                field=target==null?null:await target;
+                // The field may have appeared, or been clicked, while speaking.
+                field=(target==null?null:await target)??Desktop.Target(source);
                 notice=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",pending.Token);
                 if(notice is "Paste sent" or "Typing sent")Watch(source,field,last);
             }

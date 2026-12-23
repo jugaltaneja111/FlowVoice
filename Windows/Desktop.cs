@@ -140,14 +140,20 @@ static class Desktop {
     internal static async Task<Editor?> InitialTarget(nint window){
         var field=Target(window);
         if(field!=null || !Browser(App(window)))return field;
-        // Chromium may still be initializing accessibility on the first shortcut.
-        foreach(int delay in new[]{60,120}){
+        // Chromium starts accessibility on the first request, and turns it off again when unused.
+        // Until a large page such as Gmail is ready, which can take seconds, only an empty pane has the focus.
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        for(int ready=0,delay=60;ready<3 && clock.ElapsedMilliseconds<12000;delay=Math.Min(300,delay*2)){
             await Task.Delay(delay);
             if(GetForegroundWindow()!=window)return null;
             field=Target(window);
             if(field!=null)return field;
+            if(PageReady())ready++;
         }
         return null;
+    }
+    static bool PageReady(){
+        try{return AutomationElement.FocusedElement is {} e && e.Current.ControlType!=ControlType.Pane;}catch{return false;}
     }
     // Text of the same field while it still has the focus. Null when it is gone, protected or too long.
     internal static string? Read(nint window,Editor original){
