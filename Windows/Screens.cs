@@ -25,6 +25,9 @@ sealed partial class Program {
                 foreach(string view in new[]{"Home","Notetaker","Scratchpad","Dictionary","Snippets","Style","Models","Compare"}){
                     app.Open(view);app.Picture(app.main,Path.Combine(folder,look+"-"+view+".png"));
                 }
+                string talk=app.store.Entries().First(x=>x.EndsWith("-note"));
+                app.OpenMeeting(talk);app.Picture(app.main,Path.Combine(folder,look+"-Meeting.png"));
+                app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Meeting2.png"));app.view.ScrollToTop();
                 foreach(string tab in new[]{"Speech","Shortcuts","Privacy","Appearance","Account"}){
                     app.page="Settings";app.settingsTab=tab;app.Render();app.Picture(app.main,Path.Combine(folder,look+"-Settings-"+tab+".png"));
                     if(tab=="Speech"){
@@ -42,6 +45,8 @@ sealed partial class Program {
                     foreach(var w in app.Windows.Cast<Window>().Where(w=>w.IsVisible && w!=app.main && w!=app.bar).ToArray()){app.Picture(w,Path.Combine(folder,look+"-"+name+".png"));w.Close();}
                 });
                 Next("Ask");app.Ask("Delete this dictation?","This can't be undone.","Delete",risky:true);
+                app.Open("Home");Next("Minutes");app.MinutesWindow(talk);
+                Next("Task");app.TaskWindow(talk,app.store.Detail(talk)!.Actions[0]);
                 Next("Edit");app.EditText(app.store.Entries().First(),said0,false);
             }
             app.main.Width=app.main.MinWidth;app.main.Height=app.main.MinHeight;
@@ -62,7 +67,18 @@ sealed partial class Program {
             "The invoice is ready. Could you check the GST split once before we issue it?","Thanks, that works for me. See you at five."];
         for(int i=0;i<said.Length;i++)store.Put("entry-"+DateTime.UtcNow.AddMinutes(-9-i*47-(i>2?1440:0)).Ticks+"-dict",said[i]);
         store.Put("entry-"+DateTime.UtcNow.AddMinutes(-70).Ticks+"-note","Me: Let's start with the launch plan.\nOthers: The design is ready. We need two more days for testing.\nMe: Then Friday works.");
+        SampleMeeting();
         store.SaveText("Ideas for the workshop: short demos, one worksheet, questions at the end.",null,"Natural",true);
+    }
+    void SampleMeeting(){
+        string key=Store.MeetingKey();
+        store.SaveMeeting(key,new(){Title="Launch plan",Duration=1510,Summary="The design is finished and testing needs two more days, so the launch moves to Friday. The budget of Rs 50,000 is approved.",
+            Takeaways=["Launch is on Friday, after two days of testing","The budget of Rs 50,000 is approved"],
+            Actions=[new(){Title="Send the test report",Owner="Others",Due=DateTime.Today.AddDays(1),SourceExcerpt="x"},new(){Title="Ask Neha to book the hall",Owner="Me",SourceExcerpt="x"},new(){Title="Share the design file",Owner="Others",IsCompleted=true,SourceExcerpt="x"}],
+            Segments=[new(){SpeakerLabel="Me",Text="Let's start with the launch plan. Where are we?",EndTime=4},new(){SpeakerLabel="Others",Text="The design is ready. We need two more days for testing, so Friday works.",StartTime=5,EndTime=12},
+                new(){SpeakerLabel="Me",Text="Fine, Friday then. Aap mujhe test report kal tak bhej dijiye.",StartTime=13,EndTime=19},new(){SpeakerLabel="Others",Text="Haan, kal tak bhej dunga. What about the budget?",StartTime=20,EndTime=26}]});
+        store.Put("meeting-channels","1");var tone=new byte[320000];for(int i=0;i<tone.Length;i+=2)BitConverter.TryWriteBytes(tone.AsSpan(i),(short)(6000*Math.Sin(i*.1)));
+        for(int i=0;i<3;i++)store.SaveBlock(tone);store.KeepAudio(key);store.ForgetMeeting();
     }
     void Settle(int ms){
         var frame=new DispatcherFrame();var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ms)};

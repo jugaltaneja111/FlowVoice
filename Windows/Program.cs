@@ -48,7 +48,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -64,6 +64,12 @@ sealed partial class Program : Application {
                     app.content.Measure(new Size(620,double.PositiveInfinity));
                     app.content.Arrange(new Rect(0,0,620,app.content.DesiredSize.Height));
                 }
+                app.SampleMeeting();
+                foreach(string id in app.store.Entries().Where(x=>x.EndsWith("-note"))){
+                    app.OpenMeeting(id);app.content.Measure(new Size(620,double.PositiveInfinity));
+                    if(app.page!="Meeting" || app.content.Children.Count<8)return 14;
+                }
+                Program.Paper(app.store.Detail(app.opened)!.Minutes("Board meeting",DateTime.Now));app.ClosePlayer();
                 foreach(string look in new[]{"Dark","Light","System"}){
                     app.store.Put("appearance",look);
                     app.Open("Settings");
@@ -89,7 +95,8 @@ sealed partial class Program : Application {
     }
 
     readonly Store store;
-    Program(bool test=false){store=new Store(test);held=dictation;}
+    readonly bool test;
+    Program(bool test=false){this.test=test;store=new Store(test);held=dictation;playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
     readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
@@ -198,7 +205,7 @@ sealed partial class Program : Application {
     }
     void Quit() {
         if((clip!=null || busy) && !Ask("Quit FlowVoice?",note?"Your saved meeting audio is kept, so you can finish it next time.":"The unfinished audio or transcription will be lost.","Quit",risky:!note))return;
-        exiting=true;StopWatching();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         foreach(var slot in new[]{dictation,voiceEditing})if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";view.ScrollToTop();if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -236,11 +243,11 @@ sealed partial class Program : Application {
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
         if(mic!=null) {Stop(false);return;}
-        StopWatching();lessons=[];prompt=notice="";offerCopy=false;
+        StopWatching();ClosePlayer();lessons=[];prompt=notice="";offerCopy=false;
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. FlowVoice saves protected recovery audio locally. "+(Route.Read(store).Cloud?"Audio goes to ElevenLabs when you finish."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."),"Start recording"))return;
+        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording"))return;
         note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -316,7 +323,7 @@ sealed partial class Program : Application {
         var apiKey=store.Get("key");
         var route=Route.Read(store);
         if(!route.Available(apiKey)){Open("Models");return;}
-        string usedBackup="";
+        string usedBackup="",summarise="";
         busy=true;phase="Transcribing…";pending=new();Draw();
         if(page is "Home" or "Notetaker" or "Scratchpad") Render();
         try {
@@ -333,9 +340,11 @@ sealed partial class Program : Application {
             var speech=SpeechOptions.Read(store);
             Action<string> backup=id=>{usedBackup=id;phase="Transcribing · "+id;Draw();};
             double seconds=clip.Seconds;
-            string raw=await clip.Finish(async (part,ct)=>clip.Channels==2
-                ?await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct))
-                :(await route.Recognize(part,apiKey,speech,backup,ct)).Text,(index,total)=>{
+            string raw=await clip.Finish(async (part,ct)=>{
+                if(!note)return (await route.Recognize(part,apiKey,speech,backup,ct)).Text;
+                var turns=await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct));
+                clip.Keep(turns);return Conversation.Text(turns);
+            },(index,total)=>{
                 phase=total>1?$"Transcribing {index} of {total}":"Transcribing…";Draw();
             },pending.Token);
             pending.Token.ThrowIfCancellationRequested();
@@ -348,7 +357,7 @@ sealed partial class Program : Application {
                 return;
             }
             lastWasNote=note;
-            bool fallback=false;
+            bool fallback=false;string meetingKey="";
             if(note)last=Writing.Format(store,raw,recordStyle);
             else {
                 phase="Polishing…";Draw();
@@ -358,14 +367,18 @@ sealed partial class Program : Application {
             }
             if(scratchCapture)store.SaveText(last,raw,recordStyle,true);
             else if(store.Get("save","yes")=="yes"){
-                if(note)store.Put("entry-"+DateTime.UtcNow.Ticks+"-note",last);
+                if(note){meetingKey=await SaveNote(clip.Turns,seconds);last=store.Get(meetingKey);}
                 else store.SaveText(last,raw,recordStyle,false,seconds:seconds);
             }
             if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
             if(note && store.Get("save","yes")!="yes" && Ask("Meeting transcribed","History is off. Remove the recovery audio now, or keep it for the next launch?","Remove",risky:true,no:"Keep"))store.ForgetMeeting();
             ClearClip();offerCopy=true;
             if(scratchCapture){notice="Saved to Scratchpad";last="";offerCopy=false;}
-            else if(note)notice="Note ready";
+            else if(note){
+                notice=audioLost?"Note ready · recording not kept, check free space":"Note ready";audioLost=false;
+                if(meetingKey!="" && page is "Notetaker" or "Meeting"){opened=meetingKey;page="Meeting";}
+                if(meetingKey!="" && AutoSummary)summarise=meetingKey;
+            }
             else if(source==new WindowInteropHelper(main).Handle)notice="Dictation ready";
             else {
                 phase="Inserting…";Draw();
@@ -381,7 +394,8 @@ sealed partial class Program : Application {
         catch {notice="Could not finish. Check network and storage.";}
         finally {
             busy=false;pending.Dispose();pending=null;
-            if(!exiting){if(Waiting)Draw();else Notify(notice);if(offerCopy)until=DateTime.UtcNow.AddSeconds(notice is "Paste sent" or "Typing sent"?3:15);if(page is "Home" or "Notetaker" or "Scratchpad") Render();}
+            if(!exiting){if(Waiting)Draw();else Notify(notice);if(offerCopy)until=DateTime.UtcNow.AddSeconds(notice is "Paste sent" or "Typing sent"?3:15);if(page is "Home" or "Notetaker" or "Meeting" or "Scratchpad") Render();}
         }
+        if(summarise!="" && !exiting)Summarize(summarise);
     }
 }

@@ -155,7 +155,7 @@ sealed partial class Store : IDisposable {
         db=new(new SqliteConnectionStringBuilder{Pooling=!test,DataSource=test?(fixture??":memory:"):Path.Combine(dir,"desktop.db")}.ToString());
         db.Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="CREATE TABLE IF NOT EXISTS meeting(id INTEGER PRIMARY KEY,pcm BLOB NOT NULL); CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
+        cmd.CommandText="CREATE TABLE IF NOT EXISTS meeting(id INTEGER PRIMARY KEY,pcm BLOB NOT NULL); CREATE TABLE IF NOT EXISTS audio(k TEXT NOT NULL,n INTEGER NOT NULL,v BLOB NOT NULL,PRIMARY KEY(k,n)); CREATE TABLE IF NOT EXISTS data(k TEXT PRIMARY KEY,v BLOB NOT NULL)";
         cmd.ExecuteNonQuery();
     }
     internal void Put(string key,string value,SqliteTransaction? tx=null) {
@@ -196,7 +196,7 @@ sealed partial class Store : IDisposable {
     internal void Remove(string id) {
         if(!id.StartsWith("entry-",StringComparison.Ordinal) && !id.StartsWith("scratch-",StringComparison.Ordinal))return;
         using var cmd=db.CreateCommand();
-        cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k,'seconds:'||$k)";
+        cmd.CommandText="DELETE FROM data WHERE k IN ($k,'raw:'||$k,'style:'||$k,'modified:'||$k,'seconds:'||$k,'detail:'||$k); DELETE FROM audio WHERE k=$k";
         cmd.Parameters.AddWithValue("$k",id);
         cmd.ExecuteNonQuery();
         Version++;

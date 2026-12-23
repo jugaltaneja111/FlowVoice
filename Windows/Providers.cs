@@ -36,7 +36,7 @@ sealed partial class Program {
         });
         test.HorizontalAlignment=HorizontalAlignment.Left;test.Margin=new Thickness(2,0,0,4);content.Children.Add(test);content.Children.Add(status);
 
-        box=Section("Dictation cleanup","Local uses rules on this PC. OpenAI and Groq receive your dictation text, expanded snippets and writing instructions, and may charge you. Meetings and Verbatim skip this. Keys stay protected on this PC.");
+        box=Section("Dictation cleanup","Local uses rules on this PC. OpenAI and Groq receive your dictation text, expanded snippets and writing instructions, and may charge you. Verbatim skips this. The service you choose here also writes meeting summaries. Keys stay protected on this PC.");
         var provider=Line(box,"Clean up with","",Menu(["Local","Qwen","OpenAI","Groq"],store.Get("cleanup","Local")));
         var target=Line(box,"Translate to","Uses Qwen on this PC",Menu(["Original","English","Hindi","Hinglish"],store.Get("translation","Original")));
         var gpu=Switch(box,"Use the graphics card for Qwen",VulkanLoader?"Falls back to the processor":"No Vulkan driver found",plan.Gpu && VulkanLoader);gpu.IsEnabled=VulkanLoader;

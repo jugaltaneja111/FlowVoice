@@ -9,7 +9,7 @@ namespace FlowVoice;
 sealed partial class Program {
     string query="";
     void Nav(string title,string code,Action click) {
-        var active=page==title || (page=="Compare" && title=="Models");if(title=="Home")title="Dictation";
+        var active=page==title || (page=="Compare" && title=="Models") || (page=="Meeting" && title=="Notetaker");if(title=="Home")title="Dictation";
         var b=Btn(title,click);
         var row=Row();
         var icon=Glyph(code,active?purple:muted,16);icon.Width=22;icon.TextAlignment=TextAlignment.Center;row.Children.Add(icon);
@@ -50,6 +50,7 @@ sealed partial class Program {
         return Card(stack);
     }
     void Render() {
+        if(page!="Meeting")ClosePlayer();
         ApplyAppearance();wave=null;meter=null;transferLabel=null;
         actions.Child=null;actions.Visibility=Visibility.Collapsed;
         content.MaxWidth=page is "Settings" or "Style"?760:920;capturing=false;nav.Children.Clear();content.Children.Clear();
@@ -71,6 +72,7 @@ sealed partial class Program {
         Footer();
         if(page=="Models"){ModelPage();return;}
         if(page=="Compare"){ComparePage();return;}
+        if(page=="Meeting"){MeetingPage();return;}
         if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         if(page is "Dictionary" or "Snippets"){Rules(page);return;}
         if(page=="Settings"){Title("Settings");Preferences();return;}
@@ -116,6 +118,10 @@ sealed partial class Program {
         var notes=Section("Meeting notes","Records everything that plays on your default output. Use headphones to avoid echo. Dictation uses only the microphone.");
         Option(notes,"system-audio","Record what plays on this PC","","yes");
         Option(notes,"speakers","Label Me and Others","Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.","yes");
+        Option(notes,"keep-audio","Keep recordings","Stored on this PC to play back later, about 29 MB an hour. They never sync. Turning this off keeps earlier ones.","yes");
+        Option(notes,"auto-summary","Write a summary automatically",VoiceEdit.Provider(store) switch{"Qwen"=>"Uses Qwen on this PC.",""=>"Needs Qwen, or OpenAI or Groq as your cleanup service in Speech.",var name=>"Sends the transcript to "+name+", your cleanup service. Charges may apply."},"yes");
+        var tongue=Line(notes,"Summary language","",Menu(["English","Same as the meeting"],store.Get("summary-language","English")));
+        tongue.SelectionChanged+=(_,_)=>store.Put("summary-language",(string)tongue.SelectedItem);
         Option(notes,"detect","Suggest Notetaker in calls","For Teams, Zoom and Google Meet","no",()=>{prompt="";Draw();});
         var history=Section("History");
         Option(history,"save","Keep history on this PC","Turning this off keeps earlier entries.","yes");
@@ -147,6 +153,7 @@ sealed partial class Program {
                 }
                 pick.Click+=(_,_)=>modes.IsOpen=true;pick.ToolTip="Writing style";AutomationProperties.SetName(pick,"Writing style, "+style);side.Children.Add(pick);
             }
+            if(notes){var import=Btn("Import recording",ImportRecording);import.IsEnabled=!busy && mic==null && !Waiting;side.Children.Add(import);}
             var status=Btn((route.Strict?"Offline · ":"")+route.Engine,()=>Open("Settings"));status.ToolTip="Speech engine";side.Children.Add(status);
         }
         Title(scratch?"Scratchpad":notes?"Notetaker":"Dictation","",side);
@@ -176,6 +183,7 @@ sealed partial class Program {
                 var list=new StackPanel();var card=Card(list);card.Padding=new Thickness(0,2,0,2);card.Margin=new Thickness(0,1,0,10);rows.Children.Add(card);
                 foreach(var item in day){
                     if(list.Children.Count>0)list.Children.Add(Hairline());
+                    if(notes){if(store.Detail(item.id) is {} meeting)list.Children.Add(MeetingRow(item.id,meeting));continue;}
                     var row=new DockPanel{Margin=new Thickness(16,12,9,12)};
                     var controls=Row();controls.VerticalAlignment=VerticalAlignment.Top;
                     controls.Children.Add(IconButton("\uE8C8","Copy",()=>Copy(item.body)));
@@ -183,9 +191,9 @@ sealed partial class Program {
                     void Item(string label,Action action){
                         var option=new MenuItem{Header=label};option.Click+=(_,_)=>action();menu.Items.Add(option);
                     }
-                    if(!notes)Item(scratch?"Edit note":"Edit & rewrite",()=>EditText(item.id,item.body,scratch));
+                    Item(scratch?"Edit note":"Edit & rewrite",()=>EditText(item.id,item.body,scratch));
                     Item("Delete",()=>{
-                        if(!Ask(scratch || notes?"Delete this note?":"Delete this dictation?","This can't be undone.","Delete",risky:true))return;
+                        if(!Ask(scratch?"Delete this note?":"Delete this dictation?","This can't be undone.","Delete",risky:true))return;
                         store.Remove(item.id);if(last==item.body)last="";Render();
                     });
                     var more=IconButton("\uE712","More actions",()=>menu.IsOpen=true);controls.Children.Add(more);
@@ -193,7 +201,7 @@ sealed partial class Program {
                     DockPanel.SetDock(controls,Dock.Right);row.Children.Add(controls);
                     var words=new StackPanel();
                     var body=Text(item.body,15,ink);body.LineHeight=22;body.Margin=new Thickness(0,0,8,4);
-                    if(!notes){body.Cursor=System.Windows.Input.Cursors.Hand;body.ToolTip="Edit & rewrite";body.MouseLeftButtonUp+=(_,_)=>EditText(item.id,item.body,scratch);}
+                    body.Cursor=System.Windows.Input.Cursors.Hand;body.ToolTip="Edit & rewrite";body.MouseLeftButtonUp+=(_,_)=>EditText(item.id,item.body,scratch);
                     words.Children.Add(body);int size=Words(item.body);
                     words.Children.Add(new TextBlock{Text=item.date.ToString("HH:mm")+"  ·  "+size.ToString("N0")+(size==1?" word":" words"),FontSize=12.5,Foreground=muted});
                     row.Children.Add(words);list.Children.Add(row);

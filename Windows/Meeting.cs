@@ -33,6 +33,7 @@ sealed partial class Store {
         using var cmd=db.CreateCommand();
         cmd.CommandText="DELETE FROM meeting";
         cmd.ExecuteNonQuery();
+        Put("meeting-title","");
     }
 }
 

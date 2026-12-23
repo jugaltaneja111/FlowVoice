@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NAudio.Wave;
 
 namespace FlowVoice;
+sealed record Turn(string Speaker,double Start,double End,string Text);
 
 // Left channel is the microphone, right channel is Windows playback.
 // Each side is transcribed separately, then placed in time order.
@@ -77,8 +78,12 @@ static class Conversation {
         return false;
     }
 
-    internal static async Task<string> Transcribe(byte[] stereo,Func<byte[],Task<Heard>> recognize) {
-        using var reader=new WaveFileReader(new MemoryStream(stereo));
+    internal static async Task<List<Turn>> Transcribe(byte[] wav,Func<byte[],Task<Heard>> recognize) {
+        using var reader=new WaveFileReader(new MemoryStream(wav));
+        if(reader.WaveFormat.Channels==1) {
+            var all=await recognize(wav);
+            return Order(all.Segments.Length>0?all.Segments:all.Text==""?[]:[new(0,reader.TotalTime.TotalSeconds,all.Text)],[],"Speaker");
+        }
         var both=new byte[reader.Length-reader.Length%4];reader.ReadExactly(both,0,both.Length);
         async Task<Segment[]> Side(int offset) {
             var pcm=new byte[both.Length/2];
@@ -93,11 +98,11 @@ static class Conversation {
             return parts.Where(s=>Sound(pcm,s.Start-.3,s.End+.3,floor)).ToArray();
         }
         var me=await Side(0);
-        return Merge(me,await Side(2));
+        return Order(me,await Side(2));
     }
 
     static string[] Words(string text)=>Regex.Matches(text.ToLowerInvariant(),@"[\p{L}\p{M}\p{N}]+").Select(m=>m.Value).ToArray();
-    internal static string Merge(Segment[] me,Segment[] others) {
+    internal static List<Turn> Order(Segment[] me,Segment[] others,string first="Me") {
         // Without headphones the microphone hears the other side too. Those words are already under Others.
         bool Echo(Segment s) {
             var spoken=Words(s.Text);
@@ -105,21 +110,25 @@ static class Conversation {
             var near=others.Where(o=>o.Start<s.End+1 && o.End>s.Start-1).SelectMany(o=>Words(o.Text)).ToHashSet();
             return spoken.Count(near.Contains)>=.8*spoken.Length;
         }
-        var turns=me.Where(s=>!Echo(s)).Select(s=>("Me",s)).Concat(others.Select(s=>("Others",s))).OrderBy(x=>x.s.Start);
-        var result=new StringBuilder();string speaker="";
+        var turns=me.Where(s=>!Echo(s)).Select(s=>(first,s)).Concat(others.Select(s=>("Others",s))).OrderBy(x=>x.s.Start);
+        var result=new List<Turn>();
         foreach(var (who,s) in turns) {
-            if(who!=speaker){if(result.Length>0)result.Append('\n');result.Append(who).Append(": ");speaker=who;}
-            else result.Append(' ');
-            result.Append(s.Text.Trim());
+            // A long turn becomes several lines, so each has a time to jump to.
+            if(result.Count>0 && result[^1] is var last && last.Speaker==who && s.End-last.Start<=40)
+                result[^1]=last with{End=Math.Max(last.End,s.End),Text=last.Text+" "+s.Text.Trim()};
+            else result.Add(new(who,s.Start,s.End,s.Text.Trim()));
         }
-        return result.ToString();
+        return result;
     }
+    internal static string Text(IEnumerable<Turn> turns)=>string.Join("\n",turns.Select(t=>t.Speaker=="Speaker"?t.Text:t.Speaker+": "+t.Text));
 
     internal static void Check() {
         var groups=Core.Group([(0,.3,"Hello"),(.3,.35," "),(.35,.6,"there."),(1,1.4,"Next"),(3,3.2,"later")]);
         if(!groups.Select(g=>g.Text).SequenceEqual(["Hello there.","Next","later"]))throw new Exception("Segment groups");
-        string text=Merge([new(0,1,"Can you hear me"),new(5,7,"please send the invoice today"),new(9,10,"Yes I will")],
-            [new(2,3,"Yes"),new(5,7,"Please send the invoice today.")]);
+        string text=Text(Order([new(0,1,"Can you hear me"),new(5,7,"please send the invoice today"),new(9,10,"Yes I will")],
+            [new(2,3,"Yes"),new(5,7,"Please send the invoice today.")]));
+        var long1=Order([new(0,30,"one"),new(31,39,"two"),new(41,50,"three")],[],"Speaker");
+        if(long1.Count!=2 || long1[0].Text!="one two" || long1[1].Start!=41 || Text(long1)!="one two\nthree")throw new Exception("Long turns");
         if(text!="Me: Can you hear me\nOthers: Yes Please send the invoice today.\nMe: Yes I will")throw new Exception("Speaker order "+text);
 
         var pcm=new byte[60*32000];
@@ -140,12 +149,12 @@ static class Conversation {
         using(var writer=new WaveFileWriter(buffer,new WaveFormat(16000,16,2)))
             for(int i=0;i<32000;i++){writer.WriteByte(0);writer.WriteByte((byte)(i<16000?10:0));writer.WriteByte(0);writer.WriteByte(0);}
         int calls=0;
-        string note=Transcribe(buffer.ToArray(),wav=>{calls++;return Task.FromResult(new Heard("x",[new(0,.9,"Real words"),new(1.4,1.9,"Thanks for watching")]));}).GetAwaiter().GetResult();
+        string note=Text(Transcribe(buffer.ToArray(),wav=>{calls++;return Task.FromResult(new Heard("x",[new(0,.9,"Real words"),new(1.4,1.9,"Thanks for watching")]));}).GetAwaiter().GetResult());
         if(calls!=1 || note!="Me: Real words")throw new Exception("Silent side");
         // The same speech from a very quiet microphone.
         using var soft=new MemoryStream();
         using(var writer=new WaveFileWriter(soft,new WaveFormat(16000,16,2)))
             for(int i=0;i<32000;i++){writer.WriteByte((byte)(i<16000?45:0));writer.WriteByte(0);writer.WriteByte(0);writer.WriteByte(0);}
-        if(Transcribe(soft.ToArray(),_=>Task.FromResult(new Heard("x",[new(0,.9,"Soft words")]))).GetAwaiter().GetResult()!="Me: Soft words")throw new Exception("Quiet speaker");
+        if(Text(Transcribe(soft.ToArray(),_=>Task.FromResult(new Heard("x",[new(0,.9,"Soft words")]))).GetAwaiter().GetResult())!="Me: Soft words")throw new Exception("Quiet speaker");
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +22,12 @@ sealed class Capture : IDisposable {
     internal double Seconds=>(double)Length/format.AverageBytesPerSecond;
     internal int Channels=>format.Channels;
     internal int Remaining=>parts.Count;
+    // Who said what in the parts already transcribed. Times count from the start of the recording.
+    internal readonly List<Turn> Turns=new();
+    internal void Keep(IEnumerable<Turn> heard){
+        double offset=(double)transcripts.Count*partSize/format.AverageBytesPerSecond;
+        foreach(var t in heard)Turns.Add(t with{Start=t.Start+offset,End=t.End+offset});
+    }
 
     internal Capture(WaveFormat format,int seconds) {
         this.format=format;
@@ -72,10 +79,12 @@ sealed class Capture : IDisposable {
             using var reader=new WaveFileReader(new MemoryStream(bytes));
             if(reader.Length!=(calls==3?6000:32000))throw new Exception("Invalid WAV");
             if(++calls==2)throw new IOException("Retry");
+            sample.Keep([new("Me",.25,.5,calls.ToString())]);
             return Task.FromResult(calls.ToString());
         }
         try {sample.Finish(Fake,(_,_)=>{},default).GetAwaiter().GetResult();}catch(IOException){}
         if(sample.Remaining!=2 || sample.Finish(Fake,(_,_)=>{},default).GetAwaiter().GetResult()!="1\n3\n4")
             throw new Exception("Retry duplicated a part");
+        if(string.Join(" ",sample.Turns.Select(t=>t.Start+t.Text))!="0.251 1.253 2.254")throw new Exception("Turn times");
     }
 }

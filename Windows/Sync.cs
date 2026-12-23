@@ -93,11 +93,19 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
             if(!Handles(id) || !entries.TryAdd(id,key))continue;
             var fields=new Dictionary<string,string>{["text"]=store.Get(key),["created"]=Created(key)};
             if(!id.StartsWith("meet/",StringComparison.Ordinal)){fields["raw"]=store.Get("raw:"+key);if(id.StartsWith("hist/",StringComparison.Ordinal))fields["style"]=store.Get("style:"+key);}
+            if(id.StartsWith("meet/",StringComparison.Ordinal) && store.Get("detail:"+key) is {Length:>0} detail)fields["detail"]=detail;
             // How long the dictation took, for words per minute on iPhone.
             if(id.StartsWith("hist/",StringComparison.Ordinal) && store.Get("seconds:"+key) is {Length:>0} seconds)fields["duration"]=seconds;
             items[id]=fields;
         }
         return items;
+    }
+    // Before 0.10 this PC kept only the text of meetings from iPhone. The account record already holds the rest.
+    internal void Fill(SyncState state){
+        Read(None);
+        foreach(var (id,seen) in state.Items)
+            if(id.StartsWith("meet/",StringComparison.Ordinal) && seen.Fields is {} f && entries.TryGetValue(id,out var key) && store.Get("detail:"+key)=="" && MeetingDetail.Read(Value(f,"detail"))!=null)
+                store.Put("detail:"+key,Value(f,"detail"));
     }
     static string Value(Dictionary<string,string> f,string name)=>f.GetValueOrDefault(name,"");
     public void Apply(string id,Dictionary<string,string>? f){
@@ -132,6 +140,7 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
             entries[id]=key;
         }
         store.Put(key,Value(f,"text"));
+        if(kind=="meet" && MeetingDetail.Read(Value(f,"detail"))!=null)store.Put("detail:"+key,Value(f,"detail"));
         if(Value(f,"raw")!="")store.Put("raw:"+key,Value(f,"raw"));
         if(kind=="hist" && double.TryParse(Value(f,"duration"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double seconds) && double.IsFinite(seconds) && seconds>0)store.Put("seconds:"+key,Value(f,"duration"));
         if(kind!="meet")store.Put("style:"+key,Core.Styles.Contains(Value(f,"style"))?Value(f,"style"):"Natural");
@@ -169,6 +178,16 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
         Need(copy.Read(None).Count==9 && other.Version>version,"rollback");
         foreach(var id in copy.Read(None).Keys)copy.Apply(id,null);
         Need(copy.Read(None).Count==0 && other.Get("key")=="" && other.Get("mode")=="Natural","delete");
+        // A meeting from iPhone, first stored by an earlier version as text only, then edited here.
+        string meet="meet/"+Guid.NewGuid().ToString("D"),full=new MeetingDetail{Title="Plan",Summary="Short",Segments=[new(){Text="Hi"}]}.Json();
+        copy.Apply(meet,new(){["text"]="Plan",["created"]="1766000000000"});
+        Need(!copy.Read(None)[meet].ContainsKey("detail"),"plain meeting");
+        copy.Fill(new(){Items={[meet]=new(){Fields=new(){["text"]="Plan",["detail"]=full}}}});
+        Need(copy.Read(None)[meet]["detail"]==full,"meeting details filled in");
+        string at=other.Entries().Single();
+        other.ChangeMeeting(at,d=>d.Title="Launch");
+        Need(copy.Read(None)[meet] is var edited && edited["detail"].Contains("Launch") && edited["text"]=="Launch\n\nShort\n\nSpeaker: Hi","edited meeting");
+        copy.Apply(meet,null);Need(other.Get("detail:"+at)=="","deleted meeting");
         db.Put("save","no");Need(!side.Read(None).Keys.Any(k=>k.StartsWith("hist/") || k.StartsWith("meet/")),"history switched off");
         version=db.Version;db.Put("sync-state","{}");Need(db.Version==version,"own record counted");
         foreach(var key in new[]{old,typed,scratch})db.Remove(key);
@@ -201,12 +220,14 @@ sealed partial class Program {
         }
         if(engine==null){
             var cipher=new SyncCipher(store.Get("sync-code"),saved!.Owner);
-            engine=new SyncEngine(cloud,new WindowsSide(store,cipher,()=>SafeToApply(syncStop)),cipher,JsonSerializer.Deserialize<SyncState>(store.Get("sync-state","{}"))!);
+            var state=JsonSerializer.Deserialize<SyncState>(store.Get("sync-state","{}"))!;
+            var side=new WindowsSide(store,cipher,()=>SafeToApply(syncStop));side.Fill(state);
+            engine=new SyncEngine(cloud,side,cipher,state);
         }
         bool changed=await engine.Run(ct,allowManyDeletions);
         missing=0;sentVersion=store.Version;
         syncMessage="Up to date · "+DateTime.Now.ToString("HH:mm");
-        if(changed && !exiting && page is "Home" or "Notetaker" or "Scratchpad" or "Dictionary" or "Snippets")Render();
+        if(changed && !exiting && page is "Home" or "Notetaker" or "Meeting" or "Scratchpad" or "Dictionary" or "Snippets")Render();
     }
     async void Cloudwork(string start,bool quiet,Func<RestCloud,CancellationToken,Task> work){
         if(syncing || !SignedIn)return;
