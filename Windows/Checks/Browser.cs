@@ -30,6 +30,8 @@ class BrowserCheck {
         list.style='height:300px;overflow:auto';
         list.innerHTML=Array.from({length:6000},(_,i)=>`<div role="row"><span role="gridcell"><a href="#${i}">Sender ${i}</a></span><span role="gridcell"><b>Subject ${i}</b> <span>text of the message</span></span></div>`).join('');
         box.focus();getSelection().collapse(box.firstChild,0);
+        // A busy page that reads the clipboard late.
+        box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){const end=performance.now()+1500;while(performance.now()<end);}});
         box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted';});
         setTimeout(()=>document.title=t+'-ready',1500);
         </script>
@@ -47,7 +49,7 @@ class BrowserCheck {
             Clipboard.SetText("Previous");
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
             Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
-            return result=="Paste sent" && Desktop.Title(h).Contains("-pasted")?0:16;
+            return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:16;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }
     static async Task<int> Test(){

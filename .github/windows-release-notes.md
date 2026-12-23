@@ -4,7 +4,7 @@
 - **Play back a meeting.** Click any time in the transcript to listen from there. Recordings stay on your PC. You can turn this off in Settings → Privacy.
 - **Import a recording.** M4A, MP3, WAV and video files of up to 2 hours.
 - **Save minutes** as a Word document or PDF, with six templates.
-- **Fixed: "Click the field, then Insert" in Gmail and other large pages.** FlowVoice now waits until the browser has made the text box available.
+- **Fixed: "Click the field, then Insert" in Gmail and other large pages.** FlowVoice now waits until the browser has made the text box available, and until a slow page has taken the text before restoring your clipboard.
 - **Words per minute.** The Dictation page now shows your average, and the pace of each dictation, calculated as on iPhone.
 - Summaries, tasks and speaker names stay in step with the iPhone app.
 

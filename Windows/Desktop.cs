@@ -235,6 +235,16 @@ static class Desktop {
         }
         return Same(window,original) && SendInput((uint)i,input,40)==i;
     }
+    // A busy page can read the clipboard late, and would then paste the restored text. Wait until the field shows ours.
+    static async Task Pasted(nint window,Editor original,string text,string? earlier){
+        static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
+        var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);
+        await Task.Delay(300);
+        while(clock.ElapsedMilliseconds<(earlier==null?1000:4000)){
+            if(earlier!=null && GetForegroundWindow()==window && Read(window,original) is {} now && now!=earlier && Bare(now).Contains(wanted)){await Task.Delay(100);return;}
+            await Task.Delay(100);
+        }
+    }
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
             if(!SafeText(text))return "Use Copy for this text";
@@ -268,19 +278,24 @@ static class Desktop {
                         try {
                             token.ThrowIfCancellationRequested();
                             if(!Same(window,original) || GetClipboardSequenceNumber()!=ours || Clipboard.GetText()!=text)return "Paste cancelled";
-                            var keys=PasteKeys(original.Kind);
+                            var keys=PasteKeys(original.Kind);string? earlier=original.Kind==Host.Editor?Read(window,original):null;
                             if(GetForegroundWindow()!=window || KeysDown() || GetClipboardSequenceNumber()!=ours)return "Focus changed";
                             if(SendInput((uint)keys.Length,keys,40)!=keys.Length)return "Paste blocked";
-                            await Task.Delay(650);
+                            await Pasted(window,original,text,earlier);
                             return "Paste sent";
                         } finally {
                             // Another program, such as a clipboard manager, may have stored our text again. It is still ours to replace.
-                            for(int attempt=0;attempt<4;attempt++) {
+                            // While a slow page is still reading it, the clipboard is locked and looks empty.
+                            for(int attempt=0;attempt<20;attempt++) {
                                 try {
-                                    if(Clipboard.GetText().Replace("\r","")!=text.Replace("\r","")) break;
-                                    if(old==null)Clipboard.Clear();else Clipboard.SetText(old);
-                                    break;
-                                } catch {await Task.Delay(60);}
+                                    string held=Clipboard.GetText();
+                                    if(held!="" && held.Replace("\r","")!=text.Replace("\r","")) break;
+                                    if(held!="" || GetClipboardSequenceNumber()==ours){
+                                        if(old==null)Clipboard.Clear();else Clipboard.SetText(old);
+                                        break;
+                                    }
+                                } catch { }
+                                await Task.Delay(100);
                             }
                         }
                     }
