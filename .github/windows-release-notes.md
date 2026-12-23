@@ -6,6 +6,8 @@
 - **Save minutes** as a Word document or PDF, with six templates.
 - Summaries, tasks and speaker names stay in step with the iPhone app.
 
+Quit FlowVoice with the power button at the bottom left, or from the tray, before running the installer. It is unsigned, so Windows may show a warning.
+
 ## iPhone
 
 Unchanged from the previous release.
