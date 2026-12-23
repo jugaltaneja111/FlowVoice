@@ -52,7 +52,7 @@ sealed partial class Program {
             app.main.Width=app.main.MinWidth;app.main.Height=app.main.MinHeight;
             app.store.Put("appearance","Light");app.Open("Home");app.Settle(300);app.Picture(app.main,Path.Combine(folder,"Small-Home.png"));
             app.bar.Show();
-            app.Picture(app.bar,Path.Combine(folder,"Bar-idle.png"));app.hover=true;app.Draw();app.Hint("Dictate",app.hotkey);app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
+            app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-idle.png"));app.hover=true;app.Draw();app.Hint("Dictate",app.hotkey);app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
             app.hover=false;app.Notify("Learned Nemotron");app.offerCopy=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-notice.png"));
             app.exiting=true;app.store.Dispose();app.tray.Dispose();
             return 0;
