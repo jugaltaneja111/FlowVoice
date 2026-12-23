@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -134,11 +135,18 @@ sealed partial class Program {
         words.Children.Add(new TextBlock{Text=label,FontSize=12.5,Foreground=muted,TextTrimming=TextTrimming.CharacterEllipsis});
         row.Children.Add(words);var card=Card(row);card.Margin=new Thickness(0);return card;
     }
+    static int Words(string text)=>text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length;
+    double Length(string id)=>double.TryParse(store.Get("seconds:"+id),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double s)?s:0;
+    // Words per minute, or null when no dictation has a length.
+    internal static int? Pace(IEnumerable<(int Words,double Seconds)> entries){
+        int words=0;double seconds=0;
+        foreach(var e in entries)if(double.IsFinite(e.Seconds) && e.Seconds>0){words+=e.Words;seconds+=e.Seconds;}
+        return seconds>0?(int)Math.Round(words/(seconds/60),MidpointRounding.AwayFromZero):null;
+    }
     void History(bool notes) {
         bool scratch=page=="Scratchpad";
         var ids=store.Entries(scratch).Where(id=>id.EndsWith("-note")==notes).ToArray();
         var entries=ids.Select(id=>(id,date:new DateTime(long.Parse(id.Split('-')[1]),DateTimeKind.Utc).ToLocalTime(),body:store.Get(id))).ToArray();
-        static int Words(string text)=>text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Length;
         var today=entries.Where(x=>x.date.Date==DateTime.Today).ToArray();
         var route=Route.Read(store);
         var side=Row();
@@ -159,9 +167,14 @@ sealed partial class Program {
         Title(scratch?"Scratchpad":notes?"Notetaker":"Dictation","",side);
         Hero(notes,scratch);
         string unit=notes || scratch?"Notes":"Dictations";
+        // Same sum as on iPhone: all words over all speaking time. Dictations without a saved length are left out.
+        FrameworkElement PaceTile(){
+            var tile=Stat(Pace(entries.Select(x=>(Words(x.body),Length(x.id))))?.ToString("N0")??"–","Avg WPM","\uEC4A");
+            tile.ToolTip="Average words per minute, including pauses. Dictations saved without a length are left out.";return tile;
+        }
         var stats=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Margin=new Thickness(-5,0,-5,0)};
         foreach(var stat in new[]{Stat(today.Sum(x=>Words(x.body)).ToString("N0"),"Words today","\uE8D2"),Stat(today.Length.ToString("N0"),unit+" today",notes?"\uE70B":scratch?"\uE70F":"\uE720"),
-            Stat(entries.Where(x=>x.date.Date>DateTime.Today.AddDays(-7)).Sum(x=>Words(x.body)).ToString("N0"),"Words in 7 days","\uE787")}){stat.Margin=new Thickness(5,0,5,0);stats.Children.Add(stat);}
+            Stat(entries.Where(x=>x.date.Date>DateTime.Today.AddDays(-7)).Sum(x=>Words(x.body)).ToString("N0"),"Words in 7 days","\uE787")}.Concat(notes || scratch?[]:[PaceTile()])){stat.Margin=new Thickness(5,0,5,0);stats.Children.Add(stat);}
         content.Children.Add(stats);
         if(!scratch && last!="" && lastWasNote==notes && !entries.Any(x=>x.body==last)){
             var recent=new DockPanel();var copy=IconButton("\uE8C8","Copy",()=>Copy(last));DockPanel.SetDock(copy,Dock.Right);recent.Children.Add(copy);
@@ -203,7 +216,7 @@ sealed partial class Program {
                     var body=Text(item.body,15,ink);body.LineHeight=22;body.Margin=new Thickness(0,0,8,4);
                     body.Cursor=System.Windows.Input.Cursors.Hand;body.ToolTip="Edit & rewrite";body.MouseLeftButtonUp+=(_,_)=>EditText(item.id,item.body,scratch);
                     words.Children.Add(body);int size=Words(item.body);
-                    words.Children.Add(new TextBlock{Text=item.date.ToString("HH:mm")+"  ·  "+size.ToString("N0")+(size==1?" word":" words"),FontSize=12.5,Foreground=muted});
+                    words.Children.Add(new TextBlock{Text=item.date.ToString("HH:mm")+"  ·  "+size.ToString("N0")+(size==1?" word":" words")+(!scratch && Pace([(size,Length(item.id))]) is {} pace?"  ·  "+pace.ToString("N0")+" WPM":""),FontSize=12.5,Foreground=muted});
                     row.Children.Add(words);list.Children.Add(row);
                 }
             }

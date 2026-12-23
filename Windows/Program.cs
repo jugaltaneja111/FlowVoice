@@ -24,6 +24,7 @@ sealed partial class Program : Application {
                 using var logo=TrayLogo();
                 if(!Desktop.Browser("brave") || !Desktop.Browser("ChatGPT") || Desktop.Browser("notepad") ||
                    !Desktop.SafeText("Line one\nLine two") || Desktop.SafeText("bad\0text"))return 5;
+                if(Pace([(90,40),(500,0),(36,double.NaN),(10,-1)])!=135 || Pace([(500,0)])!=null)return 15;
                 if(logo.Width<16 || Chord.Read("6:68").ToString()!="Ctrl + Shift + D" || new Chord(0,65).Valid || Chord.Read("bad")!=Chord.Default)return 4;
                 if(!Chord.Default.Held(k=>k is 16 or 17 or 68) ||
                    Chord.Default.Held(k=>k!=68) || Chord.Default.Held(k=>k!=16) ||

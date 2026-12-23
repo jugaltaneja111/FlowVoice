@@ -65,7 +65,7 @@ sealed partial class Program {
         string[] said=["Please send the revised draft to the team before lunch. I'll review the numbers tonight and we can close it tomorrow.",
             "Kal ki meeting 11 baje rakh lete hain, client bhi join karega.","Remind me to call the bank about the pending transfer.",
             "The invoice is ready. Could you check the GST split once before we issue it?","Thanks, that works for me. See you at five."];
-        for(int i=0;i<said.Length;i++)store.Put("entry-"+DateTime.UtcNow.AddMinutes(-9-i*47-(i>2?1440:0)).Ticks+"-dict",said[i]);
+        for(int i=0;i<said.Length;i++){string id="entry-"+DateTime.UtcNow.AddMinutes(-9-i*47-(i>2?1440:0)).Ticks+"-dict";store.Put(id,said[i]);if(i<4)store.Put("seconds:"+id,(4.5+i).ToString(System.Globalization.CultureInfo.InvariantCulture));}
         store.Put("entry-"+DateTime.UtcNow.AddMinutes(-70).Ticks+"-note","Me: Let's start with the launch plan.\nOthers: The design is ready. We need two more days for testing.\nMe: Then Friday works.");
         SampleMeeting();
         store.SaveText("Ideas for the workshop: short demos, one worksheet, questions at the end.",null,"Natural",true);
