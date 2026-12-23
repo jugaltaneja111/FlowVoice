@@ -251,9 +251,12 @@ static class Desktop {
     static async Task Pasted(nint window,Editor original,string text,string? earlier){
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
-        Trace="start "+(earlier==null?"unreadable":"readable");void Note(string what)=>Trace+=" · "+clock.ElapsedMilliseconds+" "+what;
+        string seen="";Trace="start "+(earlier==null?"unreadable":"readable");
+        void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
         await Task.Delay(300);
-        while(clock.ElapsedMilliseconds<4000){
+        long changed=0;
+        // A large page took almost five seconds in tests.
+        while(clock.ElapsedMilliseconds<8000){
             string? now=earlier==null?null:Read(window,original);
             if(now!=null && now!=earlier && Bare(now).Contains(wanted)){Note("shown");await Task.Delay(100);return;}
             // Nothing more to wait for if the field was never readable, or the person or the page has moved on.
@@ -262,6 +265,9 @@ static class Desktop {
             Note(now!=null?now==earlier?"same":"changed":other==null?"unsure":"elsewhere");
             if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last))return;
             last=other;
+            // The app took the text but shows it differently, for example with its own formatting.
+            if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
+            if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return;
             await Task.Delay(100);
         }
     }
