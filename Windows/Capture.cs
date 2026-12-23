@@ -24,9 +24,11 @@ sealed class Capture : IDisposable {
     internal int Remaining=>parts.Count;
     // Who said what in the parts already transcribed. Times count from the start of the recording.
     internal readonly List<Turn> Turns=new();
-    internal void Keep(IEnumerable<Turn> heard){
+    internal readonly List<Voice> Voices=new();
+    internal void Keep(IEnumerable<Turn> heard,IEnumerable<Voice>? voices=null){
         double offset=(double)transcripts.Count*partSize/format.AverageBytesPerSecond;
-        foreach(var t in heard)Turns.Add(t with{Start=t.Start+offset,End=t.End+offset});
+        foreach(var t in heard)Turns.Add(t with{Start=t.Start+offset,End=t.End+offset,Words=t.Words?.Select(w=>w with{Start=w.Start+offset,End=w.End+offset}).ToArray()});
+        foreach(var v in voices??[])Voices.Add(v with{Start=v.Start+offset,End=v.End+offset});
     }
 
     internal Capture(WaveFormat format,int seconds) {

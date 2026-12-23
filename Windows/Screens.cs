@@ -46,6 +46,8 @@ sealed partial class Program {
                 });
                 Next("Ask");app.Ask("Delete this dictation?","This can't be undone.","Delete",risky:true);
                 app.Open("Home");Next("Minutes");app.MinutesWindow(talk);
+                Next("Again");app.AgainWindow(talk);
+                Next("Start");app.Ask("Start Notetaker","Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.\n\nGet everyone's consent. "+app.MeetingTerms(true),"Start recording",extra:new CheckBox{Content="I'm only listening. Leave out my microphone",IsChecked=true,Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=app.ink});
                 Next("Task");app.TaskWindow(talk,app.store.Detail(talk)!.Actions[0]);
                 Next("Edit");app.EditText(app.store.Entries().First(),said0,false);
             }

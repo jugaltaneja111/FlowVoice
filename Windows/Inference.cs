@@ -80,6 +80,20 @@ static class Inference {
         var r=engine.GetResult(stream);
         return (r.Text.Trim(),r.Timestamps?.Select(t=>t-Lead).ToArray(),r.Tokens);
     }
+    static List<Voice> Tell(OfflineSpeakerDiarization changes,SpeakerEmbeddingExtractor voice,byte[] audio){
+        using var wav=new WaveFileReader(new MemoryStream(audio));
+        var pcm=new byte[wav.Length];wav.ReadExactly(pcm,0,pcm.Length);
+        var floats=new float[pcm.Length/2];for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,2*i)/32768f;
+        var found=new List<Voice>();
+        if(floats.All(x=>x==0))return found;
+        foreach(var s in changes.Process(floats).OrderBy(s=>s.Start)){
+            int from=Math.Clamp((int)(s.Start*16000),0,floats.Length),to=Math.Clamp((int)(s.End*16000),from,floats.Length);
+            using var stream=voice.CreateStream();
+            stream.AcceptWaveform(16000,floats[from..to]);stream.InputFinished();
+            found.Add(new(s.Start,s.End,voice.IsReady(stream)?voice.Compute(stream):[]));
+        }
+        return found;
+    }
     internal static async Task<int> Worker(string id,bool gpu){
         try{
             using var input=new StreamReader(Console.OpenStandardInput(),Encoding.UTF8);
@@ -95,6 +109,7 @@ static class Inference {
             }
             WhisperFactory? whisper=null;OfflineRecognizer? parakeet=null;OnlineRecognizer? nemotron=null;
             LLamaWeights? weights=null;ModelParams? options=null;
+            OfflineSpeakerDiarization? changes=null;SpeakerEmbeddingExtractor? voice=null;
             if(model==Model.Whisper || model==Model.Hinglish)whisper=WhisperFactory.FromPath(model.PathAt(0));
             else if(model==Model.Parakeet){
                 var config=new OfflineRecognizerConfig();
@@ -116,6 +131,16 @@ static class Inference {
                 config.ModelConfig.NumThreads=Model.Threads;config.ModelConfig.Provider="cpu";
                 config.DecodingMethod="greedy_search";
                 nemotron=new OnlineRecognizer(config);
+            }else if(model.Id=="Voices"){
+                var config=new OfflineSpeakerDiarizationConfig();
+                config.Segmentation.Pyannote.Model=model.PathAt(0);config.Segmentation.NumThreads=Model.Threads;
+                config.Embedding.Model=model.PathAt(1);config.Embedding.NumThreads=Model.Threads;
+                config.Clustering.NumClusters=-1;config.Clustering.Threshold=.5f;
+                config.MinDurationOn=.2f;config.MinDurationOff=.3f;
+                changes=new OfflineSpeakerDiarization(config);
+                var describe=new SpeakerEmbeddingExtractorConfig();
+                describe.Model=model.PathAt(1);describe.NumThreads=Model.Threads;
+                voice=new SpeakerEmbeddingExtractor(describe);
             }else{
                 LLama.Native.NativeLibraryConfig.All.WithCuda(false).WithVulkan(gpu).WithAutoFallback(true);
                 options=new ModelParams(model.PathAt(0)){ContextSize=4096,GpuLayerCount=gpu?99:0,Threads=Model.Threads};
@@ -124,6 +149,9 @@ static class Inference {
             while(await input.ReadLineAsync() is string line){
                 var req=JsonSerializer.Deserialize<InferenceRequest>(line)!;
                 var result=new StringBuilder();
+                if(changes!=null && voice!=null){
+                    await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(JsonSerializer.Serialize(Tell(changes,voice,req.Audio!))));continue;
+                }
                 var heard=new List<Segment>();
                 if(whisper!=null){
                     var builder=whisper.CreateBuilder().WithThreads(Model.Threads).WithLanguage(req.Language==""?"auto":req.Language);

@@ -115,9 +115,9 @@ sealed partial class Program {
         var typing=Section("Typing");
         Option(typing,"paste","Paste into web editors and terminals","Uses the clipboard for a moment, then restores its text. Turn off to type only.","yes");
         Option(typing,"learn","Learn from my corrections","After a dictation, FlowVoice reads that text field on this PC for up to a minute and adds words you fix to your Dictionary. The text is not saved or sent. Password fields and terminals are skipped.","yes",()=>{if(!Learning)StopWatching();});
-        var notes=Section("Meeting notes","Records everything that plays on your default output. Use headphones to avoid echo. Dictation uses only the microphone.");
+        var notes=Section("Meeting notes","Records everything that plays on your default output. Without headphones, sound your microphone picks up from the speakers is removed. Dictation uses only the microphone.");
         Option(notes,"system-audio","Record what plays on this PC","","yes");
-        Option(notes,"speakers","Label Me and Others","Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.","yes");
+        Option(notes,"speakers","Label who is speaking","Calls show you as Me and the others as Speaker 1, Speaker 2 and so on. Voices are told apart on this PC. Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.","yes");
         Option(notes,"keep-audio","Keep recordings","Stored on this PC to play back later, about 29 MB an hour. They never sync. Turning this off keeps earlier ones.","yes");
         Option(notes,"auto-summary","Write a summary automatically",VoiceEdit.Provider(store) switch{"Qwen"=>"Uses Qwen on this PC.",""=>"Needs Qwen, or OpenAI or Groq as your cleanup service in Speech.",var name=>"Sends the transcript to "+name+", your cleanup service. Charges may apply."},"yes");
         var tongue=Line(notes,"Summary language","",Menu(["English","Same as the meeting"],store.Get("summary-language","English")));

@@ -19,7 +19,12 @@ Notetaker records a call or imports an audio or video file of up to 2 hours. Eac
 - **Playback.** Click a time in the transcript to listen from there. Recordings stay on this PC, take about 29 MB an hour and never sync. Turn off Keep recordings in Settings → Privacy, or delete one recording from the meeting's menu.
 - **Minutes.** Choose a template, edit the text, then save a Word document, print, or save a PDF with Microsoft Print to PDF.
 
-Calls are labelled Me and Others. Imported files and microphone-only recordings have one label, because speakers are not told apart yet. Click a label to rename it. Text, summary and tasks sync with the iPhone app.
+Calls show you as Me and everyone else as Speaker 1, Speaker 2 and so on. Imported files number every voice. Voices are told apart on this PC, and labels can still be wrong, above all when people talk at once or say very little. Click a label to rename it.
+
+Without headphones, the microphone also hears the call. FlowVoice removes that sound before transcribing, so it is not written down as yours. Words you say while others are talking can be lost with it, so headphones still give the best result. If you only want to follow a call, tick "I'm only listening" when you start. Your microphone is then left out of the recording.
+
+The menu on a meeting page can also transcribe a kept recording again, with the number of people if you know it, and save the recording as M4A or WAV.
+ Text, summary and tasks sync with the iPhone app.
 
 ## Compare engines with your own voice
 

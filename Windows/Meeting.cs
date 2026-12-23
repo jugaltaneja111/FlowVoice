@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Diagnostics;
+using System.Linq;
 using System.Security.Cryptography;
 using NAudio.Wave;
 
@@ -33,7 +34,7 @@ sealed partial class Store {
         using var cmd=db.CreateCommand();
         cmd.CommandText="DELETE FROM meeting";
         cmd.ExecuteNonQuery();
-        Put("meeting-title","");
+        Put("meeting-title","");Put("meeting-again","");Put("meeting-people","");
     }
 }
 
@@ -49,9 +50,10 @@ sealed class Meeting : IDisposable {
     volatile bool closed;
     internal bool SystemSound=>output!=null;
     internal string Failure {get;private set;}="";
-    readonly bool split;
-    internal Meeting(bool sound,bool split,Store journal,Action fault){
-        this.journal=journal;this.split=sound && split;
+    readonly bool split,listen;
+    // When only listening, the microphone keeps the time but none of its sound is stored.
+    internal Meeting(bool sound,bool split,Store journal,Action fault,bool listen=false){
+        this.journal=journal;this.listen=sound && listen;this.split=sound && split;
         // Recordings made before 0.6 have no marker and are mono.
         journal.Put("meeting-channels",this.split?"2":"1");
         if(!sound)return;
@@ -94,6 +96,7 @@ sealed class Meeting : IDisposable {
     }
     bool Commit(int length){
         var data=voice.GetBuffer();
+        if(listen)Array.Clear(data,0,length);
         var mixed=new byte[split?length*2:length];
         lock(ring){
             for(int i=0;i<length;i+=2){
@@ -159,9 +162,14 @@ sealed class Meeting : IDisposable {
     internal static void Check(){
         CheckRestart();
         CheckMix(false);CheckMix(true);
+        using var db=new Store(true);
+        using(var quiet=new Meeting(db,true,true)){var loud=new byte[40000];Array.Fill(loud,(byte)9);quiet.Append(loud,loud.Length);
+            using var kept=db.ReadMeeting();
+            kept.Finish((wav,_)=>{if(wav.Skip(44).Any(b=>b!=0))throw new Exception("Listening only");return System.Threading.Tasks.Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();
+            if(kept.Length!=64000)throw new Exception("Listening length");}
     }
     // The playback device is absent in checks, so set the layout directly.
-    Meeting(Store journal,bool split){this.journal=journal;this.split=split;journal.Put("meeting-channels",split?"2":"1");}
+    Meeting(Store journal,bool split,bool listen=false){this.journal=journal;this.split=split;this.listen=listen;journal.Put("meeting-channels",split?"2":"1");}
     static void CheckMix(bool split){
         using var db=new Store(true);
         using var test=new Meeting(db,split);

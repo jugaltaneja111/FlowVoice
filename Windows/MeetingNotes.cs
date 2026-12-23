@@ -177,6 +177,21 @@ sealed partial class Store {
         cmd.Parameters.AddWithValue("$k",key);cmd.Parameters.AddWithValue("$n",number);
         return cmd.ExecuteScalar() is byte[] v?ProtectedData.Unprotect(v,null,DataProtectionScope.CurrentUser):null;
     }
+    // Puts a kept recording back in line for transcription. Its note is updated, not repeated.
+    internal void Reopen(string key,int people){
+        var ready=new List<byte[]>();
+        using(var kept=new Recording(this,key,false)){
+            var pcm=new byte[960000];int count;
+            while((count=kept.Read(pcm,0,pcm.Length))>0)ready.Add(ProtectedData.Protect(pcm.AsSpan(0,count).ToArray(),null,DataProtectionScope.CurrentUser));
+        }
+        if(ready.Count==0)throw new InvalidOperationException("The recording is empty.");
+        Together(()=>{
+            Put("meeting-channels","1");Put("meeting-again",key);Put("meeting-people",people>0?people.ToString():"");
+            foreach(var block in ready){
+                using var add=db.CreateCommand();add.CommandText="INSERT INTO meeting(pcm) VALUES($p)";add.Parameters.AddWithValue("$p",block);add.ExecuteNonQuery();
+            }
+        });
+    }
     internal void ForgetAudio(string key){
         using var cmd=db.CreateCommand();cmd.CommandText="DELETE FROM audio WHERE k=$k";cmd.Parameters.AddWithValue("$k",key);cmd.ExecuteNonQuery();
     }
@@ -241,6 +256,13 @@ sealed class Recording : IWaveProvider, IDisposable {
             }
             return done;
         }
+    }
+    // Saves a copy anyone can open, for another app or person.
+    internal static void Export(Store store,string key,string path){
+        using var kept=new Recording(store,key,false);
+        if(path.EndsWith(".wav",StringComparison.OrdinalIgnoreCase)){WaveFileWriter.CreateWaveFile(path,kept);return;}
+        NAudio.MediaFoundation.MediaFoundationApi.Startup();
+        MediaFoundationEncoder.EncodeToAac(new WdlResamplingSampleProvider(kept.ToSampleProvider(),44100).ToWaveProvider16(),path,96000);
     }
     internal double Position{get{lock(gate)return Math.Max(0,(Math.Max(0,number)*(double)Store.AudioBlock+at)/16000-(Playing?.25:0));}}
     internal void Seek(double seconds){
@@ -422,6 +444,20 @@ static class MeetingSummary {
                 Loud();Need(Math.Abs(Loud()-9268)<900 && Math.Abs(play.Position-1)<.01,"sound");
                 play.Seek(11);Loud();Need(Math.Abs(play.Position-11.5)<.01 && Math.Abs(Loud()-9268)<900,"seek");
                 Loud();Loud();Need(Loud()==0,"end");
+                foreach(string kind in new[]{".wav",".m4a"}){
+                    string saved=Path.ChangeExtension(file,".copy"+kind);
+                    try{
+                        Recording.Export(db,key,saved);
+                        using(var made=new AudioFileReader(saved)){
+                            Need(Math.Abs(made.TotalTime.TotalSeconds-12)<.3,"exported length "+kind);
+                            var some=new float[made.WaveFormat.SampleRate*made.WaveFormat.Channels*2];int n=made.Read(some,0,some.Length);
+                            Need(n>0 && Math.Abs(Math.Sqrt(some.Skip(n/2).Take(n/2).Average(v=>v*v))-.283)<.04,"exported sound "+kind);
+                        }
+                    }finally{File.Delete(saved);}
+                }
+                db.Reopen(key,3);
+                using(var clip=db.ReadMeeting())Need(Math.Abs(clip.Seconds-12)<.1 && db.Get("meeting-again")==key && db.Get("meeting-people")=="3" && db.AudioBlocks(key)==2,"again");
+                db.ForgetMeeting();Need(db.Get("meeting-again")=="" && db.AudioBlocks(key)==2,"again done");
                 db.Remove(key);Need(db.AudioBlocks(key)==0 && db.Get("detail:"+key)=="","removed");
             }
             // The format iPhones record in.

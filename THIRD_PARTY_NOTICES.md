@@ -51,3 +51,10 @@ PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS 
 FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+## Speaker labels on Windows
+
+The Windows installer includes two models that tell voices apart:
+
+- [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0), converted by [sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0). MIT License. Copyright (c) 2022 CNRS. The licence text is the MIT text above.
+- [CAM++ from 3D-Speaker](https://github.com/modelscope/3D-Speaker), converted by [sherpa-onnx](https://huggingface.co/csukuangfj/speaker-embedding-models). [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).

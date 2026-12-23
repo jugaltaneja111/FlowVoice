@@ -28,3 +28,6 @@ Packages/FlowVoiceCore/.swiftpm/
 # Python
 __pycache__/
 *.pyc
+
+# Speaker models, downloaded when building
+Windows/Voices/

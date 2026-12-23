@@ -39,10 +39,15 @@ sealed partial class Program {
 
     // MARK: Saving and summarising
     // Called when a transcript is ready. The transcript is stored first, so nothing after it can lose it.
-    async Task<string> SaveNote(List<Turn> turns,double seconds){
+    async Task<string> SaveNote(List<Turn> turns,List<Voice> voices,double seconds){
+        if(voices.Count>0){int.TryParse(store.Get("meeting-people"),out int people);turns=await Task.Run(()=>Voices.Label(turns,voices,people));}
+        List<MeetingLine> Lines()=>turns.Select(t=>new MeetingLine{SpeakerLabel=t.Speaker,Text=Writing.Format(store,t.Text,"Natural"),StartTime=Math.Round(t.Start,2),EndTime=Math.Round(t.End,2)}).ToList();
+        // A second transcription replaces the first. The name, tasks and recording stay.
+        string again=store.Get("meeting-again");
+        if(again!="" && store.ChangeMeeting(again,d=>d.Segments=Lines()))return again;
         string key=Store.MeetingKey(),name=store.Get("meeting-title"),code=SpeechOptions.Read(store).Language;
         var detail=new MeetingDetail{Title=name!=""?name:MeetingSummary.Untitled+DateTime.Now.ToString("d MMM, HH:mm"),Duration=seconds,Language=code is "hin" or "hi"?"hi-IN":code is "eng" or "en" or ""?"en-IN":code,
-            Segments=turns.Select(t=>new MeetingLine{SpeakerLabel=t.Speaker,Text=Writing.Format(store,t.Text,"Natural"),StartTime=Math.Round(t.Start,2),EndTime=Math.Round(t.End,2)}).ToList()};
+            Segments=Lines()};
         store.SaveMeeting(key,detail);
         if(KeepRecordings){
             phase="Saving the recording…";Draw();
@@ -102,6 +107,40 @@ sealed partial class Program {
         Recover();SubmitClip();
     }
 
+    // MARK: Using a kept recording again
+    void AgainWindow(string key){
+        if(busy || Waiting || mic!=null || benchmarking || summing!=""){Tell("Finish the current task first.");return;}
+        if(store.Get("save","yes")!="yes"){Tell("Turn on history in Settings → Privacy first.");return;}
+        if(!Route.Read(store).Available(store.Get("key"))){Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
+        if(store.HasMeeting()){Recover();Open("Notetaker");return;}
+        bool go=false;int people=0;
+        var body=new StackPanel();var w=Editor("Transcribe again",body);w.Height=430;w.Width=520;
+        body.Children.Add(Text("This replaces the transcript and names each voice Speaker 1, Speaker 2 and so on. Names you gave speakers and edits to the transcript are lost. The meeting name, your tasks and the recording stay."+(AutoSummary?" The summary is written again.":""),14,muted));
+        var count=Choice(body,"How many people spoke?",["Find out automatically","2","3","4","5","6","7","8"],"Find out automatically");
+        body.Children.Add(Text(Route.Read(store).Cloud?"The recording goes to ElevenLabs again, which charges for it.":"Transcription stays on this PC.",13,muted));
+        var start=Btn("Transcribe again",()=>{go=true;int.TryParse((string)count.SelectedItem,out people);w.Close();},true);start.HorizontalAlignment=HorizontalAlignment.Left;body.Children.Add(start);
+        PresentNow(w);
+        if(go)Again(key,people);
+    }
+    async void Again(string key,int people){
+        StopWatching();ClosePlayer();busy=true;note=true;scratchCapture=editCapture=false;phase="Reading the recording…";notice="";Draw();Render();
+        string issue="";
+        try{await Task.Run(()=>{using var db=new Store();db.Reopen(key,people);});}
+        catch{issue="Could not read the recording. Check free space";}
+        finally{busy=false;}
+        if(exiting)return;
+        if(issue!=""){Notify(issue);Render();return;}
+        Recover();SubmitClip();
+    }
+    async void SaveRecording(string key,string title,DateTime date){
+        string name=string.Join(" ",((title==""?"Meeting":title)+" "+date.ToString("d MMM yyyy")).Split(Path.GetInvalidFileNameChars(),StringSplitOptions.RemoveEmptyEntries)).Trim();
+        var save=new Microsoft.Win32.SaveFileDialog{Filter="M4A audio, small file|*.m4a|WAV audio, largest file|*.wav",FileName=name.Length>90?name[..90]:name};
+        if(save.ShowDialog(main)!=true)return;
+        Notify("Saving the recording…");
+        try{await Task.Run(()=>{using var db=new Store();Recording.Export(db,key,save.FileName);});if(!exiting)Notify("Recording saved");}
+        catch{if(!exiting)Tell("Could not save there. Close the file if it is open, choose another folder, or try WAV.");}
+    }
+
     // MARK: Page
     FrameworkElement MeetingRow(string key,MeetingDetail d){
         var row=new DockPanel{Margin=new Thickness(16,13,9,13),Background=Brushes.Transparent,Cursor=System.Windows.Input.Cursors.Hand};
@@ -134,6 +173,8 @@ sealed partial class Program {
         bool heard=store.AudioBlocks(key)>0;
         Item("Rename meeting",()=>OneLine("Rename meeting","Name",d.Title,value=>store.ChangeMeeting(key,x=>x.Title=value)));
         Item("Copy everything",()=>Copy(store.Detail(key)?.PlainText()??""));
+        if(heard)Item("Transcribe again…",()=>AgainWindow(key));
+        if(heard)Item("Save recording…",()=>SaveRecording(key,d.Title,When(key)));
         if(heard)Item("Delete recording only",()=>{
             if(!Ask("Delete the recording?","The transcript and summary stay. The audio on this PC can't be brought back.","Delete",risky:true))return;
             ClosePlayer();store.ForgetAudio(key);Render();});

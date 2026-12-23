@@ -181,11 +181,12 @@ sealed partial class Program {
     CheckBox Switch(Panel panel,string label,string hint,bool value)=>Line(panel,label,hint,new CheckBox{IsChecked=value});
 
     // Questions and messages in the app's own style. Escape always means no.
-    bool Ask(string title,string message,string yes,bool risky=false,string no="Cancel"){
+    bool Ask(string title,string message,string yes,bool risky=false,string no="Cancel",UIElement? extra=null){
         bool answer=false;
         var body=new StackPanel{Margin=new Thickness(24,20,20,18)};
         var head=Text(title,18,ink,true);head.Margin=new Thickness(0,0,4,6);body.Children.Add(head);
         var words=Text(message,14,muted);words.Margin=new Thickness(0,0,4,18);words.LineHeight=20;body.Children.Add(words);
+        if(extra!=null)body.Children.Add(extra);
         bool owned=main.IsVisible && main.WindowState!=WindowState.Minimized;
         var w=new Window{Title="FlowVoice",WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ResizeMode=ResizeMode.NoResize,
             SizeToContent=SizeToContent.Height,Width=470,ShowInTaskbar=!owned,Topmost=!owned,FontFamily=main.FontFamily,

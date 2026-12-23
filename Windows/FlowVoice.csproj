@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <Version>0.11.0</Version>
+    <Version>0.12.0</Version>
     <ApplicationIcon>FlowVoice.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
@@ -21,6 +21,17 @@
     <PackageReference Include="LLamaSharp.Backend.Vulkan" Version="0.30.0" />
     <Resource Include="../FlowVoice/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png" Link="Icon.png"/>
   </ItemGroup>
+  <!-- Speaker labels. Downloaded once when building, checked, and shipped with the app. -->
+  <ItemGroup>
+    <None Include="Voices\segmentation.onnx" Link="Voices\segmentation.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <None Include="Voices\voice.onnx" Link="Voices\voice.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+  <Target Name="GetVoices" BeforeTargets="PrepareForBuild">
+    <DownloadFile Condition="!Exists('Voices\segmentation.onnx')" Retries="4" SourceUrl="https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/9403a6902bb58e3d5ae8c7e77c3422de279db2e0/model.onnx" DestinationFolder="Voices" DestinationFileName="segmentation.onnx"/>
+    <DownloadFile Condition="!Exists('Voices\voice.onnx')" Retries="4" SourceUrl="https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx" DestinationFolder="Voices" DestinationFileName="voice.onnx"/>
+    <VerifyFileHash File="Voices\segmentation.onnx" Hash="220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"/>
+    <VerifyFileHash File="Voices\voice.onnx" Hash="53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"/>
+  </Target>
   <Target Name="CreateFlowVoiceIcon" BeforeTargets="PrepareForBuild">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\MakeIcon.ps1&quot;"/>
   </Target>

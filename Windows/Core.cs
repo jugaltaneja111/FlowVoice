@@ -22,7 +22,8 @@ sealed record SpeechOptions(string Region,string Model,string Language) {
     internal static SpeechOptions Read(Store s)=>new(s.Get("region","Global"),s.Get("scribe","scribe_v3"),s.Get("language"));
 }
 
-sealed record Segment(double Start,double End,string Text);
+sealed record Word(double Start,double End,string Text);
+sealed record Segment(double Start,double End,string Text,Word[]? Words=null);
 sealed record Heard(string Text,Segment[] Segments);
 
 static class Core {
@@ -102,6 +103,8 @@ static class Core {
     internal static async Task<Heard> Transcribe(byte[] audio,string key,SpeechOptions speech,string[] terms,CancellationToken token) {
         using var body=new MultipartFormDataContent();
         body.Add(new StringContent(speech.Model),"model_id");
+        // Notes such as [laughs] are not something anyone said.
+        body.Add(new StringContent("false"),"tag_audio_events");
         if(speech.Language!="")body.Add(new StringContent(speech.Language),"language_code");
         foreach(string term in terms)body.Add(new StringContent(term),"keyterms");
         var file=new ByteArrayContent(audio);
@@ -118,17 +121,23 @@ static class Core {
     internal static Segment[] Group(IEnumerable<(double Start,double End,string Text)> words) {
         var result=new List<Segment>();
         var text=new StringBuilder();double start=0,end=0;
+        var whole=new List<Word>();bool gap=true;
         void Close(){
             string t=text.ToString().Trim();
-            if(t!="")result.Add(new(start,end,t));
-            text.Clear();
+            if(t!="")result.Add(new(start,end,t,whole.ToArray()));
+            text.Clear();whole.Clear();gap=true;
         }
         foreach(var w in words) {
             bool blank=string.IsNullOrWhiteSpace(w.Text);
             if(text.Length>0 && !blank && (w.Start-end>.8 || (Regex.IsMatch(text.ToString(),@"[.!?।]\s*$") && w.Start-end>.25)))Close();
             if(text.Length==0){if(blank)continue;start=w.Start;}
             text.Append(w.Text);
-            if(!blank)end=Math.Max(start,w.End);
+            if(blank){gap=true;continue;}
+            end=Math.Max(start,w.End);
+            // Engines give words, or parts of words. A space starts the next word.
+            if(gap || char.IsWhiteSpace(w.Text[0]) || whole.Count==0)whole.Add(new(w.Start,Math.Max(w.Start,w.End),w.Text.Trim()));
+            else whole[^1]=whole[^1] with{End=Math.Max(whole[^1].End,w.End),Text=whole[^1].Text+w.Text.TrimEnd()};
+            gap=char.IsWhiteSpace(w.Text[^1]);
         }
         Close();
         return result.ToArray();

@@ -26,12 +26,16 @@ sealed record Model(string Id,string Title,string Detail,string Repo,string Revi
         new("tokens.txt",93939,"d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"));
     internal static readonly Model Qwen=new("Qwen","Qwen 3.5 · 4B","Optional editing and translation · Q4_K_M · allow 6 GB free RAM","bartowski/Qwen_Qwen3.5-4B-GGUF","4168f45a16a1290d65a4ec0fa312ae917a4c15d6",
         new Asset("Qwen_Qwen3.5-4B-Q4_K_M.gguf",3013027808,"13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983"));
+    // Comes with the app. Marks where the voice changes (pyannote, MIT) and describes voices (3D-Speaker, Apache 2.0).
+    internal static readonly Model Voices=new("Voices","Speaker labels","","","",
+        new("segmentation.onnx",5992913,"220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"),
+        new("voice.onnx",28281165,"53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"));
     internal static readonly Model[] All=[Nemotron,Hinglish,Parakeet,Whisper,Qwen];
     // Whisper Small is no longer offered. It keeps working where it is already installed.
     internal bool Offered=>this!=Whisper || Ready;
-    internal static Model For(string id)=>All.Single(x=>x.Id==id);
+    internal static Model For(string id)=>id=="Voices"?Voices:All.Single(x=>x.Id==id);
     internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice","Models");
-    internal string Folder=>Path.Combine(Root,Id);
+    internal string Folder=>Id=="Voices"?Path.Combine(AppContext.BaseDirectory,"Voices"):Path.Combine(Root,Id);
     internal string PathAt(int i)=>Path.Combine(Folder,Parts[i].File);
     internal long Size=>Parts.Sum(x=>x.Size);
     internal bool Ready=>Parts.All(x=>new FileInfo(Path.Combine(Folder,x.File)) is {Exists:true} f && f.Length==x.Size);

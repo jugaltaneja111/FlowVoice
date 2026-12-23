@@ -1,11 +1,12 @@
-## Windows 0.11.0 (x64)
+## Windows 0.12.0 (x64)
 
-- **A new look.** The home page greets you by name, with a new banner, colourful figures, your day streak and a cleaner history. Settings has its own menu.
-- **A new floating bar.** Separate buttons for dictation, Notetaker and FlowVoice, with a hint that shows your shortcut.
-- **Your Google name and picture** appear in the app after you sign in.
-- **Start with Windows** and **Always show the floating bar** are in Settings → General.
-- **Safer pasting.** On slow pages, FlowVoice waits until the text has arrived before restoring your clipboard, and tells you if it could not see it arrive.
-- **From 0.10:** meeting summaries with action items, playback, importing recordings, saving minutes as Word or PDF, and average words per minute.
+- **You are no longer blamed for other people's words.** Without headphones, your microphone also hears the call. FlowVoice now removes that sound before transcribing.
+- **Each person gets their own label.** Others is now Speaker 1, Speaker 2 and so on. Voices are told apart on your PC. Click a label to rename it.
+- **I'm only listening.** Tick this when you start a meeting to leave your microphone out.
+- **Transcribe again.** Run an earlier recording through the new version, from the menu on its page.
+- **Save recording.** Save a meeting as M4A or WAV to use elsewhere.
+
+Labels can be wrong when people talk at once. Words you say over someone else can be lost without headphones.
 
 Quit FlowVoice with the power button at the bottom left, or from the tray, before running the installer. It is unsigned, so Windows may show a warning.
 

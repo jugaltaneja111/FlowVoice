@@ -49,7 +49,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -250,7 +250,9 @@ sealed partial class Program : Application {
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Use headphones and choose the same output in your call.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording"))return;
+        CheckBox? listening=playback?new CheckBox{Content="I'm only listening. Leave out my microphone",IsChecked=store.Get("listening")=="yes",Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=ink}:null;
+        if(meeting && !Ask("Start Notetaker",(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;
+        if(listening!=null)store.Put("listening",listening.IsChecked==true?"yes":"no");
         note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -263,7 +265,7 @@ sealed partial class Program : Application {
             if(note){
                 var db=new Store();
                 try {
-                    this.meeting=new Meeting(playback,store.Get("speakers","yes")=="yes",db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})));
+                    this.meeting=new Meeting(playback,store.Get("speakers","yes")=="yes",db,()=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);})),listening?.IsChecked==true);
                     this.meeting.Begin();
                 }catch{db.Dispose();throw;}
             }
@@ -345,8 +347,9 @@ sealed partial class Program : Application {
             double seconds=clip.Seconds;
             string raw=await clip.Finish(async (part,ct)=>{
                 if(!note)return (await route.Recognize(part,apiKey,speech,backup,ct)).Text;
-                var turns=await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct));
-                clip.Keep(turns);return Conversation.Text(turns);
+                var (turns,voices)=await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct),
+                    store.Get("speakers","yes")=="yes" && Voices.Ready?side=>Voices.Find(side,ct):null);
+                clip.Keep(turns,voices);return Conversation.Text(turns);
             },(index,total)=>{
                 phase=total>1?$"Transcribing {index} of {total}":"Transcribing…";Draw();
             },pending.Token);
@@ -370,7 +373,7 @@ sealed partial class Program : Application {
             }
             if(scratchCapture)store.SaveText(last,raw,recordStyle,true);
             else if(store.Get("save","yes")=="yes"){
-                if(note){meetingKey=await SaveNote(clip.Turns,seconds);last=store.Get(meetingKey);}
+                if(note){meetingKey=await SaveNote(clip.Turns,clip.Voices,seconds);last=store.Get(meetingKey);}
                 else store.SaveText(last,raw,recordStyle,false,seconds:seconds);
             }
             if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
