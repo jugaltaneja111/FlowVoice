@@ -240,8 +240,11 @@ static class Desktop {
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);
         await Task.Delay(300);
-        while(clock.ElapsedMilliseconds<(earlier==null?1000:4000)){
-            if(earlier!=null && GetForegroundWindow()==window && Read(window,original) is {} now && now!=earlier && Bare(now).Contains(wanted)){await Task.Delay(100);return;}
+        while(clock.ElapsedMilliseconds<4000){
+            string? now=earlier==null?null:Read(window,original);
+            if(now!=null && now!=earlier && Bare(now).Contains(wanted)){await Task.Delay(100);return;}
+            // The field cannot be read, or the page has moved on to another one. There is nothing more to wait for.
+            if(now==null && clock.ElapsedMilliseconds>=1000)return;
             await Task.Delay(100);
         }
     }
