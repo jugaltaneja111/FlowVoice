@@ -17,10 +17,12 @@ sealed partial class Program {
     Brush purple=>Paint(dark?"#BDADFF":"#593BC7");
     Brush accentFill=>Paint(dark?"#6E52E0":"#593BC7");
     Brush tint=>Paint(dark?"#2B2640":"#EAE5F9");
-    Brush pageFill=>Paint(dark?"#0F0F12":"#F2F2F7");
-    Brush panelFill=>Paint(dark?"#1D1D21":"#FFFFFF");
+    Brush pageFill=>Paint(dark?"#0B0B0E":"#EFEDF6");
+    Brush panelFill=>Paint(dark?"#17171B":"#FFFFFF");
+    Brush cardFill=>Paint(dark?"#1F1F25":"#FBFAFE");
+    Brush hoverFill=>Paint(dark?"#212127":"#F6F4FC");
     Brush fieldFill=>Paint(dark?"#2A2A30":"#F4F4F8");
-    Brush divider=>Paint(dark?"#303037":"#E5E5EC");
+    Brush divider=>Paint(dark?"#2D2D35":"#E8E5F0");
     Brush danger=>Paint(dark?"#FF8A8A":"#C4314B");
 
     const string Space="xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
@@ -133,7 +135,7 @@ sealed partial class Program {
     static readonly FontFamily icons=new("Segoe Fluent Icons, Segoe MDL2 Assets");
     TextBlock Glyph(string code,Brush color,double size=16)=>new(){Text=code,FontFamily=icons,FontSize=size,Foreground=color,
         VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
-    Border Card(UIElement child)=>new(){Background=panelFill,BorderBrush=divider,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),
+    Border Card(UIElement child)=>new(){Background=cardFill,BorderBrush=divider,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),
         Child=child,Padding=new Thickness(14),Margin=new Thickness(0,4,0,12)};
     TextBlock Small(string text)=>Text(text,13,muted,true);
     Border Hairline()=>new(){Height=1,Background=divider,Margin=new Thickness(14,0,14,0),SnapsToDevicePixels=true};

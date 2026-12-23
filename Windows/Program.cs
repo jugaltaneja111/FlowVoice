@@ -54,7 +54,7 @@ sealed partial class Program : Application {
                 var app=new Program(true);
                 app.Render();
                 if(app.nav.Children.Count==0 || app.SignedIn || app.content.Children.Count==0 || app.activeId!=0)return 11;
-                app.TestLogin();app.token="local-ui-test";app.account="test@example.invalid";
+                CheckProfile();app.TestLogin();app.token="local-ui-test";app.account="test@example.invalid";
                 app.view.Content=null;app.main.Content=app.content;app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.Opacity=0;
                 app.main.Show();
                 app.main.WindowState=WindowState.Maximized;
@@ -74,7 +74,7 @@ sealed partial class Program : Application {
                 foreach(string look in new[]{"Dark","Light","System"}){
                     app.store.Put("appearance",look);
                     app.Open("Settings");
-                    foreach(string section in new[]{"Speech","Privacy","Appearance","Account","Shortcuts"}){
+                    foreach(string section in new[]{"Speech","Privacy","General","Account","Shortcuts"}){
                         app.settingsTab=section;app.Render();
                         app.content.Measure(new Size(620,double.PositiveInfinity));
                         if(app.content.Children.Count<3)return 13;
@@ -91,6 +91,7 @@ sealed partial class Program : Application {
         using var mutex=new Mutex(true,@"Local\FlowVoiceDesktopPreview",out var first);
         using var reopen=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FlowVoiceReopen");
         if(!first) {reopen.Set();return 0;}
+        Quiet=args.Contains("--quiet");
         try { return new Program().Run(); }
         catch(Exception e) { MessageBox.Show(e.Message,"FlowVoice"); return 1; }
     }
@@ -98,7 +99,7 @@ sealed partial class Program : Application {
     readonly Store store;
     readonly bool test;
     Program(bool test=false){this.test=test;store=new Store(test);held=dictation;playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
-    readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=880,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+    readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=940,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
     readonly Forms.NotifyIcon tray=new();
@@ -145,13 +146,14 @@ sealed partial class Program : Application {
         main.Icon=new BitmapImage(new Uri("pack://application:,,,/Icon.png"));
         main.FontFamily=new FontFamily("Segoe UI Variable Text, Segoe UI");
         main.SourceInitialized+=(_,_)=>TitleBar(main);
-        var root=new DockPanel();nav.Margin=new Thickness(14,18,14,8);foot.Margin=new Thickness(14,6,14,14);
-        var side=new DockPanel{Width=226};DockPanel.SetDock(side,Dock.Left);root.Children.Add(side);
+        var root=new DockPanel();nav.Margin=new Thickness(12,14,12,8);foot.Margin=new Thickness(12,6,10,12);
+        var side=new DockPanel{Width=218};DockPanel.SetDock(side,Dock.Left);root.Children.Add(side);
         DockPanel.SetDock(foot,Dock.Bottom);side.Children.Add(foot);
         side.Children.Add(Slim(new(){Content=nav}));
         DockPanel.SetDock(actions,Dock.Bottom);
         var body=new DockPanel();body.Children.Add(actions);
-        content.Margin=new Thickness(26,20,26,30);
+        DockPanel.SetDock(subnav,Dock.Left);body.Children.Add(subnav);
+        content.Margin=new Thickness(30,22,30,30);
         view.Content=content;body.Children.Add(Slim(view));
         surface.Child=body;root.Children.Add(surface);
         main.Content=root;
@@ -178,7 +180,7 @@ sealed partial class Program : Application {
         bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
         bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
         bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
-        RestoreLogin();OpenWorkspace();
+        RestoreLogin();OpenWorkspace();LoadProfile();
     }
     void OpenWorkspace(){
         if(exiting)return;
@@ -192,7 +194,9 @@ sealed partial class Program : Application {
         releaseTimer.Tick+=(_,_)=>{if(!held.Chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();}
         foreach(var slot in new[]{dictation,voiceEditing})ApplyShortcut(slot,slot.Chord,false);timer.Start();
-        if(store.HasMeeting()){Recover();Open("Notetaker");}else Open(!Route.Read(store).Available(store.Get("key"))?"Settings":"Home");
+        if(store.HasMeeting()){Recover();Open("Notetaker");}
+        else if(!Route.Read(store).Available(store.Get("key")))Open("Settings");
+        else if(Quiet)Render();else Open("Home");
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}

@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 
 namespace FlowVoice;
@@ -20,16 +21,18 @@ sealed partial class Program {
     string? token, account;
     string syncMessage="";
     bool syncing,hooksReady;
-    sealed record SavedLogin(string Owner,string Email,string Access,string Refresh,long Until);
+    sealed record SavedLogin(string Owner,string Email,string Access,string Refresh,long Until,string Name="",string Picture="");
     SavedLogin? saved;
     const string LoginKey="supabase-session-v1";
     void SaveLogin(JsonElement data){
         var user=data.GetProperty("user");
         string uid=user.GetProperty("id").GetGuid().ToString();
         if(store.Get("workspace-owner",uid)!=uid)throw new UnauthorizedAccessException();
+        var (name,picture)=Person(user);
+        if(name=="" && picture=="" && saved?.Owner==uid)(name,picture)=(saved.Name,saved.Picture);
         var next=new SavedLogin(uid,user.GetProperty("email").GetString()!,
             data.GetProperty("access_token").GetString()!,data.GetProperty("refresh_token").GetString()!,
-            DateTimeOffset.UtcNow.ToUnixTimeSeconds()+data.GetProperty("expires_in").GetInt64());
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds()+data.GetProperty("expires_in").GetInt64(),name,picture);
         if(string.IsNullOrWhiteSpace(next.Email)||string.IsNullOrWhiteSpace(next.Access)||string.IsNullOrWhiteSpace(next.Refresh))throw new IOException();
         store.Put("workspace-owner",uid);
         store.Put(LoginKey,JsonSerializer.Serialize(next));
@@ -66,15 +69,21 @@ sealed partial class Program {
     bool SignedIn=>!string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(account);
     // Signing out ends account features only. Local data and any recording in progress stay available.
     void SignOut(){
-        try{store.Put(LoginKey,"");}catch{syncMessage="Could not sign out. Check disk space and retry.";return;}
+        try{store.Put(LoginKey,"");store.Put("face","");}catch{syncMessage="Could not sign out. Check disk space and retry.";return;}
         if(token!=null)_=Revoke(token);
-        saved=null;token=account=null;
+        saved=null;token=account=null;face=null;
         syncMessage="Signed out. Your data stays on this PC.";
     }
     void CloudPanel(){
         var box=new StackPanel();
-        box.Children.Add(Text(SignedIn?"Your account":"Google account",17,ink,true));
-        box.Children.Add(Text(account??"Optional. FlowVoice works on this PC without an account. Sign in with the same Google account on each device to keep them the same. The first account you use is linked to this PC.",14,muted));
+        if(SignedIn){
+            var who=Row();who.Margin=new Thickness(6,6,6,8);who.Children.Add(Avatar(64));
+            var lines=new StackPanel{Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+            var name=Text(saved?.Name is {Length:>0} full?full:"Your account",19,ink,true);name.Margin=new Thickness(6,0,6,0);lines.Children.Add(name);
+            var mail=Text(account!,14,muted);mail.Margin=new Thickness(6,2,6,0);lines.Children.Add(mail);
+            who.Children.Add(lines);box.Children.Add(who);
+        }else box.Children.Add(Text("Google account",17,ink,true));
+        if(!SignedIn)box.Children.Add(Text("Optional. FlowVoice works on this PC without an account. Sign in with the same Google account on each device to keep them the same. The first account you use is linked to this PC.",14,muted));
         if(syncMessage!="")box.Children.Add(Text(syncMessage,13,muted));
         if(SignedIn)SyncPanel(box);
         else{
@@ -124,7 +133,7 @@ sealed partial class Program {
             res.EnsureSuccessStatusCode();
             using var doc=JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
             if(exiting)return;
-            SaveLogin(doc.RootElement);syncMessage="";done=true;
+            SaveLogin(doc.RootElement);syncMessage="";done=true;LoadProfile();
         }catch(UnauthorizedAccessException){syncMessage="Use the Google account linked to this PC.";}
         catch{token=account=null;syncMessage="Sign-in failed or cancelled. Try again.";}
         finally{syncing=false;if(!exiting && page=="Settings")Render();}

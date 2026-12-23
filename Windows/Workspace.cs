@@ -23,12 +23,10 @@ sealed partial class Program {
         foot.Children.Clear();
         var row=new DockPanel();
         var quit=IconButton("\uE7E8","Quit FlowVoice",Quit);quit.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(quit,Dock.Right);row.Children.Add(quit);
-        var face=new Border{Width=32,Height=32,CornerRadius=new CornerRadius(16),Background=tint,
-            Child=account==null?Glyph("\uE77B",purple,14):new TextBlock{Text=account[..1].ToUpperInvariant(),FontSize=14,FontWeight=FontWeights.SemiBold,Foreground=purple,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
         var words=new StackPanel{Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center};
-        words.Children.Add(new TextBlock{Text=account??"Not signed in",FontSize=12.5,Foreground=ink,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=104});
-        words.Children.Add(new TextBlock{Text="Version "+typeof(Program).Assembly.GetName().Version!.ToString(3),FontSize=11.5,Foreground=muted});
-        var line=Row();line.Children.Add(face);line.Children.Add(words);
+        words.Children.Add(new TextBlock{Text=saved?.Name is {Length:>0} full?full:account??"Not signed in",FontSize=13,FontWeight=FontWeights.SemiBold,Foreground=ink,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=104});
+        words.Children.Add(new TextBlock{Text=saved?.Name is {Length:>0}?account:account==null?"Sign in to sync":"Your account",FontSize=11.5,Foreground=muted,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=104});
+        var line=Row();line.Children.Add(Avatar(34));line.Children.Add(words);
         var profile=Btn("",()=>{page="Settings";settingsTab="Account";Render();});
         profile.Content=line;profile.Background=Brushes.Transparent;profile.Padding=new Thickness(6,6,8,6);profile.Margin=new Thickness(0);profile.HorizontalContentAlignment=HorizontalAlignment.Left;
         profile.ToolTip=account??"Sign in to sync your devices";AutomationProperties.SetName(profile,"Account");
@@ -54,7 +52,8 @@ sealed partial class Program {
         if(page!="Meeting")ClosePlayer();
         ApplyAppearance();wave=null;meter=null;transferLabel=null;
         actions.Child=null;actions.Visibility=Visibility.Collapsed;
-        content.MaxWidth=page is "Settings" or "Style"?760:920;capturing=false;nav.Children.Clear();content.Children.Clear();
+        subnav.Child=null;subnav.Visibility=Visibility.Collapsed;
+        content.MaxWidth=page is "Settings" or "Style"?760:940;capturing=false;nav.Children.Clear();content.Children.Clear();
         var brand=Row();brand.Margin=new Thickness(8,0,0,20);
         brand.Children.Add(new Border{Width=34,Height=34,CornerRadius=new CornerRadius(9),Background=new ImageBrush(main.Icon)});
         brand.Children.Add(new TextBlock{Text="FlowVoice",FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=ink,Margin=new Thickness(11,0,0,2),VerticalAlignment=VerticalAlignment.Center});nav.Children.Add(brand);
@@ -76,7 +75,7 @@ sealed partial class Program {
         if(page=="Meeting"){MeetingPage();return;}
         if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         if(page is "Dictionary" or "Snippets"){Rules(page);return;}
-        if(page=="Settings"){Title("Settings");Preferences();return;}
+        if(page=="Settings"){SettingsMenu();Title(settingsTab);Preferences();return;}
         Title("Style","How your dictations are written.");
         var general=Section("Everywhere","Hinglish writes Hindi in English letters. To do that in every style, use Settings → Speech.");
         var modes=Line(general,"Default style","",Menu(Core.Modes,store.Get("mode","Natural")));
@@ -127,11 +126,14 @@ sealed partial class Program {
         var history=Section("History");
         Option(history,"save","Keep history on this PC","Turning this off keeps earlier entries.","yes");
     }
-    FrameworkElement Stat(string value,string label,string code){
+    // Each figure has its own colour, so the row is easy to scan.
+    FrameworkElement Stat(string value,string label,string code,int hue=0){
+        var (back,fore)=(dark?new[]{("#2E2752","#BDADFF"),("#17324F","#8CC4FF"),("#47243F","#FFA6DA"),("#453018","#FFC683")}:
+            new[]{("#E9E2FF","#5B3BD0"),("#DDEEFF","#1465B4"),("#FFE3F4","#B02A7E"),("#FFEBCF","#9A5700")})[hue%4];
         var row=Row();
-        row.Children.Add(new Border{Width=38,Height=38,CornerRadius=new CornerRadius(11),Background=tint,Child=Glyph(code,purple,16),VerticalAlignment=VerticalAlignment.Center});
+        row.Children.Add(new Border{Width=38,Height=38,CornerRadius=new CornerRadius(11),Background=Paint(back),Child=Glyph(code,Paint(fore),16),VerticalAlignment=VerticalAlignment.Center});
         var words=new StackPanel{Margin=new Thickness(12,0,0,0),VerticalAlignment=VerticalAlignment.Center};
-        words.Children.Add(new TextBlock{Text=value,FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=ink});
+        words.Children.Add(new TextBlock{Text=value,FontSize=23,FontWeight=FontWeights.SemiBold,Foreground=ink,FontFamily=new FontFamily("Segoe UI Variable Display, Segoe UI")});
         words.Children.Add(new TextBlock{Text=label,FontSize=12.5,Foreground=muted,TextTrimming=TextTrimming.CharacterEllipsis});
         row.Children.Add(words);var card=Card(row);card.Margin=new Thickness(0);return card;
     }
@@ -164,17 +166,20 @@ sealed partial class Program {
             if(notes){var import=Btn("Import recording",ImportRecording);import.IsEnabled=!busy && mic==null && !Waiting;side.Children.Add(import);}
             var status=Btn((route.Strict?"Offline · ":"")+route.Engine,()=>Open("Settings"));status.ToolTip="Speech engine";side.Children.Add(status);
         }
-        Title(scratch?"Scratchpad":notes?"Notetaker":"Dictation","",side);
+        bool home=!notes && !scratch;string first=FirstName;
+        Title(scratch?"Scratchpad":notes?"Notetaker":Greeting(DateTime.Now.Hour)+(first==""?"":", "),"",side,home?first:"");
         Hero(notes,scratch);
-        string unit=notes || scratch?"Notes":"Dictations";
         // Same sum as on iPhone: all words over all speaking time. Dictations without a saved length are left out.
         FrameworkElement PaceTile(){
-            var tile=Stat(Pace(entries.Select(x=>(Words(x.body),Length(x.id))))?.ToString("N0")??"–","Avg WPM","\uEC4A");
+            var tile=Stat(Pace(entries.Select(x=>(Words(x.body),Length(x.id))))?.ToString("N0")??"–","Avg WPM","\uEC4A",2);
             tile.ToolTip="Average words per minute, including pauses. Dictations saved without a length are left out.";return tile;
         }
         var stats=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Margin=new Thickness(-5,0,-5,0)};
-        foreach(var stat in new[]{Stat(today.Sum(x=>Words(x.body)).ToString("N0"),"Words today","\uE8D2"),Stat(today.Length.ToString("N0"),unit+" today",notes?"\uE70B":scratch?"\uE70F":"\uE720"),
-            Stat(entries.Where(x=>x.date.Date>DateTime.Today.AddDays(-7)).Sum(x=>Words(x.body)).ToString("N0"),"Words in 7 days","\uE787")}.Concat(notes || scratch?[]:[PaceTile()])){stat.Margin=new Thickness(5,0,5,0);stats.Children.Add(stat);}
+        FrameworkElement[] tiles=home?[Stat(today.Sum(x=>Words(x.body)).ToString("N0"),"Words today","\uE8D2"),Stat(entries.Sum(x=>Words(x.body)).ToString("N0"),"Total words","\uE8F1",1),PaceTile(),
+                Stat(Streak(entries.Select(x=>x.date),DateTime.Today).ToString("N0"),"Day streak","\uE945",3)]:
+            [Stat(today.Sum(x=>Words(x.body)).ToString("N0"),"Words today","\uE8D2"),Stat(today.Length.ToString("N0"),"Notes today",notes?"\uE70B":"\uE70F",1),
+                Stat(entries.Where(x=>x.date.Date>DateTime.Today.AddDays(-7)).Sum(x=>Words(x.body)).ToString("N0"),"Words in 7 days","\uE787",2)];
+        foreach(var tile in tiles){tile.Margin=new Thickness(5,0,5,0);stats.Children.Add(tile);}
         content.Children.Add(stats);
         if(!scratch && last!="" && lastWasNote==notes && !entries.Any(x=>x.body==last)){
             var recent=new DockPanel();var copy=IconButton("\uE8C8","Copy",()=>Copy(last));DockPanel.SetDock(copy,Dock.Right);recent.Children.Add(copy);
@@ -193,12 +198,13 @@ sealed partial class Program {
             foreach(var day in found.Take(count).GroupBy(x=>x.date.Date)){
                 var name=Small(day.Key==DateTime.Today?"Today":day.Key==DateTime.Today.AddDays(-1)?"Yesterday":day.Key.ToString("dddd, d MMMM yyyy"));
                 name.Margin=new Thickness(6,6,6,3);rows.Children.Add(name);
-                var list=new StackPanel();var card=Card(list);card.Padding=new Thickness(0,2,0,2);card.Margin=new Thickness(0,1,0,10);rows.Children.Add(card);
+                var list=new StackPanel{Margin=new Thickness(0,1,0,12)};
+                if(notes){var card=Card(list);card.Padding=new Thickness(0,2,0,2);card.Margin=new Thickness(0,1,0,10);list.Margin=new Thickness(0);rows.Children.Add(card);}else rows.Children.Add(list);
                 foreach(var item in day){
-                    if(list.Children.Count>0)list.Children.Add(Hairline());
+                    if(list.Children.Count>0 && notes)list.Children.Add(Hairline());
                     if(notes){if(store.Detail(item.id) is {} meeting)list.Children.Add(MeetingRow(item.id,meeting));continue;}
-                    var row=new DockPanel{Margin=new Thickness(16,12,9,12)};
-                    var controls=Row();controls.VerticalAlignment=VerticalAlignment.Top;
+                    var row=new DockPanel();
+                    var controls=Row();controls.VerticalAlignment=VerticalAlignment.Top;controls.Opacity=0;controls.Margin=new Thickness(8,-6,0,-6);
                     controls.Children.Add(IconButton("\uE8C8","Copy",()=>Copy(item.body)));
                     var menu=new ContextMenu();
                     void Item(string label,Action action){
@@ -212,12 +218,19 @@ sealed partial class Program {
                     var more=IconButton("\uE712","More actions",()=>menu.IsOpen=true);controls.Children.Add(more);
                     menu.PlacementTarget=more;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
                     DockPanel.SetDock(controls,Dock.Right);row.Children.Add(controls);
-                    var words=new StackPanel();
-                    var body=Text(item.body,15,ink);body.LineHeight=22;body.Margin=new Thickness(0,0,8,4);
+                    int size=Words(item.body);var pace=scratch?null:Pace([(size,Length(item.id))]);
+                    var when=new StackPanel{Width=78,Margin=new Thickness(0,1,14,0)};DockPanel.SetDock(when,Dock.Left);
+                    when.Children.Add(new TextBlock{Text=item.date.ToString("HH:mm"),FontSize=13.5,Foreground=muted});
+                    when.Children.Add(new TextBlock{Text=pace is {} rate?rate.ToString("N0")+" WPM":size.ToString("N0")+(size==1?" word":" words"),FontSize=12,Foreground=muted,Margin=new Thickness(0,2,0,0)});
+                    when.ToolTip=size.ToString("N0")+(size==1?" word":" words");row.Children.Add(when);
+                    var body=Text(item.body,15,ink);body.LineHeight=22;body.Margin=new Thickness(0);body.VerticalAlignment=VerticalAlignment.Top;
                     body.Cursor=System.Windows.Input.Cursors.Hand;body.ToolTip="Edit & rewrite";body.MouseLeftButtonUp+=(_,_)=>EditText(item.id,item.body,scratch);
-                    words.Children.Add(body);int size=Words(item.body);
-                    words.Children.Add(new TextBlock{Text=item.date.ToString("HH:mm")+"  ·  "+size.ToString("N0")+(size==1?" word":" words")+(!scratch && Pace([(size,Length(item.id))]) is {} pace?"  ·  "+pace.ToString("N0")+" WPM":""),FontSize=12.5,Foreground=muted});
-                    row.Children.Add(words);list.Children.Add(row);
+                    row.Children.Add(body);
+                    // Copy and more appear on the row the pointer or the keyboard is on.
+                    var line=new Border{Child=row,Background=Brushes.Transparent,CornerRadius=new CornerRadius(12),Padding=new Thickness(12,11,8,11),Margin=new Thickness(-6,0,-6,0)};
+                    void Show(){bool on=line.IsMouseOver || line.IsKeyboardFocusWithin || menu.IsOpen;controls.Opacity=on?1:0;line.Background=on?hoverFill:Brushes.Transparent;}
+                    line.MouseEnter+=(_,_)=>Show();line.MouseLeave+=(_,_)=>Show();line.IsKeyboardFocusWithinChanged+=(_,_)=>Show();menu.Closed+=(_,_)=>Show();
+                    list.Children.Add(line);
                 }
             }
             if(found.Length==0)rows.Children.Add(query!=""?Empty("\uE721","No matches","Try another search."):

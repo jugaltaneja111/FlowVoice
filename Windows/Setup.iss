@@ -1,13 +1,13 @@
 [Setup]
 AppId=FlowVoice.Desktop
 AppName=FlowVoice
-AppVersion=0.10.2
+AppVersion=0.11.0
 DefaultDirName={localappdata}\Programs\FlowVoice
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\installer
-OutputBaseFilename=FlowVoice-Setup-0.10.2-x64
+OutputBaseFilename=FlowVoice-Setup-0.11.0-x64
 SetupIconFile=FlowVoice.ico
 UninstallDisplayIcon={app}\FlowVoice.exe
 WizardStyle=modern
@@ -19,5 +19,7 @@ AppMutex=Local\FlowVoiceDesktopPreview
 Source: "..\preview\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{userprograms}\FlowVoice"; Filename: "{app}\FlowVoice.exe"; WorkingDir: "{app}"; IconFilename: "{app}\FlowVoice.exe"
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "FlowVoice"; Flags: uninsdeletevalue
 [Run]
 Filename: "{app}\FlowVoice.exe"; Description: "Launch FlowVoice"; Flags: nowait postinstall skipifsilent

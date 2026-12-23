@@ -28,7 +28,7 @@ sealed partial class Program {
                 string talk=app.store.Entries().First(x=>x.EndsWith("-note"));
                 app.OpenMeeting(talk);app.Picture(app.main,Path.Combine(folder,look+"-Meeting.png"));
                 app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Meeting2.png"));app.view.ScrollToTop();
-                foreach(string tab in new[]{"Speech","Shortcuts","Privacy","Appearance","Account"}){
+                foreach(string tab in new[]{"General","Speech","Shortcuts","Privacy","Account"}){
                     app.page="Settings";app.settingsTab=tab;app.Render();app.Picture(app.main,Path.Combine(folder,look+"-Settings-"+tab+".png"));
                     if(tab=="Speech"){
                         app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Settings-Speech2.png"));app.view.ScrollToTop();
@@ -52,14 +52,14 @@ sealed partial class Program {
             app.main.Width=app.main.MinWidth;app.main.Height=app.main.MinHeight;
             app.store.Put("appearance","Light");app.Open("Home");app.Settle(300);app.Picture(app.main,Path.Combine(folder,"Small-Home.png"));
             app.bar.Show();
-            app.hover=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
+            app.Picture(app.bar,Path.Combine(folder,"Bar-idle.png"));app.hover=true;app.Draw();app.Hint("Dictate",app.hotkey);app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
             app.hover=false;app.Notify("Learned Nemotron");app.offerCopy=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-notice.png"));
             app.exiting=true;app.store.Dispose();app.tray.Dispose();
             return 0;
         }catch(Exception e){File.WriteAllText(Path.Combine(folder,"error.txt"),e.ToString());return 1;}
     }
     void Sample(){
-        TestLogin();token="local-ui-test";account="you@example.com";
+        TestLogin();token="local-ui-test";account="you@example.com";saved=new("","you@example.com","","",long.MaxValue,"Asha Rao");
         store.Put("Dictionary","flow voice=FlowVoice\nnemotrun=Nemotron\nUDIN=UDIN");store.Put("learned","nemotrun");
         store.Put("Snippets","sign off=Kind regards,\nmy address=12 Example Street, New Delhi");
         string[] said=["Please send the revised draft to the team before lunch. I'll review the numbers tonight and we can close it tomorrow.",

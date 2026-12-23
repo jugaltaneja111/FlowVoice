@@ -9,21 +9,25 @@ namespace FlowVoice;
 sealed partial class Program {
     readonly Border[] peaks=new Border[11];
     TextBlock? counter;
-    Button Tool(string icon,string name,Action click,bool primary=false) {
-        var b=Btn(icon,click);
-        b.Width=primary?48:30;b.Height=30;b.Padding=new Thickness(0);b.Margin=new Thickness(1);
-        b.FontFamily=new FontFamily("Segoe MDL2 Assets");b.FontSize=16;b.FontWeight=FontWeights.Normal;
-        b.ToolTip=name;b.Focusable=false;AutomationProperties.SetName(b,name);
-        b.Foreground=Brushes.White;
-        var color=primary?Paint("#08080A"):Paint("#333337");
-        var face=new Border{CornerRadius=new CornerRadius(15),Background=color,
-            Child=new TextBlock{Text=icon,FontFamily=b.FontFamily,FontSize=14,Foreground=Brushes.White,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+    // Hints sit above the buttons, inside the bar, so they appear at once and never cover them.
+    Border? tip;
+    void Hint(string name,string keys){
+        if(tip==null)return;
+        var words=new TextBlock{FontSize=13,Foreground=Brushes.White};
+        words.Inlines.Add(name);if(keys!="")words.Inlines.Add(new System.Windows.Documents.Run("   "+keys){FontWeight=FontWeights.Bold});
+        tip.Child=words;tip.Visibility=Visibility.Visible;
+    }
+    static readonly Brush barFill=Paint("#111114"),barEdge=Paint("#3D3D46"),barHover=Paint("#2C2C33");
+    static readonly Brush glow=new LinearGradientBrush(Color.FromRgb(0x8A,0x6B,0xFF),Color.FromRgb(0x5A,0x3A,0xDB),90),glowHover=new LinearGradientBrush(Color.FromRgb(0xA0,0x86,0xFF),Color.FromRgb(0x6E,0x4E,0xEE),90);
+    Button Tool(string icon,string name,Action click,bool primary=false,double width=0,string keys="",bool alone=false){
+        var b=Btn("",click);double height=alone?36:30;
+        b.Width=width>0?width:primary?48:30;b.Height=height;b.Padding=new Thickness(0);b.Margin=new Thickness(alone?3:1);b.Focusable=false;AutomationProperties.SetName(b,name);
+        Brush rest=primary?glow:alone?barFill:Paint("#2C2C33"),over=primary?glowHover:alone?barHover:Paint("#44444E");
+        var face=new Border{CornerRadius=new CornerRadius(height/2),Background=rest,BorderBrush=barEdge,BorderThickness=new Thickness(alone && !primary?1:0),Child=Glyph(icon,Brushes.White,alone?15:13)};
         b.Content=face;b.Template=new ControlTemplate(typeof(Button)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))};
-        b.MouseEnter+=(_,_)=>face.Background=Paint("#514C61");
-        b.MouseLeave+=(_,_)=>face.Background=color;
-        b.Background=color;
-        b.MouseEnter+=(_,_)=>{b.Background=Paint(primary?"#866CFF":"#403E54");b.Opacity=1;};
-        b.MouseLeave+=(_,_)=>b.Background=color;
+        b.MouseEnter+=(_,_)=>{face.Background=over;Hint(name,keys);};
+        b.MouseLeave+=(_,_)=>{face.Background=rest;if(tip!=null)tip.Visibility=Visibility.Hidden;};
+        if(!alone)b.ToolTip=name;
         return b;
     }
     void UpdateMeter(TimeSpan time) {
@@ -38,14 +42,14 @@ sealed partial class Program {
     }
     void Draw() {
         if(exiting)return;
-        counter=null;
+        counter=null;tip=null;
         var line=Row();
         bool idle=mic==null && !busy && !Waiting && prompt=="" && notice=="" && !hover;
         void Label(string label){
             var t=Text(label,13,Brushes.White,true);t.MaxWidth=330;line.Children.Add(t);
         }
         void Pill(string label,Action action){
-            var b=Btn(label,action,true);b.Background=Paint("#7156EE");b.Padding=new Thickness(11,6,11,6);
+            var b=Btn(label,action,true);b.Background=glow;b.Padding=new Thickness(11,6,11,6);
             b.FontSize=13;b.Margin=new Thickness(3);b.Focusable=false;line.Children.Add(b);
         }
         if(mic!=null){
@@ -76,21 +80,29 @@ sealed partial class Program {
             if(offerCopy && lessons.Length==0)Pill("Copy",()=>Copy(last));
             line.Children.Add(Tool("\uE8A7","Open FlowVoice",()=>Open(note?"Notetaker":"Home")));
         } else if(hover){
-            line.Children.Add(Tool("\uE720","Dictate  ·  "+hotkey,()=>Toggle(false),true));
-            var record=Tool("\uEA3A","Start Notetaker  ·  "+Sources,()=>Toggle(true));
-            line.Children.Add(record);
-            var more=Tool("\uE70E","Open FlowVoice",()=>Open("Home"));
-            more.Width=22;line.Children.Add(more);
+            line.HorizontalAlignment=HorizontalAlignment.Center;
+            line.Children.Add(Tool("\uE720","Dictate",()=>Toggle(false),true,58,activeId!=0?hotkey:"",true));
+            line.Children.Add(Tool("\uE70B","Start Notetaker",()=>Toggle(true),false,36,"",true));
+            line.Children.Add(Tool("\uE8A7","Open FlowVoice",()=>Open("Home"),false,36,"",true));
+            tip=new Border{Background=barFill,BorderBrush=barEdge,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(12,6,12,7),
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Visibility=Visibility.Hidden,IsHitTestVisible=false};
+            // A fixed size keeps the buttons still while the hint changes.
+            var stack=new StackPanel{Width=300};stack.Children.Add(new Grid{Height=36,Margin=new Thickness(0,0,0,4),Children={tip}});stack.Children.Add(line);
+            line.Margin=new Thickness(0,0,0,6);bar.Content=stack;
+            if(SystemParameters.ClientAreaAnimation){
+                var grow=new ScaleTransform(1,1);line.RenderTransform=grow;line.RenderTransformOrigin=new Point(.5,1);
+                var step=new DoubleAnimation(.7,1,TimeSpan.FromMilliseconds(130)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
+                grow.BeginAnimation(ScaleTransform.ScaleXProperty,step);grow.BeginAnimation(ScaleTransform.ScaleYProperty,step);
+            }
+            return;
         } else {
-            bar.Content=new Border{Width=66,Height=24,Background=Brushes.Transparent,
-                Child=new Border{Width=46,Height=7,Background=Paint("#E444376B"),CornerRadius=new CornerRadius(4)}};
+            // The nearly clear area makes the small pill easier to reach.
+            bar.Content=store.Get("bar","yes")!="yes"?null:new Border{Width=74,Height=24,Background=Paint("#01000000"),
+                Child=new Border{Width=48,Height=10,Background=barFill,BorderBrush=Paint("#8CFFFFFF"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5)}};
             return;
         }
-        var capsule=new Border{Child=line,Padding=hover && mic==null && !Waiting && !busy && notice=="" && prompt==""?new Thickness(0):new Thickness(5,3,5,3),
-            CornerRadius=new CornerRadius(24),BorderThickness=new Thickness(0),
-            Background=new LinearGradientBrush(Color.FromRgb(47,42,78),Color.FromRgb(23,21,40),90),
-            Margin=new Thickness(6,5,6,6),
-            Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=8,ShadowDepth=2,Opacity=.26}};
+        var capsule=new Border{Child=line,Padding=new Thickness(6,4,6,4),CornerRadius=new CornerRadius(22),BorderThickness=new Thickness(1),BorderBrush=barEdge,Background=barFill,Margin=new Thickness(8,6,8,8),
+            Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=10,ShadowDepth=2,Opacity=.3}};
         bar.Content=new Border{Background=Brushes.Transparent,Child=capsule};
         if(SystemParameters.ClientAreaAnimation && !idle)
             capsule.BeginAnimation(UIElement.OpacityProperty,new DoubleAnimation(.78,1,TimeSpan.FromMilliseconds(115)));
