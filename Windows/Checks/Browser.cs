@@ -31,8 +31,9 @@ class BrowserCheck {
         list.innerHTML=Array.from({length:6000},(_,i)=>`<div role="row"><span role="gridcell"><a href="#${i}">Sender ${i}</a></span><span role="gridcell"><b>Subject ${i}</b> <span>text of the message</span></span></div>`).join('');
         box.focus();getSelection().collapse(box.firstChild,0);
         // A busy page that reads the clipboard late.
-        box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){const end=performance.now()+1500;while(performance.now()<end);}});
-        box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted';});
+        let began=0;
+        box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+1500;while(performance.now()<end);}});
+        box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began);});
         setTimeout(()=>document.title=t+'-ready',1500);
         </script>
         """);
@@ -42,6 +43,7 @@ class BrowserCheck {
             for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"-ready");i++)await Task.Delay(250);
             if(!Desktop.Title(h).Contains(token+"-ready")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
             await Task.Delay(1500);
+            if(int.TryParse(Environment.GetEnvironmentVariable("POLL"),out int poll))Desktop.Poll=poll;
             var clock=Stopwatch.StartNew();
             var field=await Desktop.InitialTarget(h);
             Console.WriteLine($"{(field==null?"No field":"Field found")} after {clock.ElapsedMilliseconds} ms");
@@ -50,7 +52,7 @@ class BrowserCheck {
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
             Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
             Console.WriteLine("Trace: "+Desktop.Trace);
-            if(!Desktop.Title(h).Contains("-pasted")){await Task.Delay(3000);Console.WriteLine("Later: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));return 16;}
+            if(!Desktop.Title(h).Contains("-pasted"))for(int late=1;late<=12;late++){await Task.Delay(1000);if(late%3==0 || Desktop.Title(h).Contains("-pasted")){Console.WriteLine($"Later {late} s: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));if(Desktop.Title(h).Contains("-pasted"))break;}}
             return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:16;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }

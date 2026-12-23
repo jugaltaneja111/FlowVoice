@@ -237,6 +237,7 @@ static class Desktop {
     }
     // How the last paste was followed, for the browser check. Holds no text.
     internal static string Trace="";
+    internal static int Poll=100;
     // Identifies the other field that clearly has the focus now, or null when that is not certain.
     static string? Elsewhere(nint window,Editor original){
         if(GetForegroundWindow()!=window)return "window";
@@ -268,7 +269,7 @@ static class Desktop {
             // The app took the text but shows it differently, for example with its own formatting.
             if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
             if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return;
-            await Task.Delay(100);
+            await Task.Delay(Poll);
         }
     }
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
