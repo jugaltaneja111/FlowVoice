@@ -41,14 +41,6 @@ struct OfflineModelSection: View {
         case .ready:
             Toggle("Use Nemotron", isOn: $model.settings.offlineModel)
             if model.settings.offlineModel {
-                if model.settings.speechEngine == .elevenLabs {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("ElevenLabs is still your engine, so Nemotron only steps in when ElevenLabs is unavailable.")
-                            .font(.footnote).foregroundStyle(FlowTheme.secondary)
-                        Button("Switch to Nemotron") { model.settings.speechEngine = .onDevice }
-                    }
-                }
-                Toggle("Write Hindi in English letters", isOn: $model.settings.englishLetters)
                 Toggle(isOn: $model.settings.offlineModelInKeyboard) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Also for the keyboard")
