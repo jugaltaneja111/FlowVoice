@@ -237,7 +237,8 @@ static class Desktop {
     }
     // How the last paste was followed, for the browser check. Holds no text.
     internal static string Trace="";
-    internal static int Poll=100;
+    // Fields that never showed a paste. They are not waited for again.
+    static readonly System.Collections.Generic.HashSet<string> silent=[];
     // Identifies the other field that clearly has the focus now, or null when that is not certain.
     static string? Elsewhere(nint window,Editor original){
         if(GetForegroundWindow()!=window)return "window";
@@ -249,28 +250,32 @@ static class Desktop {
         }catch{return null;}
     }
     // A busy page can read the clipboard late, and would then paste the restored text. Wait until the field shows ours.
-    static async Task Pasted(nint window,Editor original,string text,string? earlier){
+    // False when the field could be read all along and the text never appeared.
+    static async Task<bool> Pasted(nint window,Editor original,string text,string? earlier){
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
         string seen="";Trace="start "+(earlier==null?"unreadable":"readable");
         void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
         await Task.Delay(300);
-        long changed=0;
+        long changed=0;string field=App(window)+"|"+original.FieldId;bool quick=silent.Contains(field);
         // A large page took almost five seconds in tests.
         while(clock.ElapsedMilliseconds<8000){
             string? now=earlier==null?null:Read(window,original);
-            if(now!=null && now!=earlier && Bare(now).Contains(wanted)){Note("shown");await Task.Delay(100);return;}
+            if(now!=null && now!=earlier && Bare(now).Contains(wanted)){Note("shown");await Task.Delay(100);return true;}
             // Nothing more to wait for if the field was never readable, or the person or the page has moved on.
             // A busy page can also be unreadable for a moment. That is not the same, so keep waiting then.
             string? other=now==null?Elsewhere(window,original):null;
             Note(now!=null?now==earlier?"same":"changed":other==null?"unsure":"elsewhere");
-            if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last))return;
+            if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last || quick))return true;
             last=other;
             // The app took the text but shows it differently, for example with its own formatting.
             if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
-            if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return;
-            await Task.Delay(Poll);
+            if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return true;
+            // Looking often slows a large page down.
+            await Task.Delay(clock.ElapsedMilliseconds<1000?100:1000);
         }
+        if(seen!="same")return true;
+        silent.Add(field);return false;
     }
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
@@ -308,8 +313,7 @@ static class Desktop {
                             var keys=PasteKeys(original.Kind);string? earlier=original.Kind==Host.Editor?Read(window,original):null;
                             if(GetForegroundWindow()!=window || KeysDown() || GetClipboardSequenceNumber()!=ours)return "Focus changed";
                             if(SendInput((uint)keys.Length,keys,40)!=keys.Length)return "Paste blocked";
-                            await Pasted(window,original,text,earlier);
-                            return "Paste sent";
+                            return await Pasted(window,original,text,earlier)?"Paste sent":"Check that the text arrived";
                         } finally {
                             // Another program, such as a clipboard manager, may have stored our text again. It is still ours to replace.
                             // While a slow page is still reading it, the clipboard is locked and looks empty.

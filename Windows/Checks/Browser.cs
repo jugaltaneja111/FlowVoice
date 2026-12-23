@@ -43,7 +43,6 @@ class BrowserCheck {
             for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"-ready");i++)await Task.Delay(250);
             if(!Desktop.Title(h).Contains(token+"-ready")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
             await Task.Delay(1500);
-            if(int.TryParse(Environment.GetEnvironmentVariable("POLL"),out int poll))Desktop.Poll=poll;
             var clock=Stopwatch.StartNew();
             var field=await Desktop.InitialTarget(h);
             Console.WriteLine($"{(field==null?"No field":"Field found")} after {clock.ElapsedMilliseconds} ms");

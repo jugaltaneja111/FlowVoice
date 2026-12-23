@@ -136,12 +136,6 @@ jobs:
   # The mail reply on a large, slow page, repeated for the same reason.
   mail:
     if: github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        poll: [100, 400, 1000]
-    env:
-      POLL: ${{ matrix.poll }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
