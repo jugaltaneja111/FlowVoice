@@ -152,6 +152,8 @@ final class KeyboardPadView: UIView {
 
     private func style(_ cap: KeyCap, _ index: Int, _ pressed: Bool) {
         let kind = pad.layout.keys[index].kind
+        // The button above the globe speaks for it.
+        cap.isAccessibilityElement = kind != .globe
         var fill = theme.key, tint = theme.text
         switch kind {
         case .character:
@@ -180,6 +182,7 @@ final class KeyboardPadView: UIView {
         case .globe:
             fill = theme.keyAlt
             cap.set(symbol: "globe", size: 19)
+            cap.accessibilityLabel = nil
         case .dismiss:
             fill = theme.keyAlt
             cap.set(symbol: "keyboard.chevron.compact.down", size: 19)

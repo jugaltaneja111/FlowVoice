@@ -9,7 +9,10 @@ enum KeyboardDevice {
         uname(&system)
         return withUnsafeBytes(of: &system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }.hasPrefix("iPad")
     }()
-    static var microphone: String { isTablet ? "iPad Microphone" : "iPhone Microphone" }
+    /// The app may not know the microphone's name, and then calls it the iPhone's.
+    static func microphone(_ name: String = "") -> String {
+        name.isEmpty || name == "iPhone Microphone" ? (isTablet ? "iPad Microphone" : "iPhone Microphone") : name
+    }
 }
 
 struct KeyboardDrawerStatus {
@@ -645,14 +648,14 @@ final class KeyboardListeningView: UIView {
         switch snapshot.phase {
         case .recording:
             statusLabel.text = "Listening"
-            routeLabel.text = snapshot.inputRouteName.isEmpty ? KeyboardDevice.microphone : snapshot.inputRouteName
+            routeLabel.text = KeyboardDevice.microphone(snapshot.inputRouteName)
             if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
                 previewLabel.text = preview
                 previewLabel.isHidden = false
             }
         case .processing:
             statusLabel.text = "Transcribing…"
-            routeLabel.text = snapshot.inputRouteName.isEmpty ? KeyboardDevice.microphone : snapshot.inputRouteName
+            routeLabel.text = KeyboardDevice.microphone(snapshot.inputRouteName)
             waveform.isAnimating = true
             waveform.level = 0.35
             if let preview = KeyboardTranscriptInsertion.livePreview(from: snapshot) {
@@ -672,7 +675,7 @@ final class KeyboardListeningView: UIView {
             return
         default:
             statusLabel.text = "Listening"
-            routeLabel.text = KeyboardDevice.microphone
+            routeLabel.text = KeyboardDevice.microphone()
         }
         statusTopToChrome?.isActive = false
         statusTopToWaveform?.isActive = true
