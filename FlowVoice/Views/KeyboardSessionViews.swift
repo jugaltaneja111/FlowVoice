@@ -39,20 +39,43 @@ struct KeyboardRecordingScreen: View {
     }
 }
 
-/// Reminds the person that the microphone is open, and closes it.
-struct MicrophoneReadyBar: View {
+/// Opens and closes the microphone for the keyboard, from the top of every tab.
+struct MicrophoneSwitch: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject var audio: BackgroundAudioSessionController
+    @ObservedObject var recorder: AudioFileRecorder
 
     var body: some View {
-        if audio.isListening && !audio.isCapturing {
-            HStack {
-                Image(systemName: "mic.fill").foregroundStyle(.orange)
-                Text("Microphone ready for the keyboard").font(.footnote)
-                Spacer()
-                Button("Turn off") { audio.deactivate() }.font(.footnote.weight(.semibold))
-            }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(.bar)
+        let on = audio.isListening
+        Button { Task { await model.setKeyboardMicrophone(!on) } } label: {
+            Capsule()
+                .fill(on ? Color.green : Color.secondary.opacity(0.55))
+                .frame(width: 34, height: 19)
+                .overlay(alignment: on ? .trailing : .leading) {
+                    Circle().fill(.white).padding(2.5)
+                }
+                .animation(.snappy(duration: 0.2), value: on)
         }
+        .disabled(audio.isCapturing || recorder.isRecording)
+        .accessibilityLabel("Keyboard microphone")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// Confirms a change of the switch for a moment.
+struct MicrophoneNotice: View {
+    let on: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: on ? "checkmark.circle.fill" : "minus.circle.fill")
+                .font(.title3).foregroundStyle(.white, on ? .green : .red)
+            Text(on ? "Microphone is on" : "Microphone is off").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(Color(white: 0.15), in: Capsule())
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .allowsHitTesting(false)
     }
 }

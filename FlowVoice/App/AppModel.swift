@@ -321,6 +321,29 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Set for a moment after the microphone switch was used.
+    @Published private(set) var microphoneNotice: Bool?
+
+    /// The switch at the top of the app. While it is on, the keyboard records without opening the app.
+    func setKeyboardMicrophone(_ on: Bool) async {
+        guard !audioSession.isCapturing, !recorder.isRecording, !openingKeyboard else { return }
+        if on {
+            guard await PermissionService.requestAll() else {
+                lastError = "Allow Microphone and Speech Recognition for FlowVoice in the Settings app, then try again."
+                return
+            }
+            do { try audioSession.startListening(quietMode: settings.quietModeDefault) } catch {
+                lastError = "The microphone could not start. End any call, then try again."
+                return
+            }
+        } else {
+            audioSession.deactivate()
+        }
+        microphoneNotice = on
+        try? await Task.sleep(nanoseconds: 1_800_000_000)
+        if microphoneNotice == on { microphoneNotice = nil }
+    }
+
     private var openingKeyboard = false
     private var captureIsInstruction = false
 

@@ -59,6 +59,11 @@ struct HomeView: View {
                         Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
                     }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if model.settings.recordThroughApp {
+                        MicrophoneSwitch(audio: model.audioSession, recorder: model.recorder)
+                    }
+                }
             }
             .sheet(isPresented: $showInsights) {
                 ActivitySheet(history: history)

@@ -42,7 +42,7 @@ video=$!
 xcodebuild test-without-building -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?
 kill -INT "${video}"; wait "${video}"
-grep -E "MIC [0-9b]|MIC alert|error:|passed|failed" "${out}/test.log"
+grep -E "MIC [0-9bs]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1

@@ -124,6 +124,11 @@ struct MeetingsView: View {
                     }
                     .accessibilityLabel("Ask AI")
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if model.settings.recordThroughApp {
+                        MicrophoneSwitch(audio: model.audioSession, recorder: model.recorder)
+                    }
+                }
             }
             .confirmationDialog("Import meeting audio?", isPresented: $confirmImport, titleVisibility: .visible) {
                 Button("Choose audio from Files") { importing = true }

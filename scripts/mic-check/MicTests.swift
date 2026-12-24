@@ -48,12 +48,7 @@ final class MicTests: XCTestCase {
         settings.terminate()
     }
 
-    func testMicrophoneButton() {
-        continueAfterFailure = true
-        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
-        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
-        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        allowFullAccess(board)
+    private func showKeyboard(_ host: XCUIApplication) -> XCUIElement {
         // A slow simulator needs a few tries to load the keyboard; until then iOS shows Apple's.
         let menu = host.buttons["Keyboard options"].firstMatch
         for attempt in 1...4 where !menu.exists {
@@ -69,6 +64,61 @@ final class MicTests: XCTestCase {
             }
             print("MIC 0: attempt \(attempt) FlowVoice=\(menu.exists)")
         }
+        return menu
+    }
+
+    /// The switch in the app, then a dictation that must not open the app.
+    func testMicrophoneSwitch() {
+        continueAfterFailure = true
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        allowFullAccess(XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        flow.launch()
+        let control = flow.descendants(matching: .any).matching(NSPredicate(format: "label == 'Keyboard microphone'")).firstMatch
+        guard control.waitForExistence(timeout: 30) else {
+            picture("s0 no switch")
+            return XCTFail("No switch\n\(flow.debugDescription)")
+        }
+        sleep(2)
+        picture("s1 off")
+        XCTAssertEqual(control.value as? String, "Off")
+        control.tap()
+        Thread.sleep(forTimeInterval: 0.7)
+        picture("s2 turned on")
+        XCTAssertEqual(control.value as? String, "On")
+        for tab in ["Notetaker", "My Voice", "Scratchpad", "Dictation"] {
+            flow.buttons[tab].firstMatch.tap()
+            sleep(2)
+            XCTAssertEqual(control.value as? String, "On", tab)
+            picture("s3 \(tab)")
+        }
+        control.tap()
+        Thread.sleep(forTimeInterval: 0.7)
+        picture("s4 turned off")
+        XCTAssertEqual(control.value as? String, "Off")
+        sleep(2)
+        control.tap()
+        sleep(3)
+        XCTAssertEqual(control.value as? String, "On")
+        let menu = showKeyboard(host)
+        XCTAssertTrue(menu.exists, "The FlowVoice keyboard is not showing")
+        let mic = host.buttons.matching(NSPredicate(format: "label == 'Dictate' AND identifier != 'dictation'")).firstMatch
+        guard mic.exists else { return XCTFail("No microphone button") }
+        mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        sleep(4)
+        picture("s5 dictating")
+        print("MIC switch: host=\(host.state.rawValue) flow=\(flow.state.rawValue)")
+        XCTAssertEqual(host.state, .runningForeground, "The app opened although the microphone was on")
+        XCTAssertTrue(host.staticTexts["Listening"].exists, "The keyboard is not listening")
+    }
+
+    func testMicrophoneButton() {
+        continueAfterFailure = true
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        allowFullAccess(board)
+        let menu = showKeyboard(host)
         let field = host.descendants(matching: .any)["field"].firstMatch
         sleep(4)
         picture("1 keyboard")

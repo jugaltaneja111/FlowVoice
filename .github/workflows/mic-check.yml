@@ -14,8 +14,6 @@ jobs:
         include:
           - {device: iPad, code: new}
           - {device: iPhone, code: new}
-          # The keyboard of 2.5.0, whose microphone button failed on an iPad.
-          - {device: iPad, code: old}
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -24,7 +22,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: 0
       - name: Install XcodeGen
         run: |
           cd "$RUNNER_TEMP"
@@ -32,9 +29,6 @@ jobs:
           echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip -d generator
           echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
-      - name: Go back to the 2.5.0 keyboard
-        if: matrix.code == 'old'
-        run: git checkout 8bb3ea1 -- FlowVoiceKeyboard
       - name: Press the microphone button
         run: bash scripts/mic-check/run.sh pictures ${{ matrix.device }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

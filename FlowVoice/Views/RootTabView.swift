@@ -22,11 +22,21 @@ struct RootTabView: View {
                 .tag(AppTab.scratchpad)
         }
         .safeAreaInset(edge: .top) {
-            MicrophoneReadyBar(audio: model.audioSession)
             if model.saveFailed {
                 Button("Unsaved changes · Retry save") { model.saveChanges(modelContext) }
                     .foregroundStyle(.red).padding(8)
             }
+        }
+        .overlay(alignment: .top) {
+            if let on = model.microphoneNotice {
+                MicrophoneNotice(on: on).padding(.top, 64)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: model.microphoneNotice)
+        // Without this setting the keyboard records by itself, and the switch is not shown.
+        .onChange(of: model.settings.recordThroughApp) { _, on in
+            if !on { model.audioSession.deactivate() }
         }
         .tint(Color.indigo)
         .toolbarBackground(.visible, for: .tabBar)

@@ -73,6 +73,11 @@ struct NotesView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if model.settings.recordThroughApp {
+                        MicrophoneSwitch(audio: model.audioSession, recorder: model.recorder)
+                    }
+                }
             }
             .onAppear {
                 if model.pendingQuickNote {
