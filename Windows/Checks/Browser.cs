@@ -11,7 +11,7 @@ class BrowserCheck {
     [STAThread] static int Main(string[] args) {
         var app=new Application();
         app.Startup+=async (_,_)=>{
-            try {int code=args.Length>0?await Mail(args[0]):await Test();if(code!=0)Console.WriteLine("Failed check "+code);app.Shutdown(code);}
+            try {int code=args.Length>1?await Chat(args[0]):args.Length>0?await Mail(args[0]):await Test();if(code!=0)Console.WriteLine("Failed check "+code);app.Shutdown(code);}
             catch(Exception ex){Console.WriteLine(ex);app.Shutdown(1);}
         };
         return app.Run();
@@ -71,6 +71,63 @@ class BrowserCheck {
             for(int i=0;i<30 && !Desktop.Title(h).Contains("-pasted");i++)await Task.Delay(100);
             Console.WriteLine($"Second: {result} after {took} ms, title after {clock.ElapsedMilliseconds} · page: {Desktop.Title(h).Replace(token,"")} · {Desktop.Trace}");
             return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:17;
+        }finally{if(!proc.HasExited)proc.Kill(true);}
+    }
+    // A chat like Claude's: its editor library, a long conversation, and a reply that is still being written.
+    static async Task<int> Chat(string browser){
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true")return 2;
+        var folder=Directory.CreateTempSubdirectory();
+        var token=Guid.NewGuid().ToString("N");
+        var path=Path.Combine(folder.FullName,"index.html");
+        File.WriteAllText(path,"<meta charset=utf-8><title>"+token+"</title>"+"""
+        <div id="list" role="log" aria-live="polite" style="height:300px;overflow:auto"></div><div id="place"></div>
+        <script type="module">
+        import {Editor} from 'https://esm.sh/@tiptap/core@2.11.5';
+        import StarterKit from 'https://esm.sh/@tiptap/starter-kit@2.11.5';
+        const t=document.title,list=document.querySelector('#list');let editor,still=0,drawn=0;
+        list.innerHTML=Array.from({length:1500},(_,i)=>`<div><h3>Reply ${i}</h3><p>Some <b>text</b> with <a href="#${i}">a link</a> and <code>code</code>.</p><ul><li>One</li><li>Two</li></ul><button>Copy</button></div>`).join('')+'<p id="now"></p>';
+        const show=()=>document.title=t+'|'+drawn+'|'+editor.getText({blockSeparator:'/'}).replace(/\n/g,'/');
+        const draw=()=>{editor?.destroy();editor=new Editor({element:document.querySelector('#place'),extensions:[StarterKit],autofocus:true,
+            editorProps:{attributes:{role:'textbox','aria-label':'Write your prompt','aria-multiline':'true'}},
+            onUpdate:()=>{show();clearTimeout(still);still=setTimeout(()=>{editor.commands.clearContent();show();},4000);}});drawn++;show();};
+        draw();
+        setInterval(()=>document.querySelector('#now').append('word '),100);
+        addEventListener('keydown',e=>{if(e.key==='F9')setTimeout(draw,1500);});
+        </script>
+        """);
+        using var proc=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
+        try{
+            nint h=0;
+            for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"|1|");i++)await Task.Delay(250);
+            if(!Desktop.Title(h).Contains(token+"|1|")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
+            await Task.Delay(1500);
+            var html=new DataObject();html.SetData(DataFormats.UnicodeText,"Previous");html.SetData(DataFormats.Html,"Version:0.9\r\nStartHTML:0000000000\r\n<b>Previous</b>");
+            var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,new byte[6400],160);
+            int failed=0;
+            foreach(var (name,text,before,redraw) in new (string,string,Action,bool)[]{
+                ("plain","First sample line",()=>Clipboard.SetText("Previous"),false),
+                ("plain, two lines","First sample\nsecond line",()=>Clipboard.SetText("Previous"),false),
+                ("web text copied","First sample line",()=>Clipboard.SetDataObject(html,true),false),
+                ("web text copied, two lines","First sample\nsecond line",()=>Clipboard.SetDataObject(html,true),false),
+                ("picture copied","First sample line",()=>Clipboard.SetImage(picture),false),
+                ("picture copied, two lines","First sample\nsecond line",()=>Clipboard.SetImage(picture),false),
+                ("editor redrawn","First sample line",()=>Clipboard.SetText("Previous"),true)}){
+                before();string formats=string.Join(",",Clipboard.GetDataObject().GetFormats(false));
+                // As the app does: find the field when speech starts, insert when it ends.
+                var clock=Stopwatch.StartNew();var start=Desktop.InitialTarget(h);
+                if(redraw)System.Windows.Automation.AutomationElement.FocusedElement?.ToString();
+                if(redraw)Desktop.Tap(0x78);
+                await Task.Delay(3000);
+                var field=await start;long found=clock.ElapsedMilliseconds;string source=field==null?"later":"at start";field??=Desktop.Target(h);
+                string result=await Desktop.Insert(h,field,text,true,CancellationToken.None);long took=clock.ElapsedMilliseconds;
+                bool arrived=false;string wanted=text.Replace("\n","/");
+                for(int i=0;i<20 && !(arrived=Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted));i++)await Task.Delay(100);
+                string after=string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]);
+                Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {Desktop.Title(h).Replace(token,"")} · clipboard kept: {after==formats || Clipboard.ContainsText() && Clipboard.GetText()=="Previous"}");
+                if(!arrived)failed++;
+                await Task.Delay(5000);
+            }
+            return failed==0?0:18;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }
     static async Task<int> Test(){

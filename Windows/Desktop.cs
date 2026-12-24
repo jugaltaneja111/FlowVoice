@@ -67,6 +67,7 @@ static class Desktop {
         return Host.Editor;
     }
     static string SingleLine(string text)=>System.Text.RegularExpressions.Regex.Replace(text,@"[\r\n\t\u2028\u2029]+"," ").Trim();
+    internal static void Tap(ushort key)=>SendInput(2,[new(){type=1,vk=key},new(){type=1,vk=key,flags=2}],40);
     static Input[] PasteKeys(Host host){
         Input[] normal=[new(){type=1,vk=17},new(){type=1,vk=86},new(){type=1,vk=86,flags=2},new(){type=1,vk=17,flags=2}];
         if(host!=Host.WindowsTerminal)return normal;
@@ -275,8 +276,7 @@ static class Desktop {
             // A browser gives a page an empty clipboard once five seconds have passed since the last key. While a busy page has
             // yet to paste, an unassigned key, which does nothing, keeps that time from running out.
             if(browser && clock.ElapsedMilliseconds>=1000 && other==null && (now==null || now==earlier) && GetForegroundWindow()==window){
-                Input[] idle=[new(){type=1,vk=0xE8},new(){type=1,vk=0xE8,flags=2}];
-                SendInput(2,idle,40);
+                Tap(0xE8);
             }
             // The app took the text but shows it differently, for example with its own formatting.
             if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
