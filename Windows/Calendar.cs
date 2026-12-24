@@ -19,7 +19,7 @@ sealed record Upcoming(string Id,string Title,DateTime Start,DateTime End,string
 
 // Reads Google Calendar straight from this PC. Nothing passes through FlowVoice's own database.
 sealed class GoogleCalendar(string client,string secret,HttpMessageHandler? handler=null) {
-    internal const string Scope="https://www.googleapis.com/auth/calendar.events.readonly";
+    internal const string Scope="https://www.googleapis.com/auth/calendar.events.owned.readonly";
     // Set when building. Google does not treat the secret of a desktop app as confidential.
     static string Built(string name)=>typeof(GoogleCalendar).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a=>a.Key==name)?.Value?.Trim()??"";
     internal static readonly GoogleCalendar Default=new(Built("GoogleCalendarClient"),Built("GoogleCalendarSecret"));
@@ -151,7 +151,7 @@ static class CalendarCheck {
             string body=ask.Content==null?"":await ask.Content.ReadAsStringAsync(ct);Seen.Add(ask.RequestUri+"\n"+body);
             string text="{}";var status=HttpStatusCode.OK;
             if(ask.RequestUri!.AbsolutePath=="/token"){
-                text=body.Contains("grant_type=authorization_code")?"""{"access_token":"a1","refresh_token":"r1","expires_in":3599,"scope":"openid https://www.googleapis.com/auth/calendar.events.readonly"}""":"""{"access_token":"a2","expires_in":3599}""";
+                text=body.Contains("grant_type=authorization_code")?"""{"access_token":"a1","refresh_token":"r1","expires_in":3599,"scope":"openid https://www.googleapis.com/auth/calendar.events.owned.readonly"}""":"""{"access_token":"a2","expires_in":3599}""";
                 if(Refresh!=""){text=Refresh;status=HttpStatusCode.BadRequest;}
             }else if(ask.RequestUri.AbsolutePath.StartsWith("/calendar/")){text=Reply;status=Status;Bearer=ask.Headers.Authorization?.Parameter??"";}
             return new(status){Content=new StringContent(text)};
