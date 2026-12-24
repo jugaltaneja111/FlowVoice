@@ -17,7 +17,7 @@ sealed partial class Program {
     }
     static TextBox Box(string value,int lines=1)=>new(){Text=value,AcceptsReturn=lines>1,TextWrapping=lines>1?TextWrapping.Wrap:TextWrapping.NoWrap,
         VerticalScrollBarVisibility=lines>1?ScrollBarVisibility.Auto:ScrollBarVisibility.Hidden,MinHeight=lines>1?lines*20+20:0,MaxHeight=lines*21+52};
-    static ComboBox Menu(string[] items,string value)=>new(){ItemsSource=items,SelectedItem=items.Contains(value)?value:items[0],FontSize=14,Padding=new Thickness(11,7,9,8),MinWidth=230};
+    static ComboBox Menu(string[] items,string value)=>new(){ItemsSource=items,SelectedItem=items.Contains(value)?value:items.FirstOrDefault(),FontSize=14,Padding=new Thickness(11,7,9,8),MinWidth=230};
     ComboBox Choice(Panel panel,string label,string[] items,string value){
         panel.Children.Add(Small(label));
         var field=Menu(items,value);field.Margin=new Thickness(4,1,4,10);
