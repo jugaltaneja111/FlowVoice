@@ -52,7 +52,7 @@ sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISync
     static readonly Dictionary<string,string> keys=new(){["key/elevenlabs"]="key",["key/openai"]="OpenAIKey",["key/groq"]="GroqKey"};
     static readonly Dictionary<string,(string Name,string Default)> settings=new(){
         ["set/style"]=("mode","Natural"),["set/instructions"]=("instructions",""),["set/region"]=("region","Global"),["set/model"]=("scribe","scribe_v3"),
-        ["set/openaimodel"]=("OpenAIModel","gpt-5-mini"),["set/groqmodel"]=("GroqModel","llama-3.3-70b-versatile"),
+        ["set/openaimodel"]=("OpenAIModel",CloudText.Default("OpenAI")),["set/groqmodel"]=("GroqModel",CloudText.Default("Groq")),
         ["set/fillers"]=("fillers","no"),["set/commands"]=("commands","no"),["set/englishletters"]=("roman","no"),["set/appstyles"]=("Style","")};
     static readonly long epoch=DateTime.UnixEpoch.Ticks;
     Dictionary<string,string> entries=[];   // account id to local key

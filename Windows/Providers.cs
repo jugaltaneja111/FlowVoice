@@ -36,21 +36,39 @@ sealed partial class Program {
         });
         test.HorizontalAlignment=HorizontalAlignment.Left;test.Margin=new Thickness(2,0,0,4);content.Children.Add(test);content.Children.Add(status);
 
-        box=Section("Dictation cleanup","Local uses rules on this PC. OpenAI and Groq receive your dictation text, expanded snippets and writing instructions, and may charge you. Verbatim skips this. The service you choose here also writes meeting summaries. Keys stay protected on this PC.");
+        box=Section("Dictation cleanup","Local uses rules on this PC. OpenAI and Groq receive your dictation text, expanded snippets and writing instructions, and may charge you. Verbatim skips this. This service also does your voice edits.");
         var provider=Line(box,"Clean up with","",Menu(["Local","Qwen","OpenAI","Groq"],store.Get("cleanup","Local")));
         var target=Line(box,"Translate to","Uses Qwen on this PC",Menu(["Original","English","Hindi","Hinglish"],store.Get("translation","Original")));
         var gpu=Switch(box,"Use the graphics card for Qwen",VulkanLoader?"Falls back to the processor":"No Vulkan driver found",plan.Gpu && VulkanLoader);gpu.IsEnabled=VulkanLoader;
-        var open=Line(box,"OpenAI key","",Secret("OpenAIKey"));
-        var om=Line(box,"OpenAI model","",Short(store.Get("OpenAIModel","gpt-5-mini")));
-        var groq=Line(box,"Groq key","",Secret("GroqKey"));
-        var gm=Line(box,"Groq model","",Short(store.Get("GroqModel","llama-3.3-70b-versatile")));
         var preferences=Line(box,"Writing instructions","For example, use British spelling",Box(store.Get("instructions"),3),below:true);
+
+        box=Section("Meeting summaries","Separate from dictation cleanup. Qwen works on this PC. OpenAI and Groq receive the meeting transcript and may charge you.");
+        string writes=MeetingSummary.Service(store) is {Length:>0} now?now:"None";
+        var notes=Line(box,"Write with","",Menu(["None","Qwen","OpenAI","Groq"],writes));
+
+        box=Section("OpenAI and Groq","One key for each service, used wherever you chose it above. Keys stay protected on this PC. Checking a key sends a few words, never your text.");
+        ComboBox Pick(string label,string service,string[] known){
+            var menu=Line(box,label,"Choose or type",Menu(known,CloudText.Model(store,service)));menu.IsEditable=true;menu.Text=CloudText.Model(store,service);return menu;
+        }
+        var groq=Line(box,"Groq key","",Secret("GroqKey"));
+        var gm=Pick("Groq model","Groq",CloudText.Groq);
+        var open=Line(box,"OpenAI key","",Secret("OpenAIKey"));
+        var om=Pick("OpenAI model","OpenAI",CloudText.OpenAI);
+        var found=Text("",13,muted);
+        var ask=Btn("Check keys",async ()=>{
+            found.Text="Checking…";
+            var answers=await System.Threading.Tasks.Task.WhenAll(CloudText.Try("Groq",groq.Password,gm.Text),CloudText.Try("OpenAI",open.Password,om.Text));
+            found.Text=string.Join("\n",answers.Where(x=>x!="")) is {Length:>0} all?all:"Enter a key first.";
+        });
+        ask.HorizontalAlignment=HorizontalAlignment.Left;ask.Margin=new Thickness(2,0,0,4);content.Children.Add(ask);content.Children.Add(found);
         return ()=>{
-            string code=lang.Text.Trim().ToLowerInvariant(),name=(string)provider.SelectedItem;
+            string code=lang.Text.Trim().ToLowerInvariant(),name=(string)provider.SelectedItem,writer=(string)notes.SelectedItem;
             string primary=(string)engine.SelectedItem,second=(string)backup.SelectedItem,language=(string)target.SelectedItem;
             bool offline=strict.IsChecked==true;
-            if(offline && (primary=="ElevenLabs" || name=="OpenAI" || name=="Groq")){
-                Tell("Select a local speech model and Local or Qwen for offline processing.");return false;}
+            // A summary service that was only shown, not chosen, does not stand in the way.
+            bool chose=writer!=writes || store.Get("summary-service")!="";
+            if(offline && (primary=="ElevenLabs" || name=="OpenAI" || name=="Groq" || (chose && writer is "OpenAI" or "Groq"))){
+                Tell("For offline only, select a speech model on this PC, Local or Qwen for cleanup, and None or Qwen for meeting summaries.");return false;}
             if(primary==second || (primary!="ElevenLabs" && !Model.For(primary).Ready) || (second!="None" && !Model.For(second).Ready)){
                 Tell("Download your selected speech models in Models and choose a different backup.");return false;}
             if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){Tell("Download Qwen in Models first.");return false;}
@@ -58,9 +76,10 @@ sealed partial class Program {
             if(primary=="Parakeet" && (code=="hi" || code=="hin")){Tell("Choose Nemotron for Hindi or clear the language code.");return false;}
             if((code!="" && !Regex.IsMatch(code,"^[a-z]{2,3}$")) || string.IsNullOrWhiteSpace(model.Text)){
                 Tell("Use a two or three letter language code or leave it blank. Enter a Scribe model.");return false;}
-            if((name=="OpenAI" && (open.Password.Trim()=="" || om.Text.Trim()=="")) ||
-               (name=="Groq" && (groq.Password.Trim()=="" || gm.Text.Trim()==""))){
-                Tell("Supply a key and model for the selected provider or choose Local.");return false;}
+            if(chose && writer=="Qwen" && !Model.Qwen.Ready){Tell("Download Qwen in Models to write meeting summaries, or choose another service.");return false;}
+            if(((name=="OpenAI" || writer=="OpenAI") && (open.Password.Trim()=="" || om.Text.Trim()=="")) ||
+               ((name=="Groq" || writer=="Groq") && (groq.Password.Trim()=="" || gm.Text.Trim()==""))){
+                Tell("Add a key and model for each service you chose under OpenAI and Groq.");return false;}
             store.Put("engine",primary);store.Put("backup",second);store.Put("translation",language);
             store.Put("hints",hints.IsChecked==true?"yes":"no");store.Put("offline",offline?"yes":"no");store.Put("vulkan",gpu.IsChecked==true?"yes":"no");
             store.Put("key",api.Password.Trim());store.Put("region",(string)region.SelectedItem);
@@ -68,7 +87,7 @@ sealed partial class Program {
             store.Put("OpenAIKey",open.Password.Trim());store.Put("OpenAIModel",om.Text.Trim());
             store.Put("GroqKey",groq.Password.Trim());store.Put("GroqModel",gm.Text.Trim());
             store.Put("instructions",preferences.Text.Trim());store.Put("fillers",fillers.IsChecked==true?"yes":"no");
-            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("cleanup",name);store.Put("roman",roman.IsChecked==true?"yes":"no");
+            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("cleanup",name);if(chose)store.Put("summary-service",writer);store.Put("roman",roman.IsChecked==true?"yes":"no");
             return true;
         };
     }

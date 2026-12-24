@@ -285,6 +285,8 @@ sealed class Recording : IWaveProvider, IDisposable {
 // Writes the summary, key points and tasks. Long meetings are read in parts, then combined.
 static class MeetingSummary {
     internal sealed record Result(string Title,string Summary,List<string> Points,List<(string Task,string Owner,string Deadline)> Tasks);
+    // Chosen in Settings. Until then it is the cleanup service, as before 0.13.3.
+    internal static string Service(Store s)=>s.Get("summary-service") switch{"None"=>"",""=>VoiceEdit.Provider(s),var chosen=>VoiceEdit.Usable(s,chosen)};
     internal static int Limit(string provider)=>provider switch{"OpenAI"=>200_000,"Groq"=>16_000,_=>7_500};
     const string Layout="Reply in exactly this layout and add nothing else:\nTITLE: a short name for the meeting\nSUMMARY: two to four sentences\nPOINTS:\n- a decision, fact or figure that matters, at most six\n";
     static string Rules(string language,bool parts)=>

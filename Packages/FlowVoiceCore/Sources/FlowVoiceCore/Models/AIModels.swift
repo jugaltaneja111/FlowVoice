@@ -188,16 +188,27 @@ public struct CloudEndpointConfig: Codable, Hashable, Sendable {
         self.chatModel = chatModel
     }
 
+    /// Models OpenAI and Groq have shut down, or will by January 2027. Requests for them fail, so the replacement is used.
+    public static func current(_ model: String) -> String {
+        switch model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "llama-3.3-70b-versatile", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct": return "openai/gpt-oss-120b"
+        case "llama-3.1-8b-instant": return "openai/gpt-oss-20b"
+        case "qwen/qwen3.6-27b": return "qwen/qwen3.8-27b"
+        case "gpt-5-mini", "gpt-5-mini-2025-08-07", "gpt-5-nano", "gpt-5-nano-2025-08-07", "gpt-4o-mini", "gpt-4o-mini-2024-07-18": return "gpt-6-luna"
+        default: return model
+        }
+    }
+
     public static let openAIDefault = CloudEndpointConfig(
         baseURL: "https://api.openai.com/v1",
         transcriptionModel: "gpt-4o-transcribe",
-        chatModel: "gpt-4o-mini"
+        chatModel: "gpt-6-luna"
     )
 
     public static let groqDefault = CloudEndpointConfig(
         baseURL: "https://api.groq.com/openai/v1",
         transcriptionModel: "whisper-large-v3-turbo",
-        chatModel: "llama-3.3-70b-versatile"
+        chatModel: "openai/gpt-oss-120b"
     )
 }
 

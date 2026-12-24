@@ -148,6 +148,8 @@ final class ElevenLabsSettingsTests: XCTestCase {
         {"hybridMode":"auto","privacyMode":false,"cloudProvider":"openai","openAI":{"baseURL":"https://api.openai.com/v1","transcriptionModel":"gpt-4o-transcribe","chatModel":"gpt-4o-mini"},"groq":{"baseURL":"https://api.groq.com/openai/v1","transcriptionModel":"whisper-large-v3-turbo","chatModel":"llama-3.3-70b-versatile"},"languageCode":"en-US","defaultTone":"casual","defaultContext":"none","quietModeDefault":false,"holdToDictate":false}
         """.data(using: .utf8)!
         let settings = try JSONDecoder().decode(FlowVoiceSettings.self, from: json)
+        XCTAssertEqual(settings.groq.chatModel, "openai/gpt-oss-120b")
+        XCTAssertEqual(settings.openAI.chatModel, "gpt-6-luna")
         XCTAssertEqual(settings.speechEngine, .onDevice)
         XCTAssertEqual(settings.elevenLabs.resolvedRealtimeModelID, "scribe_v3_live")
     }

@@ -102,6 +102,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai
         openAI = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .openAI) ?? .openAIDefault
         groq = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .groq) ?? .groqDefault
+        openAI.chatModel = CloudEndpointConfig.current(openAI.chatModel)
+        groq.chatModel = CloudEndpointConfig.current(groq.chatModel)
         languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? LanguageCatalog.defaultLanguageCode
         defaultTone = try container.decodeIfPresent(ToneStyle.self, forKey: .defaultTone) ?? .casual
         defaultContext = try container.decodeIfPresent(ContextPreset.self, forKey: .defaultContext) ?? .none

@@ -22,8 +22,15 @@ final class VoiceEditTests: XCTestCase {
         XCTAssertEqual(try VoiceEdit.payload("shorten \"it\"", "a/b"), #"{"instruction":"shorten \"it\"","text":"a/b"}"#)
     }
     func testReasoningModelsGetNoTemperature() {
-        for model in ["gpt-5-mini", "GPT-5", "o3-mini"] { XCTAssertFalse(OpenAICompatibleClient.acceptsTemperature(model), model) }
+        for model in ["gpt-5-mini", "GPT-5", "o3-mini", "gpt-6-luna", "gpt-6.1-terra"] { XCTAssertFalse(OpenAICompatibleClient.acceptsTemperature(model), model) }
         for model in ["gpt-4o-mini", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] { XCTAssertTrue(OpenAICompatibleClient.acceptsTemperature(model), model) }
+    }
+    func testRetiredModelsAreReplaced() {
+        XCTAssertEqual(CloudEndpointConfig.current("llama-3.3-70b-versatile"), CloudEndpointConfig.groqDefault.chatModel)
+        XCTAssertEqual(CloudEndpointConfig.current("gpt-4o-mini"), CloudEndpointConfig.openAIDefault.chatModel)
+        for model in ["openai/gpt-oss-120b", "gpt-6-luna", "my-model"] { XCTAssertEqual(CloudEndpointConfig.current(model), model) }
+        XCTAssertEqual(OpenAICompatibleClient.effort("openai/gpt-oss-120b"), "low")
+        XCTAssertNil(OpenAICompatibleClient.effort("my-model"))
     }
     func testEnglishLettersSetting() async {
         let words = [DictionaryEntryDTO(term: "Jugal", spokenForms: ["जुगल"]), DictionaryEntryDTO(term: "Kaal", spokenForms: ["kal"])]

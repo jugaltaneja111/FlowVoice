@@ -19,10 +19,10 @@ sealed partial class Program {
     Recording? player;Action? follow;
     readonly DispatcherTimer playing=new(){Interval=TimeSpan.FromMilliseconds(200)};
     bool KeepRecordings=>store.Get("save","yes")=="yes" && store.Get("keep-audio","yes")=="yes";
-    bool AutoSummary=>store.Get("save","yes")=="yes" && store.Get("auto-summary","yes")=="yes" && VoiceEdit.Provider(store)!="";
+    bool AutoSummary=>store.Get("save","yes")=="yes" && store.Get("auto-summary","yes")=="yes" && MeetingSummary.Service(store)!="";
     // Said before every recording and import, because it differs with the settings.
     string MeetingTerms(bool playback){
-        string provider=VoiceEdit.Provider(store);
+        string provider=MeetingSummary.Service(store);
         var lines=new List<string>{Route.Read(store).Cloud?"Audio goes to ElevenLabs for transcription."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."};
         if(AutoSummary)lines.Add(provider=="Qwen"?"The summary is written on this PC.":"The transcript then goes to "+provider+" for a summary, which may be charged.");
         if(KeepRecordings)lines.Add("The recording is kept on this PC so you can play it back.");
@@ -60,7 +60,7 @@ sealed partial class Program {
     string summing="",summaryStep="",summaryIssue="",summaryIssueFor="";CancellationTokenSource? summaryStop;
     async void Summarize(string key){
         if(summing!="" || store.Detail(key) is not {} detail)return;
-        string provider=VoiceEdit.Provider(store);if(provider=="")return;
+        string provider=MeetingSummary.Service(store);if(provider=="")return;
         summing=key;summaryStep="Starting…";summaryIssue="";summaryStop=new();ShowMeeting(key);
         string done="";
         try{
@@ -71,7 +71,7 @@ sealed partial class Program {
         }
         catch(OperationCanceledException) when(summaryStop.IsCancellationRequested){}
         catch(InvalidOperationException e){summaryIssue=e.Message;}
-        catch{summaryIssue=provider=="Qwen"?"Could not write the summary. Try again.":"Could not reach "+provider+". Check the key and network, then try again.";}
+        catch{summaryIssue="Could not write the summary. Try again.";}
         finally{
             summaryIssueFor=key;summing="";summaryStop.Dispose();summaryStop=null;
             if(!exiting){
@@ -224,7 +224,7 @@ sealed partial class Program {
     }
 
     void SummaryCard(string key,MeetingDetail d){
-        string provider=VoiceEdit.Provider(store);
+        string provider=MeetingSummary.Service(store);
         void Start(){
             if(provider!="Qwen" && !Ask("Send the transcript to "+provider+"?","It writes the summary, key points and tasks. "+provider+" may charge you.","Write summary"))return;
             Summarize(key);
@@ -245,7 +245,7 @@ sealed partial class Program {
         else if(summing!=key){
             var line=new DockPanel();
             var act=provider==""?Btn("Set up",()=>Open("Models")):Btn("Write summary",Start,true);act.IsEnabled=summing=="";DockPanel.SetDock(act,Dock.Right);line.Children.Add(act);
-            var words=Para(provider==""?"To get a summary, download Qwen in Models, or choose OpenAI or Groq in Settings → Speech → Dictation cleanup.":summing!=""?"Another summary is being written. Start this one when it is done.":"No summary yet.",muted);
+            var words=Para(provider==""?"To get a summary, download Qwen in Models, or choose a service in Settings → Speech → Meeting summaries.":summing!=""?"Another summary is being written. Start this one when it is done.":"No summary yet.",muted);
             words.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(words);inner.Children.Add(line);
         }
         foreach(string point in d.Takeaways){

@@ -116,7 +116,8 @@ public struct OpenAICompatibleClient: Sendable {
         let payload = ChatCompletionRequest(
             model: config.chatModel,
             temperature: Self.acceptsTemperature(config.chatModel) ? temperature : nil,
-            messages: messages
+            messages: messages,
+            reasoning_effort: Self.effort(config.chatModel)
         )
         urlRequest.httpBody = try JSONEncoder().encode(payload)
 
@@ -135,7 +136,14 @@ public struct OpenAICompatibleClient: Sendable {
 
     /// OpenAI reasoning models refuse a request that sets a temperature.
     static func acceptsTemperature(_ model: String) -> Bool {
-        model.lowercased().range(of: #"^(gpt-5|o\d)"#, options: .regularExpression) == nil
+        model.lowercased().range(of: #"^(gpt-([5-9]|\d\d)|o\d)"#, options: .regularExpression) == nil
+    }
+
+    /// These models think before answering. A little is enough here, and thinking counts towards the limits.
+    static func effort(_ model: String) -> String? {
+        let name = model.lowercased()
+        if name.hasPrefix("openai/gpt-oss") || name.hasPrefix("gpt-6") { return "low" }
+        return name.hasPrefix("qwen/") ? "none" : nil
     }
 
     public func completeJSON<T: Decodable>(_ type: T.Type, messages: [ChatMessage]) async throws -> T {
@@ -197,6 +205,7 @@ private struct ChatCompletionRequest: Encodable {
     var model: String
     var temperature: Double?
     var messages: [ChatMessage]
+    var reasoning_effort: String?
 }
 
 private struct ChatCompletionResponse: Decodable {

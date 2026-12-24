@@ -61,7 +61,7 @@ sealed partial class Program {
                 }
                 var result=await Writing.Clean(store,input,(string)style.SelectedItem,cancel.Token,(string)target.SelectedItem);
                 if(cancel.IsCancellationRequested)return;
-                rewritten=true;output.Text=result.Text;status.Text=result.Fallback?"AI unavailable. Showing local formatting.":"Preview only. Save to keep changes.";
+                rewritten=true;output.Text=result.Text;status.Text=result.Fallback?(Writing.Issue!=""?Writing.Issue:"AI unavailable")+". Showing local formatting.":"Preview only. Save to keep changes.";
             }catch{status.Text="Unable to rewrite. Your entry is unchanged.";}
             finally{actions.IsEnabled=target.IsEnabled=style.IsEnabled=output.IsEnabled=true;}
         }));

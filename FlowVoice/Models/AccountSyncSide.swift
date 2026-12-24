@@ -196,8 +196,8 @@ private struct SyncedMeeting: Codable {
             let listed = ElevenLabsModelCatalog.batchPresets.contains(value)
             if listed { model.settings.elevenLabs.batchModelID = value }
             model.settings.elevenLabs.customBatchModelID = listed ? "" : value
-        case "set/openaimodel": if !value.isEmpty { model.settings.openAI.chatModel = value }
-        case "set/groqmodel": if !value.isEmpty { model.settings.groq.chatModel = value }
+        case "set/openaimodel": if !value.isEmpty { model.settings.openAI.chatModel = CloudEndpointConfig.current(value) }
+        case "set/groqmodel": if !value.isEmpty { model.settings.groq.chatModel = CloudEndpointConfig.current(value) }
         case "set/fillers": model.settings.elevenLabs.removeFillerWords = value == "yes"
         case "set/englishletters": model.settings.englishLetters = value == "yes"
         case "set/commands": model.settings.voiceCommands = value == "yes"
