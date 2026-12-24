@@ -31,11 +31,16 @@ final class MicTests: XCTestCase {
             sleep(2)
         }
         let access = settings.switches.matching(NSPredicate(format: "label CONTAINS 'Full Access'")).firstMatch
-        if access.waitForExistence(timeout: 8), access.value as? String != "1" {
-            access.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        _ = access.waitForExistence(timeout: 8)
+        for attempt in 0..<6 where access.exists && access.value as? String != "1" {
+            let inner = access.switches.firstMatch
+            if attempt % 3 == 0, inner.exists { inner.tap() }
+            else { access.coordinate(withNormalizedOffset: CGVector(dx: attempt % 3 == 1 ? 0.5 : 0.88, dy: 0.5)).tap() }
             sleep(2)
+            picture("0 after press \(attempt)")
             for owner in [settings, board] where owner.buttons["Allow"].exists { owner.buttons["Allow"].firstMatch.tap(); break }
             sleep(2)
+            print("MIC 0: press \(attempt) switch=\(access.frame) inner=\(inner.exists) value=\(String(describing: access.value))")
         }
         print("MIC 0: Full Access=\(access.exists ? String(describing: access.value) : "no switch")")
         picture("0 settings")
