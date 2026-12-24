@@ -66,7 +66,10 @@ class BrowserCheck {
             // As if the page had been in use for a while.
             Desktop.Woke=default;clock.Restart();
             result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
-            Console.WriteLine($"Second: {result} after {clock.ElapsedMilliseconds} ms · page: {Desktop.Title(h).Replace(token,"")}");
+            long took=clock.ElapsedMilliseconds;
+            // The title can change a moment after the text.
+            for(int i=0;i<30 && !Desktop.Title(h).Contains("-pasted");i++)await Task.Delay(100);
+            Console.WriteLine($"Second: {result} after {took} ms, title after {clock.ElapsedMilliseconds} · page: {Desktop.Title(h).Replace(token,"")} · {Desktop.Trace}");
             return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:17;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }
