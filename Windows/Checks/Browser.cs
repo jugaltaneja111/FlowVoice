@@ -86,7 +86,7 @@ class BrowserCheck {
         import StarterKit from 'https://esm.sh/@tiptap/starter-kit@2.11.5';
         const t=document.title,list=document.querySelector('#list');let editor,still=0,drawn=0;
         list.innerHTML=Array.from({length:1500},(_,i)=>`<div><h3>Reply ${i}</h3><p>Some <b>text</b> with <a href="#${i}">a link</a> and <code>code</code>.</p><ul><li>One</li><li>Two</li></ul><button>Copy</button></div>`).join('')+'<p id="now"></p>';
-        const show=()=>document.title=t+'|'+drawn+'|'+editor.getText({blockSeparator:'/'}).replace(/\n/g,'/');
+        const show=()=>document.title=t+'|'+drawn+','+editor.getText({blockSeparator:'/'}).length+'|'+editor.getText({blockSeparator:'/'}).replace(/\n/g,'/');
         const draw=()=>{editor?.destroy();editor=new Editor({element:document.querySelector('#place'),extensions:[StarterKit],autofocus:true,
             editorProps:{attributes:{role:'textbox','aria-label':'Write your prompt','aria-multiline':'true'}},
             onUpdate:()=>{show();clearTimeout(still);still=setTimeout(()=>{editor.commands.clearContent();show();},4000);}});drawn++;show();};
@@ -98,8 +98,8 @@ class BrowserCheck {
         using var proc=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
         try{
             nint h=0;
-            for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"|1|");i++)await Task.Delay(250);
-            if(!Desktop.Title(h).Contains(token+"|1|")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
+            for(int i=0;i<160 && !Desktop.Title(h=Desktop.GetForegroundWindow()).Contains(token+"|1,");i++)await Task.Delay(250);
+            if(!Desktop.Title(h).Contains(token+"|1,")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
             await Task.Delay(1500);
             var html=new DataObject();html.SetData(DataFormats.UnicodeText,"Previous");html.SetData(DataFormats.Html,"Version:0.9\r\nStartHTML:0000000000\r\n<b>Previous</b>");
             var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,new byte[6400],160);
@@ -111,6 +111,8 @@ class BrowserCheck {
                 ("web text copied, two lines","First sample\nsecond line",()=>Clipboard.SetDataObject(html,true),false),
                 ("picture copied","First sample line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, two lines","First sample\nsecond line",()=>Clipboard.SetImage(picture),false),
+                ("picture copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Line "+i+" with some ordinary words in it.")),()=>Clipboard.SetImage(picture),false),
+                ("editor redrawn, picture copied","First sample\nsecond line",()=>Clipboard.SetImage(picture),true),
                 ("editor redrawn","First sample line",()=>Clipboard.SetText("Previous"),true)}){
                 before();string formats=string.Join(",",Clipboard.GetDataObject().GetFormats(false));
                 // As the app does: find the field when speech starts, insert when it ends.
@@ -121,9 +123,10 @@ class BrowserCheck {
                 var field=await start;long found=clock.ElapsedMilliseconds;string source=field==null?"later":"at start";field??=Desktop.Target(h);
                 string result=await Desktop.Insert(h,field,text,true,CancellationToken.None);long took=clock.ElapsedMilliseconds;
                 bool arrived=false;string wanted=text.Replace("\n","/");
-                for(int i=0;i<20 && !(arrived=Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted));i++)await Task.Delay(100);
+                bool Whole()=>int.TryParse(Desktop.Title(h).Split('|')[1].Split(',')[^1],out int n) && n>=wanted.Length;
+                for(int i=0;i<40 && !(arrived=Whole() && Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted[..Math.Min(400,wanted.Length)]));i++)await Task.Delay(100);
                 string after=string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]);
-                Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {Desktop.Title(h).Replace(token,"")} · clipboard kept: {after==formats || Clipboard.ContainsText() && Clipboard.GetText()=="Previous"}");
+                Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {(Desktop.Title(h).Replace(token,"") is var p && p.Length>70?p[..70]:p)} · clipboard kept: {after==formats || Clipboard.ContainsText() && Clipboard.GetText()=="Previous"}");
                 if(!arrived)failed++;
                 await Task.Delay(5000);
             }

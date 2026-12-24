@@ -57,7 +57,7 @@ static class Desktop {
 
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(nint h,StringBuilder name,int count);
     internal enum Host { Editor, WindowsTerminal, Console }
-    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor);
+    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor,AutomationElement? Node=null,int Type=0);
     static Host Identify(string process,string windowClass,string elementClass,string field,ControlType type){
         if((process.ToLowerInvariant() is "windowsterminal" or "windowsterminalpreview" or "wt" ||
             windowClass=="CASCADIA_HOSTING_WINDOW_CLASS") && elementClass=="TermControl")
@@ -79,6 +79,7 @@ static class Desktop {
            Identify("conhost","ConsoleWindowClass","","Text Area",ControlType.Document)!=Host.Console ||
            Identify("WindowsTerminal","CASCADIA_HOSTING_WINDOW_CLASS","Button","",ControlType.Button)!=Host.Editor ||
            Identify("brave","","Text","",ControlType.Text)!=Host.Editor ||
+           !Keys("a\nb").Select(k=>(int)k.vk).SequenceEqual(new[]{0,0,16,13,13,16,0,0}) || !Keys("\n").Select(k=>(int)k.flags).SequenceEqual(new[]{0,0,2,2}) ||
            SingleLine("one\r\ntwo\tthree\u2028four\n")!="one two three four" ||
            !PasteKeys(terminal).Select(k=>(int)k.vk).SequenceEqual(new[]{17,16,86,86,16,17}) ||
            !PasteKeys(Host.Console).Select(k=>(int)k.vk).SequenceEqual(new[]{17,86,86,17}))
@@ -103,7 +104,7 @@ static class Desktop {
             if(parent.Current.ControlType==ControlType.Window)break;
             parent=TreeWalker.RawViewWalker.GetParent(parent);
         }
-        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId);
+        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId,Host.Editor,node,data.ControlType.Id);
     }
     internal static Editor? Target(nint window) {
         try {
@@ -226,18 +227,30 @@ static class Desktop {
         if(current==null || current.Kind!=original.Kind || current.Pid!=original.Pid || GetForegroundWindow()!=window || KeysDown())return false;
         if(original.Document!=null && (current.Document==null || !original.Document.SequenceEqual(current.Document)))return false;
         if(original.Id.SequenceEqual(current.Id))return true;
+        if(original.Document==null || !Browser(App(window)))return false;
         // Re-rendered web composer, same document and same specific DOM identity.
-        return original.Document!=null && original.FieldId=="prompt-textarea" &&
-               current.FieldId==original.FieldId && Browser(App(window));
+        if(original.FieldId=="prompt-textarea" && current.FieldId==original.FieldId)return true;
+        // Chat pages replace their text box, for example when a reply ends. Accept the new one only when the old one no longer exists.
+        return original.Type==current.Type && Gone(original.Node);
     }
-    static bool Type(nint window,Editor original,string text) {
-        if(text.Any(char.IsControl) || text.Length>5000)return false;
-        var input=new Input[text.Length*2]; int i=0;
-        foreach(char c in text) {
-            input[i++]=new(){type=1,ch=c,flags=4};
-            input[i++]=new(){type=1,ch=c,flags=6};
+    static bool Gone(AutomationElement? node){
+        if(node==null)return false;
+        try{_=node.Current.ControlType;return node.Current.BoundingRectangle.IsEmpty && !node.Current.HasKeyboardFocus && TreeWalker.RawViewWalker.GetParent(node)==null;}
+        catch(ElementNotAvailableException){return true;}
+        catch{return false;}
+    }
+    // Shift+Enter starts a new line on web pages, where Enter alone could send a message.
+    static Input[] Keys(string text)=>text.SelectMany(c=>c=='\n'?
+        new Input[]{new(){type=1,vk=16},new(){type=1,vk=13},new(){type=1,vk=13,flags=2},new(){type=1,vk=16,flags=2}}:
+        new Input[]{new(){type=1,ch=c,flags=4},new(){type=1,ch=c,flags=6}}).ToArray();
+    static async Task<string> Type(nint window,Editor original,string text) {
+        // Windows holds at most 10,000 waiting key events, so long text goes in parts.
+        for(int at=0;at<text.Length;at+=2000){
+            if(at>0)await Task.Delay(400);
+            var input=Keys(text.Substring(at,Math.Min(2000,text.Length-at)));
+            if(!Same(window,original) || SendInput((uint)input.Length,input,40)!=input.Length)return at==0?"Typing blocked":"Only part was typed. Use Copy";
         }
-        return Same(window,original) && SendInput((uint)i,input,40)==i;
+        return "Typing sent";
     }
     // How the last paste was followed, for the browser check. Holds no text.
     internal static string Trace="";
@@ -304,6 +317,8 @@ static class Desktop {
                 await Task.Delay(100,token);
                 if(!Same(window,original))return "Focus changed";
             }
+            // From here on follow the box that is on the page now.
+            if(Target(window) is {} now)original=now;
             if(allowPaste && (original.Kind!=Host.Editor || Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
                 long settle=Unsettled(window);
                 if(settle>0){
@@ -347,8 +362,10 @@ static class Desktop {
                     }
                 }
             }
-            if(text.Any(char.IsControl))return allowPaste?"Clipboard in use":"Paste is off";
-            return Type(window,original,text)?"Typing sent":"Typing blocked";
+            // The clipboard holds something that can't be put back, such as a picture, so type instead.
+            text=text.Replace("\r\n","\n").Replace('\r','\n').Replace('\t',' ');
+            if(text.Contains('\n') && (original.Document==null || !Browser(App(window))))return allowPaste?"Clipboard in use":"Paste is off";
+            return await Type(window,original,text);
         } catch(OperationCanceledException){throw;}
           catch {return "Editor unavailable";}
     }

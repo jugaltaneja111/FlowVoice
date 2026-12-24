@@ -345,7 +345,10 @@ sealed partial class Program {
         var text=Input(body,"Text",d.Minutes("General",date),16);string fresh=text.Text;
         pick.SelectionChanged+=(_,_)=>{text.Text=fresh=d.Minutes((string)pick.SelectedItem,date);};
         text.TextChanged+=(_,_)=>pick.IsEnabled=text.Text==fresh;
-        var all=new CheckBox{Content="Add the full transcript",Margin=new Thickness(4,2,0,10)};body.Children.Add(all);
+        // Without a summary the minutes would hold only the name and date.
+        var all=new CheckBox{Content="Add the full transcript",IsChecked=d.NeedsTranscript,Margin=new Thickness(4,2,0,10)};body.Children.Add(all);
+        if(d.NeedsTranscript)body.Children.Add(Text(summing==key?"The summary is still being written. Save the minutes again when it is done to include it.":
+            "This meeting has no summary yet, so the transcript is included. To add one, close this and choose Write summary.",13,ink));
         var status=Text("Choose a template before editing. Your edits are for this copy only.",13,muted);body.Children.Add(status);
         string Final()=>text.Text.Replace("\r","")+(all.IsChecked==true?"\n\n"+d.Transcript():"");
         var row=new WrapPanel();body.Children.Add(row);
