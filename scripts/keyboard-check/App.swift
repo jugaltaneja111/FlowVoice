@@ -73,6 +73,11 @@ final class App: UIResponder, UIApplicationDelegate {
             content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(content)
             field.inputView = host
+            // The keyboard extension does this with a height constraint.
+            keys.onMenuChanged = { [keys] in
+                host.frame.size.height = KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total + keys.extraHeight
+                field.reloadInputViews()
+            }
         }
         if scene == "wide" {
             // An iPad on its side, shrunk to fit this screen.
@@ -117,6 +122,16 @@ final class App: UIResponder, UIApplicationDelegate {
         case "press-top": type("hi "); hold("p")
         case "accents": type("hi "); hold("e")
         case "numbers": _ = cap("numbers").accessibilityActivate()
+        case "emoji": _ = cap("emoji").accessibilityActivate()
+        case "emoji-flags":
+            _ = cap("emoji").accessibilityActivate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [keys] in
+                keys.emojiPanel?.subviews.first { $0.accessibilityLabel == "Flags" }?.accessibilityActivate()
+            }
+        case "emoji-search":
+            _ = cap("emoji").accessibilityActivate()
+            keys.emojiPanel?.onSearch?(true)
+            type("heart")
         case "test": test()
         default: break
         }
@@ -141,6 +156,39 @@ final class App: UIResponder, UIApplicationDelegate {
         for _ in 0..<10 { type("the quick brown fox ") }
         let each = (CACurrentMediaTime() - start) * 1000 / 200
         let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n", each)
+        testEmoji { failure in
+            self.write(failure.map { "FAIL emoji: \($0)\n" + report } ?? report)
+        }
+    }
+
+    /// Picks an emoji from the panel and one from its search, then returns to the letters.
+    private func testEmoji(_ done: @escaping (String?) -> Void) {
+        document.before = ""
+        _ = cap("emoji").accessibilityActivate()
+        guard let panel = keys.emojiPanel else { return done("no panel") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in
+            panel.pressFirst { found in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    guard found, self.document.before == "😀" else { return done("the panel gave \(self.document.before)") }
+                    panel.onSearch?(true)
+                    self.type("rocket")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        panel.pressFirst { _ in
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                guard self.document.before == "😀🚀" else { return done("the search gave \(self.document.before)") }
+                                panel.onSearch?(false)
+                                panel.onLetters?()
+                                self.type("a")
+                                done(self.document.before.lowercased() == "😀🚀a" && self.keys.emojiPanel == nil ? nil : "the letters gave \(self.document.before)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func write(_ report: String) {
         try? report.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 }

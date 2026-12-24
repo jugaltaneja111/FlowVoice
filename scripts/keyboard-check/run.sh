@@ -20,8 +20,8 @@ xcrun simctl bootstatus "${device}" -b > /dev/null
 xcrun simctl spawn "${device}" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true
 xcrun simctl install "${device}" "${app}"
 id=com.jugaltaneja.keyboardcheck
-scenes="apple keys typing press press-top accents numbers search apple-search listening listening-paused"
-if [ "${kind}" = iPad ]; then scenes="apple keys typing press accents numbers email search listening wide"; fi
+scenes="apple keys typing press press-top accents numbers search apple-search listening listening-paused emoji emoji-flags emoji-search"
+if [ "${kind}" = iPad ]; then scenes="apple keys typing press accents numbers email search listening wide emoji emoji-search"; fi
 for look in light dark; do
   xcrun simctl ui "${device}" appearance "${look}"
   for scene in ${scenes}; do
@@ -31,6 +31,6 @@ for look in light dark; do
   done
 done
 xcrun simctl launch --terminate-running-process "${device}" "${id}" -scene test > /dev/null
-sleep 12
+sleep 16
 cat "$(xcrun simctl get_app_container "${device}" "${id}" data)/Documents/result.txt" | tee "${out}/result.txt"
 grep -q '^PASS' "${out}/result.txt"

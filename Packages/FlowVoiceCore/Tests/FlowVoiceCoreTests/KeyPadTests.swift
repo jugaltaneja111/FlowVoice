@@ -23,8 +23,8 @@ final class KeyPadTests: XCTestCase {
         for width: CGFloat in [320, 375, 393, 440, 852] {
             for page in [KeyboardPage.letters, .numbers, .symbols] {
                 for field in [KeyboardField.text, .email, .url, .search] {
-                    for globe in [true, false] {
-                        let keys = KeyboardLayout(page: page, width: width, sizes: .fitting(width: width, landscape: width > 600), field: field, globe: globe).keys
+                    for (globe, emoji) in [(true, true), (true, false), (false, true), (false, false)] {
+                        let keys = KeyboardLayout(page: page, width: width, sizes: .fitting(width: width, landscape: width > 600), field: field, globe: globe, emoji: emoji).keys
                         for (i, a) in keys.enumerated() {
                             XCTAssertGreaterThan(a.frame.width, 15)
                             XCTAssertTrue(a.frame.minX >= 3.9 && a.frame.maxX <= width - 3.9, "\(a) \(width)")
@@ -43,8 +43,8 @@ final class KeyPadTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(sizes.key, 44)
             for page in [KeyboardPage.letters, .numbers, .symbols] {
                 for field in [KeyboardField.text, .email, .url, .search] {
-                    for globe in [true, false] {
-                        let layout = KeyboardLayout(page: page, width: width, sizes: sizes, field: field, globe: globe)
+                    for (globe, emoji) in [(true, true), (true, false), (false, true), (false, false)] {
+                        let layout = KeyboardLayout(page: page, width: width, sizes: sizes, field: field, globe: globe, emoji: emoji)
                         for row in 0..<4 {
                             let keys = layout.keys.filter { abs($0.frame.minY - CGFloat(row) * (sizes.key + sizes.row)) < 1 }.sorted { $0.frame.minX < $1.frame.minX }
                             if page != .letters || row != 1 {

@@ -560,7 +560,7 @@ private struct ActivitySheet: View {
                             }
                         }
                     }.padding(.vertical, 8)
-                    LabeledContent("Previous \(days) days", value: "\(activity.previous) words")
+                    LabeledContent("The \(days) days before that", value: activity.previous == 0 ? "No dictations" : "\(activity.previous) words")
                     LabeledContent("Active days", value: "\(activity.activeDays) of \(days)")
                     ShareLink(item: summary) { Label("Share totals", systemImage: "square.and.arrow.up") }
                 } footer: {
