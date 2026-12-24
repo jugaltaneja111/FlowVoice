@@ -24,19 +24,19 @@ public enum EmojiCatalog {
         }
     }
 
-    /// Every word of the query must begin a word of the emoji. Names come before other matches.
+    /// Every word of the query must begin a word of the emoji. Names come before other matches, and short names before long ones.
     public static func search(_ query: String, in emoji: [Emoji], limit: Int = 40) -> [Emoji] {
         let wanted = query.lowercased().split { !$0.isLetter && !$0.isNumber }
         guard !wanted.isEmpty else { return [] }
-        let scored = emoji.enumerated().compactMap { index, item -> (Int, Int, Emoji)? in
+        let scored = emoji.enumerated().compactMap { index, item -> (Int, Int, Int, Emoji)? in
             let words = item.words.split { !$0.isLetter && !$0.isNumber }
             guard wanted.allSatisfy({ part in words.contains { $0.hasPrefix(part) } }) else { return nil }
             let name = item.name.lowercased().split { !$0.isLetter && !$0.isNumber }
             let whole = wanted.allSatisfy { words.contains($0) }
             let score = name == wanted ? 0 : wanted.allSatisfy({ name.contains($0) }) ? 1 : whole ? 2 : wanted.allSatisfy({ part in name.contains { $0.hasPrefix(part) } }) ? 3 : 4
-            return (score, index, item)
+            return (score, name.count, index, item)
         }
-        return scored.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.prefix(limit).map(\.2)
+        return scored.sorted { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }.prefix(limit).map(\.3)
     }
 
     /// Latest first, without repeats.

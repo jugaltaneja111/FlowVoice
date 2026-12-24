@@ -23,6 +23,7 @@ final class EmojiCatalogTests: XCTestCase {
         XCTAssertEqual(first("rocket"), "🚀")
         XCTAssertEqual(first("thumbs up"), "👍")
         XCTAssertEqual(first("Red Heart"), "❤️")
+        XCTAssertEqual(first("heart"), "❤️")
         XCTAssertEqual(first("india"), "🇮🇳")
         XCTAssertTrue(EmojiCatalog.search("lol", in: all).contains { $0.text == "😂" })
         XCTAssertTrue(EmojiCatalog.search("  ", in: all).isEmpty)

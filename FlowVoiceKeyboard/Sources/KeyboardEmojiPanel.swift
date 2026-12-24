@@ -23,6 +23,9 @@ final class KeyboardEmojiPanel: UIView, WKNavigationDelegate {
     private var recents: [String]
     private var web: WKWebView!
     private var isReady = false
+    private let opened = CACurrentMediaTime()
+    /// Seconds until the first emoji could be shown, for the simulator check.
+    private(set) var loadTime: Double?
     private var section = 0
     private var theme = KeyboardTheme.dark
 
@@ -219,17 +222,28 @@ final class KeyboardEmojiPanel: UIView, WKNavigationDelegate {
     }
     private func load() {
         isReady = false
-        let sections = ([recents.map { cell($0, find($0)) }] + groups.map { $0.map { cell(nil, $0) } })
-            .map { "<section>\($0.joined())</section>" }.joined()
+        // The first group alone, so that it shows at once. The others follow.
+        let first = recents.map { cell($0, find($0)) }.joined()
+        let sections = ([first, group(0)] + groups.dropFirst().map { _ in "" }).map { "<section>\($0)</section>" }.joined()
         web.loadHTMLString(Self.head + "<main>\(sections)</main><div id=s></div><div id=t></div><script>\(Self.script)</script>", baseURL: nil)
     }
+    private func group(_ index: Int) -> String { groups[index].map { cell(nil, $0) }.joined() }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isReady = true
+        if loadTime == nil { loadTime = CACurrentMediaTime() - opened }
         let tones = store.dictionary(forKey: Self.tonesKey) as? [String: String] ?? [:]
         if let data = try? JSONSerialization.data(withJSONObject: tones), let json = String(data: data, encoding: .utf8) { run("tones=\(json);paint()") }
         size()
         showResults()
         if !isSearching { run("go(\(section))") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            let rest = self.groups.indices.dropFirst().map(self.group)
+            guard let data = try? JSONEncoder().encode(rest), let json = String(data: data, encoding: .utf8) else { return }
+            self.run("fill(\(json))")
+            if self.section > 1, !self.isSearching { self.run("go(\(self.section))") }
+        }
     }
     /// The page is this keyboard's own text, and nothing in it may lead elsewhere.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -298,6 +312,7 @@ final class KeyboardEmojiPanel: UIView, WKNavigationDelegate {
     function toned(b,n){var c=Array.from(b),r=c.slice(1);if(r[0]==='\\ufe0f')r.shift();return c[0]+String.fromCodePoint(0x1F3FB+n)+r.join('')}
     function paintOne(e){if(!e.hasAttribute('r')&&tones[e.getAttribute('b')])e.textContent=tones[e.getAttribute('b')]}
     function paint(){document.querySelectorAll('button[t]').forEach(paintOne)}
+    function fill(rest){rest.forEach(function(html,i){list[i+2].innerHTML=html});paint()}
     function shut(){pop.style.display='none';pop.textContent='';held=null}
     function size(w,h,n,f){var s=document.documentElement.style;s.setProperty('--w',w+'px');s.setProperty('--h',h+'px');s.setProperty('--n',n);s.setProperty('--f',f+'px');shut();if(at>=0)go(at)}
     function strip(html,on){shut();strip_.innerHTML=html;strip_.querySelectorAll('button[t]').forEach(paintOne);document.body.className=on?'q':'';window.scrollTo(0,0)}
