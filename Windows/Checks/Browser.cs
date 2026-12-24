@@ -104,12 +104,14 @@ class BrowserCheck {
             await Task.Delay(1500);
             var html=new DataObject();html.SetData(DataFormats.UnicodeText,"Previous");html.SetData(DataFormats.Html,"Version:0.9\r\nStartHTML:0000000000\r\n<b>Previous</b>");
             var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,Enumerable.Range(0,6400).Select(i=>(byte)(i*7)).ToArray(),160);
+            var shot=new DataObject();shot.SetImage(picture);
+            var png=new MemoryStream();var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));encoder.Save(png);shot.SetData("PNG",png);
             // What another program would now paste.
             static string Held(){
                 for(int i=0;i<20;i++)try{
                     var image=Clipboard.GetImage();string pixels="";
                     if(image!=null){var raw=new byte[image.PixelWidth*4*image.PixelHeight];new System.Windows.Media.Imaging.FormatConvertedBitmap(image,System.Windows.Media.PixelFormats.Bgr32,null,0).CopyPixels(raw,image.PixelWidth*4,0);pixels=image.PixelWidth+"x"+image.PixelHeight+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));}
-                    return Clipboard.GetText()+"|"+Clipboard.GetData(DataFormats.Html)+"|"+pixels;
+                    return Clipboard.GetText()+"|"+Clipboard.GetData(DataFormats.Html)+"|"+(Clipboard.GetData("PNG") as MemoryStream)?.Length+"|"+pixels;
                 }catch(System.Runtime.InteropServices.ExternalException){Thread.Sleep(50);}
                 return "unreadable";
             }
@@ -122,6 +124,7 @@ class BrowserCheck {
                 ("picture copied","First sample line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, two lines","First sample\nsecond line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Line "+i+" with some ordinary words in it.")),()=>Clipboard.SetImage(picture),false),
+                ("screenshot copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Part "+i+" with some ordinary words in it.")),()=>Clipboard.SetDataObject(shot,true),false),
                 ("web text copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Row "+i+" with some ordinary words in it.")),()=>Clipboard.SetDataObject(html,true),false),
                 ("editor redrawn, picture copied","First sample\nsecond line",()=>Clipboard.SetImage(picture),true),
                 ("editor redrawn","First sample line",()=>Clipboard.SetText("Previous"),true)}){

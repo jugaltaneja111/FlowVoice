@@ -49,6 +49,8 @@ sealed class ClipboardCopy {
                 // Drawings and private formats are handles, not data.
                 if(f is 2 or 3 or 9 or 14 || f is >=0x80 and <0xC000)return null;
                 nint data=GetClipboardData(f);
+                // Some programs announce formats of their own that hold nothing another program can read.
+                if(data==0 && f>=0xC000)continue;
                 if(data==0)return null;
                 long size=(long)GlobalSize(data);
                 if((total+=size)>Limit)return null;
@@ -60,7 +62,7 @@ sealed class ClipboardCopy {
                 }
                 copy.parts.Add((f,bytes));
             }
-            return copy;
+            return copy.parts.Any(p=>p.Data.Length>0 && p.Format is (1 or 8 or 13 or 15 or 17))?copy:null;
         }finally{CloseClipboard();}
     }
     internal async Task<bool> Restore(){
