@@ -43,7 +43,11 @@ sealed class ClipboardCopy {
             for(uint f=EnumClipboardFormats(0);f!=0;f=EnumClipboardFormats(f))formats.Add(f);
             if(formats.Select(Name).Any(n=>n is "Embed Source" or "Link Source" or "Object Descriptor" or "Native" or "FileContents" or "FileGroupDescriptorW"))return null;
             var copy=new ClipboardCopy();long total=0;
+            // Windows lists what the program stored first, then what it makes from that. Putting back both forms of a picture
+            // shifted it by three pixels, so only the first is kept and Windows makes the other one again.
+            uint picture=formats.FirstOrDefault(f=>f is 8 or 17);
             foreach(uint f in formats){
+                if(f is 8 or 17 && f!=picture)continue;
                 // Windows makes the bitmap and palette from the picture data. The other two only point at the program that copied.
                 if(f is 2 or 9 && formats.Any(x=>x is 8 or 17) || Name(f) is "DataObject" or "Ole Private Data")continue;
                 // Drawings and private formats are handles, not data.

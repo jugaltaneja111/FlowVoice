@@ -107,6 +107,15 @@ class BrowserCheck {
             var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,Enumerable.Range(0,6400).Select(i=>(byte)(i*7)).ToArray(),160);
             var shot=new DataObject();shot.SetImage(picture);
             var png=new MemoryStream();var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));encoder.Save(png);shot.SetData("PNG",png);
+            // The newer picture form, which browsers store.
+            static void Version5(System.Windows.Media.Imaging.BitmapSource image){
+                var raw=new byte[6400];image.CopyPixels(raw,160,0);for(int i=3;i<raw.Length;i+=4)raw[i]=255;
+                var file=new MemoryStream();var w=new BinaryWriter(file);
+                w.Write(124);w.Write(40);w.Write(-40);w.Write((short)1);w.Write((short)32);w.Write(3);w.Write(6400);w.Write(0);w.Write(0);w.Write(0);w.Write(0);
+                w.Write(0xFF0000);w.Write(0xFF00);w.Write(0xFF);w.Write(0xFF000000);w.Write(0x73524742);w.Write(new byte[36]);w.Write(new byte[12]);w.Write(4);w.Write(0);w.Write(0);w.Write(0);
+                w.Write(raw);
+                var data=new DataObject();data.SetData("Format17",file);Clipboard.SetDataObject(data,true);
+            }
             // What another program would now paste.
             static string Held(){
                 for(int i=0;i<20;i++)try{
@@ -127,6 +136,7 @@ class BrowserCheck {
                 ("picture copied, two lines","First sample\nsecond line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Line "+i+" with some ordinary words in it.")),()=>Clipboard.SetImage(picture),false),
                 ("screenshot copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Part "+i+" with some ordinary words in it.")),()=>Clipboard.SetDataObject(shot,true),false),
+                ("browser picture copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Item "+i+" with some ordinary words in it.")),()=>Version5(picture),false),
                 ("web text copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Row "+i+" with some ordinary words in it.")),()=>Clipboard.SetDataObject(html,true),false),
                 ("editor redrawn, picture copied","First sample\nsecond line",()=>Clipboard.SetImage(picture),true),
                 ("editor redrawn","First sample line",()=>Clipboard.SetText("Previous"),true)}){
@@ -142,7 +152,7 @@ class BrowserCheck {
                 bool Whole()=>int.TryParse(Desktop.Title(h).Split('|')[1].Split(',')[^1],out int n) && n>=wanted.Length;
                 for(int i=0;i<40 && !(arrived=Whole() && Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted[..Math.Min(400,wanted.Length)]));i++)await Task.Delay(100);
                 Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {(Desktop.Title(h).Replace(token,"") is var p && p.Length>70?p[..70]:p)} · clipboard kept: {Held()==held}");
-                if(Held()!=held)Console.WriteLine("Before: "+held.Replace("\n"," ")+"\nAfter:  "+Held().Replace("\n"," ")+" · "+string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]));
+                if(Held()!=held || name.StartsWith("browser"))Console.WriteLine("Before: "+held.Replace("\n"," ")+"\nAfter:  "+Held().Replace("\n"," ")+" · "+string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]));
                 if(!arrived || Held()!=held)failed++;
                 await Task.Delay(5000);
             }
