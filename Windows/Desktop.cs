@@ -251,12 +251,13 @@ static class Desktop {
     }
     // A busy page can read the clipboard late, and would then paste the restored text. Wait until the field shows ours.
     // False when the field could be read all along and the text never appeared.
+    internal static int FirstLook=300;
     static async Task<bool> Pasted(nint window,Editor original,string text,string? earlier){
         static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
         string seen="";Trace="start "+(earlier==null?"unreadable":"readable");
         void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
-        await Task.Delay(300);
+        await Task.Delay(FirstLook);
         long changed=0;string field=App(window)+"|"+original.FieldId;bool quick=silent.Contains(field);
         // A large page took almost five seconds in tests.
         while(clock.ElapsedMilliseconds<8000){

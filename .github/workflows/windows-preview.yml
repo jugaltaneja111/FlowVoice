@@ -147,7 +147,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4]
+        look: [300, 2500]
+    env:
+      FIRST_LOOK: ${{ matrix.look }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
