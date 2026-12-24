@@ -139,7 +139,7 @@ static class Desktop {
     }
     // The page that last started accessibility, when, and how long that took. A large page then stays slow for about as long again.
     internal static (nint Window,long At,long Took) Woke;
-    static long Unsettled(nint window)=>Woke.Window==window?Woke.At+Math.Min(6000,Woke.Took*3/2)-Environment.TickCount64:0;
+    static long Unsettled(nint window)=>Woke.Window==window?Woke.At+Math.Min(6000,Woke.Took*3/2)-Environment.TickCount64:-100000;
     internal static async Task<Editor?> InitialTarget(nint window){
         var field=Target(window);
         if(field!=null || !Browser(App(window)))return field;
