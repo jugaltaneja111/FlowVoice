@@ -11,9 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {device: iPad, code: new}
-          - {device: iPhone, code: new}
+        device: [iPad, iPhone]
+        test: [testMicrophoneSwitch, testMicrophoneButton]
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -30,9 +29,9 @@ jobs:
           unzip -q xcodegen.zip -d generator
           echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
       - name: Press the microphone button
-        run: bash scripts/mic-check/run.sh pictures ${{ matrix.device }}
+        run: bash scripts/mic-check/run.sh pictures ${{ matrix.device }} ${{ matrix.test }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: mic-${{ matrix.device }}-${{ matrix.code }}
+          name: mic-${{ matrix.device }}-${{ matrix.test }}
           path: pictures

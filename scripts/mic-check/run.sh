@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Usage: run.sh <output folder> <iPhone|iPad>
+# Usage: run.sh <output folder> <iPhone|iPad> <test name>
+# One test for each simulator: it becomes very slow after a while of recording.
 set -uo pipefail
 kind="${2:-iPad}"
+test="${3:-testMicrophoneButton}"
 out="$(mkdir -p "$1" && cd "$1" && pwd)"
 cd "$(dirname "$0")"
 root="$(cd ../.. && pwd)"
@@ -37,11 +39,8 @@ for entry in "kTCCServiceSpeechRecognition ${app}" "kTCCServiceSpeechRecognition
 done
 xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/null
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-xcrun simctl io "${device}" recordVideo --codec h264 --force "${out}/video.mp4" > /dev/null 2>&1 &
-video=$!
-xcodebuild test-without-building -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
+xcodebuild test-without-building -only-testing:"MicCheckTests/MicTests/${test}" -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?
-kill -INT "${video}"; wait "${video}"
 grep -E "MIC [0-9bs]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
