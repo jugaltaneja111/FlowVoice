@@ -2,7 +2,7 @@ name: Keyboard microphone check
 on:
   push:
     branches: [claude/vigilant-cerf-oy4e14]
-    paths: [scripts/mic-check/**, .github/workflows/mic-check.yml]
+    paths: [scripts/mic-check/**, FlowVoiceKeyboard/**, .github/workflows/mic-check.yml]
   workflow_dispatch:
 permissions:
   contents: read

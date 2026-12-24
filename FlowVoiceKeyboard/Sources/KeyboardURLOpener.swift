@@ -77,7 +77,9 @@ final class KeyboardURLOpener {
         let modern = NSSelectorFromString("openURL:options:completionHandler:")
         var current = responder
         while let node = current {
-            if node.responds(to: modern) {
+            // A window scene has a method of the same name, but it takes an options object. A dictionary
+            // there ends the keyboard, and iOS then shows Apple's instead. Only an application fits.
+            if node is UIApplication, node.responds(to: modern) {
                 typealias OpenURLFunction = @convention(c) (
                     AnyObject,
                     Selector,

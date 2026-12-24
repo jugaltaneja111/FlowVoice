@@ -164,6 +164,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         isVisible = false
         // The app did open, or the person left. Do not start recording here later.
+        if isOpeningApp { AppOpening.end() }
         isOpeningApp = false
         idleView.stop()
         stopWatching()
@@ -331,6 +332,7 @@ final class KeyboardViewController: UIInputViewController {
     private func launchTimedOut() {
         if isOpeningApp, isVisible {
             isOpeningApp = false
+            AppOpening.end()
             startDirectDictation()
         } else { resetToIdle() }
     }
@@ -450,7 +452,7 @@ final class KeyboardViewController: UIInputViewController {
 
         // The app can record while the screen is off, which a keyboard cannot.
         settings = settingsStore.load()
-        if settings.recordThroughApp, AppGroupConstants.isAppGroupAvailable {
+        if settings.recordThroughApp, AppGroupConstants.isAppGroupAvailable, !AppOpening.endedKeyboard {
             usingDirectCapture = false
             let result = DictationFlow.keyboardMicTapped(
                 snapshot: snapshot, languageCode: settings.languageCode, tone: settings.defaultTone,
@@ -461,6 +463,7 @@ final class KeyboardViewController: UIInputViewController {
                 snapshot = result.snapshot
                 isOpeningApp = true
                 refreshUI()
+                AppOpening.begin()
                 openContainerApp()
                 return
             }
@@ -671,6 +674,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func cancelDictation() {
         editTarget = nil
+        if isOpeningApp { AppOpening.end() }
         isOpeningApp = false
         if usingDirectCapture {
             directDictation.cancel()

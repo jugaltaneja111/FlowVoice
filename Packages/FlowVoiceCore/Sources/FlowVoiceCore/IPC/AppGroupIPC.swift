@@ -647,6 +647,27 @@ public enum DictationFlow {
     }
 }
 
+/// Notices when the keyboard did not survive asking iOS to open the app. The keyboard then records by
+/// itself, until the app does open or a new build is installed.
+public enum AppOpening {
+    private static let key = "keyboard.openingApp"
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0" }
+
+    public static func begin(defaults: UserDefaults = AppGroupConstants.sharedDefaults, build: String? = nil) {
+        defaults.set(build ?? self.build, forKey: key)
+    }
+
+    /// The app opened, or the keyboard is still there.
+    public static func end(defaults: UserDefaults = AppGroupConstants.sharedDefaults) {
+        defaults.removeObject(forKey: key)
+    }
+
+    public static var endedKeyboard: Bool { endedKeyboard() }
+    public static func endedKeyboard(defaults: UserDefaults = AppGroupConstants.sharedDefaults, build: String? = nil) -> Bool {
+        defaults.string(forKey: key) == (build ?? self.build)
+    }
+}
+
 public enum DarwinNotifier {
     public static func post(_ name: String) {
         #if canImport(Darwin)

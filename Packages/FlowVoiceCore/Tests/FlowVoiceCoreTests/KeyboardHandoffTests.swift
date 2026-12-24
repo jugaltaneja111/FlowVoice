@@ -71,4 +71,16 @@ final class KeyboardHandoffTests: XCTestCase {
         XCTAssertFalse(result.text.lowercased().hasPrefix("um"))
         XCTAssertEqual(result.engine, .onDevice)
     }
+
+    func testKeyboardRecordsByItselfAfterOpeningTheAppEndedIt() throws {
+        let name = "opening-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertFalse(AppOpening.endedKeyboard(defaults: defaults, build: "32"))
+        AppOpening.begin(defaults: defaults, build: "32")
+        XCTAssertTrue(AppOpening.endedKeyboard(defaults: defaults, build: "32"))
+        XCTAssertFalse(AppOpening.endedKeyboard(defaults: defaults, build: "33"), "A new build tries again")
+        AppOpening.end(defaults: defaults)
+        XCTAssertFalse(AppOpening.endedKeyboard(defaults: defaults, build: "32"))
+    }
 }

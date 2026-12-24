@@ -311,6 +311,7 @@ final class AppModel: ObservableObject {
         guard url.scheme == AppGroupConstants.urlScheme else { return }
         if url.host == "dictate" || url.path.contains("dictate") {
             pendingDictationSession = true
+            AppOpening.end()
             Task { await beginDictationSessionFromKeyboard() }
         } else if url.host == "note" {
             pendingQuickNote = true
