@@ -34,7 +34,7 @@ public enum EmojiCatalog {
             let name = item.name.lowercased().split { !$0.isLetter && !$0.isNumber }
             let whole = wanted.allSatisfy { words.contains($0) }
             let score = name == wanted ? 0 : wanted.allSatisfy({ name.contains($0) }) ? 1 : whole ? 2 : wanted.allSatisfy({ part in name.contains { $0.hasPrefix(part) } }) ? 3 : 4
-            return (score, name.count, index, item)
+            return (score, item.name.count, index, item)
         }
         return scored.sorted { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }.prefix(limit).map(\.3)
     }
