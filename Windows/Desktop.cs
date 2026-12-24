@@ -137,9 +137,9 @@ static class Desktop {
         } catch { }
         return null;
     }
-    // The page that last started accessibility, and when. A large one is slow for some seconds after that.
-    internal static (nint Window,long At) Woke;
-    static long SinceWoke(nint window)=>Woke.Window==window?Environment.TickCount64-Woke.At:long.MaxValue;
+    // The page that last started accessibility, when, and how long that took. A large page then stays slow for about as long again.
+    internal static (nint Window,long At,long Took) Woke;
+    static long Unsettled(nint window)=>Woke.Window==window?Woke.At+Math.Min(6000,Woke.Took*3/2)-Environment.TickCount64:0;
     internal static async Task<Editor?> InitialTarget(nint window){
         var field=Target(window);
         if(field!=null || !Browser(App(window)))return field;
@@ -150,7 +150,7 @@ static class Desktop {
             await Task.Delay(delay);
             if(GetForegroundWindow()!=window)return null;
             field=Target(window);
-            if(field!=null){Woke=(window,Environment.TickCount64);return field;}
+            if(field!=null){Woke=(window,Environment.TickCount64,clock.ElapsedMilliseconds);return field;}
             if(PageReady())ready++;
         }
         return null;
@@ -261,7 +261,7 @@ static class Desktop {
         void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
         // A browser gives a page nothing if it reads the clipboard more than five seconds after the keys. Looking at a page
         // that has just started accessibility held the keys back for over three seconds in tests, so look later then.
-        await Task.Delay(SinceWoke(window)<10000?2500:300);
+        await Task.Delay(Unsettled(window)>-6000 && Woke.Took>1000?2500:300);
         long changed=0;string field=App(window)+"|"+original.FieldId;bool quick=silent.Contains(field);
         // A large page took almost five seconds in tests.
         while(clock.ElapsedMilliseconds<8000){
@@ -300,8 +300,9 @@ static class Desktop {
                 if(!Same(window,original))return "Focus changed";
             }
             if(allowPaste && (original.Kind!=Host.Editor || Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
-                if(SinceWoke(window)<1500){
-                    await Task.Delay(1500,token);
+                long settle=Unsettled(window);
+                if(settle>0){
+                    await Task.Delay((int)settle,token);
                     if(!Same(window,original))return "Focus changed";
                 }
                 // Avoid replacing non-text clipboard formats. Never retry a dispatched paste.
