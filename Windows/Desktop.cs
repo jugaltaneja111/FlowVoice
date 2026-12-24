@@ -57,7 +57,7 @@ static class Desktop {
 
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(nint h,StringBuilder name,int count);
     internal enum Host { Editor, WindowsTerminal, Console }
-    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor,AutomationElement? Node=null,int Type=0);
+    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor,AutomationElement? Node=null,string Label="");
     static Host Identify(string process,string windowClass,string elementClass,string field,ControlType type){
         if((process.ToLowerInvariant() is "windowsterminal" or "windowsterminalpreview" or "wt" ||
             windowClass=="CASCADIA_HOSTING_WINDOW_CLASS") && elementClass=="TermControl")
@@ -104,7 +104,7 @@ static class Desktop {
             if(parent.Current.ControlType==ControlType.Window)break;
             parent=TreeWalker.RawViewWalker.GetParent(parent);
         }
-        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId,Host.Editor,node,data.ControlType.Id);
+        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId,Host.Editor,node,data.ControlType.Id+"|"+data.Name);
     }
     internal static Editor? Target(nint window) {
         try {
@@ -230,8 +230,10 @@ static class Desktop {
         if(original.Document==null || !Browser(App(window)))return false;
         // Re-rendered web composer, same document and same specific DOM identity.
         if(original.FieldId=="prompt-textarea" && current.FieldId==original.FieldId)return true;
-        // Chat pages replace their text box, for example when a reply ends. Accept the new one only when the old one no longer exists.
-        return original.Type==current.Type && Gone(original.Node);
+        // Chat pages replace their text box, for example when a reply ends. Accept the new one only when the old one no longer
+        // exists and both carry the same name, so that another box the person has moved to is never taken for it.
+        return original.FieldId==current.FieldId && original.Label==current.Label &&
+               (original.FieldId!="" || !original.Label.EndsWith('|')) && Gone(original.Node);
     }
     static bool Gone(AutomationElement? node){
         if(node==null)return false;

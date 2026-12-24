@@ -81,7 +81,7 @@ class BrowserCheck {
         var token=Guid.NewGuid().ToString("N");
         var path=Path.Combine(folder.FullName,"index.html");
         File.WriteAllText(path,"<meta charset=utf-8><title>"+token+"</title>"+"""
-        <div id="list" role="log" aria-live="polite" style="height:300px;overflow:auto"></div><div id="place"></div>
+        <div id="list" role="log" aria-live="polite" style="height:300px;overflow:auto"></div><div id="place"></div><input aria-label="Search chats">
         <script type="module">
         import {Editor} from 'https://esm.sh/@tiptap/core@2.11.5';
         import StarterKit from 'https://esm.sh/@tiptap/starter-kit@2.11.5';
@@ -93,7 +93,8 @@ class BrowserCheck {
             onUpdate:()=>{show();clearTimeout(still);still=setTimeout(()=>{editor.commands.clearContent();show();},4000);}});drawn++;show();};
         draw();
         setInterval(()=>document.querySelector('#now').append('word '),100);
-        addEventListener('keydown',e=>{if(e.key==='F9')setTimeout(draw,1500);});
+        addEventListener('keydown',e=>{if(e.key==='F9')setTimeout(draw,1500);if(e.key==='F10'){e.preventDefault();setTimeout(()=>{draw();setTimeout(()=>document.querySelector('input').focus(),300);},1000);}});
+        addEventListener('input',e=>{if(e.target.tagName==='INPUT')document.title=t+'|WRONG BOX';});
         </script>
         """);
         using var proc=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
@@ -143,7 +144,12 @@ class BrowserCheck {
                 if(!arrived || Held()!=held)failed++;
                 await Task.Delay(5000);
             }
-            return failed==0?0:18;
+            // The box was redrawn and then the person moved to another one. Nothing may be typed there.
+            var first=Desktop.Target(h);Desktop.Tap(0x79);await Task.Delay(3000);
+            string moved=await Desktop.Insert(h,first,"Wrong box",true,CancellationToken.None);await Task.Delay(500);
+            bool safe=first!=null && moved=="Focus changed" && !Desktop.Title(h).Contains("WRONG");
+            Console.WriteLine($"{(safe?"OK    ":"FAILED")} moved to another box: {moved}");
+            return failed==0 && safe?0:18;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }
     static async Task<int> Test(){
