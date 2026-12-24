@@ -31,10 +31,16 @@ class BrowserCheck {
         list.innerHTML=Array.from({length:6000},(_,i)=>`<div role="row"><span role="gridcell"><a href="#${i}">Sender ${i}</a></span><span role="gridcell"><b>Subject ${i}</b> <span>text of the message</span></span></div>`).join('');
         box.focus();getSelection().collapse(box.firstChild,0);
         // A busy page that reads the clipboard late.
-        let began=0;
+        let began=0,ready=false;
+        // What reached the page, to explain a paste that never shows. Holds no text.
+        const seen=[];
+        const note=what=>{seen.push(what+'@'+Math.round(performance.now()));if(ready && !document.title.includes('-pasted'))document.title=t+'-ready '+seen.join(' ');};
+        for(const name of ['keydown','keyup'])addEventListener(name,e=>note((name==='keydown'?'+':'-')+e.key+(e.ctrlKey?'^':'')),true);
+        addEventListener('paste',e=>note('paste'+e.clipboardData.getData('text/plain').length+(e.clipboardData.types.join('/'))),true);
+        for(const name of ['blur','focus'])addEventListener(name,()=>note(name));
         box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+1500;while(performance.now()<end);}});
         box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began);});
-        setTimeout(()=>document.title=t+'-ready',1500);
+        setTimeout(()=>{ready=true;document.title=t+'-ready';},1500);
         </script>
         """);
         using var proc=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --user-data-dir=\"{folder.FullName}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"")!;
