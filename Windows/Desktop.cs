@@ -274,7 +274,7 @@ static class Desktop {
             last=other;
             // A browser gives a page an empty clipboard once five seconds have passed since the last key. While a busy page has
             // yet to paste, an unassigned key, which does nothing, keeps that time from running out.
-            if(browser && other==null && (now==null || now==earlier) && GetForegroundWindow()==window){
+            if(browser && clock.ElapsedMilliseconds>=1000 && other==null && (now==null || now==earlier) && GetForegroundWindow()==window){
                 Input[] idle=[new(){type=1,vk=0xE8},new(){type=1,vk=0xE8,flags=2}];
                 SendInput(2,idle,40);
             }
