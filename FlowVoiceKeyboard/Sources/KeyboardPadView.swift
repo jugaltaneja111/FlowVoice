@@ -186,7 +186,7 @@ final class KeyboardPadView: UIView {
             cap.accessibilityLabel = nil
         case .emoji:
             fill = theme.keyAlt
-            cap.set(symbol: "face.smiling.inverse", size: 21)
+            cap.set(symbol: "face.smiling", size: 21)
             cap.accessibilityLabel = "emoji"
         case .dismiss:
             fill = theme.keyAlt

@@ -31,17 +31,17 @@ class BrowserCheck {
         list.innerHTML=Array.from({length:6000},(_,i)=>`<div role="row"><span role="gridcell"><a href="#${i}">Sender ${i}</a></span><span role="gridcell"><b>Subject ${i}</b> <span>text of the message</span></span></div>`).join('');
         box.focus();getSelection().collapse(box.firstChild,0);
         // A busy page that reads the clipboard late.
-        let began=0,ready=false;
+        let began=0,ready=false,busy=1500;
         // What reached the page, to explain a paste that never shows. Holds no text.
         let seen=[];
         const note=what=>{seen.push(what+'@'+Math.round(performance.now()));if(ready && !document.title.includes('-pasted'))document.title=t+'-ready '+seen.join(' ');};
         for(const name of ['keydown','keyup'])addEventListener(name,e=>note((name==='keydown'?'+':'-')+e.key+' late '+Math.round(performance.now()-e.timeStamp)),true);
         addEventListener('paste',e=>note('paste'+e.clipboardData.getData('text/plain').length+(e.clipboardData.types.join('/'))),true);
         for(const name of ['blur','focus'])addEventListener(name,()=>note(name));
-        box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+1500;while(performance.now()<end);}});
+        box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+busy;while(performance.now()<end);}});
         box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began)+' '+seen.join(' ');
-          // Then an empty reply again, for a second paste into the same page.
-          setTimeout(()=>{seen=[];box.innerHTML='<div><br></div>';getSelection().collapse(box.firstChild,0);document.title=t+'-again';},9000);});
+          // Then an empty reply again, for a second paste. The page is now busy for longer than the browser lets a paste wait.
+          setTimeout(()=>{seen=[];busy=6000;box.innerHTML='<div><br></div>';getSelection().collapse(box.firstChild,0);document.title=t+'-again';},9000);});
         setTimeout(()=>{ready=true;document.title=t+'-ready';},1500);
         </script>
         """);

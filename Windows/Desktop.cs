@@ -259,10 +259,9 @@ static class Desktop {
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
         string seen="";Trace="start "+(earlier==null?"unreadable":"readable");
         void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
-        // A browser gives a page nothing if it reads the clipboard more than five seconds after the keys. Looking at a page
-        // that has just started accessibility held the keys back for over three seconds in tests, so look later then.
+        // Looking at a page that has just started accessibility held the keys back for over three seconds in tests.
         await Task.Delay(Unsettled(window)>-6000 && Woke.Took>1000?2500:300);
-        long changed=0;string field=App(window)+"|"+original.FieldId;bool quick=silent.Contains(field);
+        long changed=0;string field=App(window)+"|"+original.FieldId;bool browser=Browser(App(window));bool quick=silent.Contains(field);
         // A large page took almost five seconds in tests.
         while(clock.ElapsedMilliseconds<8000){
             string? now=earlier==null?null:Read(window,original);
@@ -273,6 +272,12 @@ static class Desktop {
             Note(now!=null?now==earlier?"same":"changed":other==null?"unsure":"elsewhere");
             if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last || quick))return true;
             last=other;
+            // A browser gives a page an empty clipboard once five seconds have passed since the last key. While a busy page has
+            // yet to paste, an unassigned key, which does nothing, keeps that time from running out.
+            if(browser && other==null && (now==null || now==earlier) && GetForegroundWindow()==window){
+                Input[] idle=[new(){type=1,vk=0xE8},new(){type=1,vk=0xE8,flags=2}];
+                SendInput(2,idle,40);
+            }
             // The app took the text but shows it differently, for example with its own formatting.
             if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
             if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return true;
