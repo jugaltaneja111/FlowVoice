@@ -114,7 +114,7 @@ class BrowserCheck {
                 w.Write(124);w.Write(40);w.Write(-40);w.Write((short)1);w.Write((short)32);w.Write(3);w.Write(6400);w.Write(0);w.Write(0);w.Write(0);w.Write(0);
                 w.Write(0xFF0000);w.Write(0xFF00);w.Write(0xFF);w.Write(0xFF000000);w.Write(0x73524742);w.Write(new byte[36]);w.Write(new byte[12]);w.Write(4);w.Write(0);w.Write(0);w.Write(0);
                 w.Write(raw);
-                var data=new DataObject();data.SetData("Format17",file);Clipboard.SetDataObject(data,true);
+                var data=new ClipboardCopy();data.parts.Add((17,file.ToArray()));if(!data.Restore().GetAwaiter().GetResult())throw new Exception("Picture not stored");
             }
             // What another program would now paste.
             static string Held(){

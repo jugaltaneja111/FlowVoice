@@ -25,7 +25,7 @@ sealed class ClipboardCopy {
 
     const long Limit=200_000_000;
     static HwndSource? owner;
-    readonly List<(uint Format,byte[] Data)> parts=[];
+    internal readonly List<(uint Format,byte[] Data)> parts=[];
     static nint Owner=>(owner??=new HwndSource(0,0,0,0,0,"FlowVoice clipboard",-3)).Handle;
     static async Task<bool> Open(){
         for(int i=0;i<10;i++){if(OpenClipboard(Owner))return true;await Task.Delay(50);}
