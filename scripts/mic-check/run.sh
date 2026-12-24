@@ -31,8 +31,7 @@ xcrun simctl spawn "${device}" defaults write com.apple.keyboard.preferences Did
 sleep 3
 xcrun simctl shutdown "${device}"
 db="${HOME}/Library/Developer/CoreSimulator/Devices/${device}/data/Library/TCC/TCC.db"
-sqlite3 "${db}" "select service,client,client_type,auth_value from access"
-for entry in "kTCCServiceKeyboardNetwork ${keyboard}" "kTCCServiceSpeechRecognition ${app}" "kTCCServiceSpeechRecognition ${keyboard}"; do
+for entry in "kTCCServiceSpeechRecognition ${app}" "kTCCServiceSpeechRecognition ${keyboard}"; do
   set -- ${entry}
   sqlite3 "${db}" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,flags) values ('$1','$2',0,2,2,1,0)"
 done
@@ -45,6 +44,7 @@ status=$?
 kill -INT "${video}"; wait "${video}"
 grep -E "MIC [0-9b]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
+sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1
 cp "${HOME}"/Library/Logs/DiagnosticReports/*FlowVoice* "${out}/" 2>/dev/null && echo "A crash report was written"
 rm -rf "${out}/result.xcresult"

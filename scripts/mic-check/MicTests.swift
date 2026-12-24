@@ -8,11 +8,47 @@ final class MicTests: XCTestCase {
         add(shot)
     }
 
+    /// Turns on Allow Full Access in the Settings app, as a person does.
+    private func allowFullAccess(_ board: XCUIApplication) {
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        for name in ["General", "Keyboard", "Keyboards", "FlowVoice"] {
+            let found = settings.descendants(matching: .any).matching(NSPredicate(
+                format: "(elementType == %d OR elementType == %d OR elementType == %d) AND (label == %@ OR label BEGINSWITH %@)",
+                XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.cell.rawValue, XCUIElement.ElementType.staticText.rawValue,
+                name, name + ","))
+            _ = found.firstMatch.waitForExistence(timeout: 10)
+            for _ in 0..<5 where !found.allElementsBoundByIndex.contains(where: \.isHittable) {
+                settings.swipeUp(velocity: .slow)
+            }
+            // The last one is in the page itself; an earlier one can be a title or a back button.
+            guard let item = found.allElementsBoundByIndex.last(where: \.isHittable) else {
+                picture("0 no \(name)")
+                print("MIC 0: no \(name)\n\(settings.debugDescription)")
+                return
+            }
+            item.tap()
+            sleep(2)
+        }
+        let access = settings.switches.matching(NSPredicate(format: "label CONTAINS 'Full Access'")).firstMatch
+        if access.waitForExistence(timeout: 8), access.value as? String != "1" {
+            access.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            sleep(2)
+            for owner in [settings, board] where owner.buttons["Allow"].exists { owner.buttons["Allow"].firstMatch.tap(); break }
+            sleep(2)
+        }
+        print("MIC 0: Full Access=\(access.exists ? String(describing: access.value) : "no switch")")
+        picture("0 settings")
+        if !access.exists { print(settings.debugDescription) }
+        settings.terminate()
+    }
+
     func testMicrophoneButton() {
         continueAfterFailure = true
         let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
         let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        allowFullAccess(board)
         // A slow simulator needs a few tries to load the keyboard; until then iOS shows Apple's.
         let menu = host.buttons["Keyboard options"].firstMatch
         for attempt in 1...4 where !menu.exists {
