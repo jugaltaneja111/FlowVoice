@@ -243,14 +243,11 @@ static class Desktop {
     static Input[] Keys(string text)=>text.SelectMany(c=>c=='\n'?
         new Input[]{new(){type=1,vk=16},new(){type=1,vk=13},new(){type=1,vk=13,flags=2},new(){type=1,vk=16,flags=2}}:
         new Input[]{new(){type=1,ch=c,flags=4},new(){type=1,ch=c,flags=6}}).ToArray();
-    static async Task<string> Type(nint window,Editor original,string text) {
-        // Windows holds at most 10,000 waiting key events, so long text goes in parts.
-        for(int at=0;at<text.Length;at+=2000){
-            if(at>0)await Task.Delay(400);
-            var input=Keys(text.Substring(at,Math.Min(2000,text.Length-at)));
-            if(!Same(window,original) || SendInput((uint)input.Length,input,40)!=input.Length)return at==0?"Typing blocked":"Only part was typed. Use Copy";
-        }
-        return "Typing sent";
+    // Only short text. A page can take many seconds to work through long typed text, and a click meanwhile would send the rest elsewhere.
+    static string Type(nint window,Editor original,string text) {
+        if(text.Length>1000)return "Clipboard in use";
+        var input=Keys(text);
+        return Same(window,original) && SendInput((uint)input.Length,input,40)==input.Length?"Typing sent":"Typing blocked";
     }
     // How the last paste was followed, for the browser check. Holds no text.
     internal static string Trace="";
@@ -325,13 +322,16 @@ static class Desktop {
                     await Task.Delay((int)settle,token);
                     if(!Same(window,original))return "Focus changed";
                 }
-                // Avoid replacing non-text clipboard formats. Never retry a dispatched paste.
+                // Other contents, such as a picture, are left alone for short text and copied and put back for long text.
+                // Never retry a dispatched paste.
                 uint before=GetClipboardSequenceNumber();
                 var previous=Clipboard.GetDataObject();
                 var formats=previous?.GetFormats(false)??Array.Empty<string>();
-                if(formats.All(f=>f is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText")) {
-                    string? old=previous?.GetData(DataFormats.UnicodeText) as string;
-                    if((formats.Length==0 || old!=null) && Same(window,original) && before==GetClipboardSequenceNumber()) {
+                bool plain=formats.All(f=>f is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText");
+                var kept=!plain && text.Length>300?await ClipboardCopy.Take():null;
+                if(plain || kept!=null) {
+                    string? old=plain?previous?.GetData(DataFormats.UnicodeText) as string:null;
+                    if((kept!=null || formats.Length==0 || old!=null) && Same(window,original) && before==GetClipboardSequenceNumber()) {
                         var payload=new DataObject();
                         payload.SetData(DataFormats.UnicodeText,text);
                         payload.SetData("ExcludeClipboardContentFromMonitorProcessing",new System.IO.MemoryStream(new byte[4]));
@@ -352,8 +352,8 @@ static class Desktop {
                                     string held=Clipboard.GetText();
                                     if(held!="" && held.Replace("\r","")!=text.Replace("\r","")) break;
                                     if(held!="" || GetClipboardSequenceNumber()==ours){
-                                        if(old==null)Clipboard.Clear();else Clipboard.SetText(old);
-                                        break;
+                                        if(kept!=null){if(await kept.Restore())break;}
+                                        else {if(old==null)Clipboard.Clear();else Clipboard.SetText(old);break;}
                                     }
                                 } catch { }
                                 await Task.Delay(100);
@@ -365,7 +365,7 @@ static class Desktop {
             // The clipboard holds something that can't be put back, such as a picture, so type instead.
             text=text.Replace("\r\n","\n").Replace('\r','\n').Replace('\t',' ');
             if(text.Contains('\n') && (original.Document==null || !Browser(App(window))))return allowPaste?"Clipboard in use":"Paste is off";
-            return await Type(window,original,text);
+            return Type(window,original,text);
         } catch(OperationCanceledException){throw;}
           catch {return "Editor unavailable";}
     }

@@ -103,7 +103,16 @@ class BrowserCheck {
             if(!Desktop.Title(h).Contains(token+"|1,")){Console.WriteLine("Page did not open: "+Desktop.Title(h));return 6;}
             await Task.Delay(1500);
             var html=new DataObject();html.SetData(DataFormats.UnicodeText,"Previous");html.SetData(DataFormats.Html,"Version:0.9\r\nStartHTML:0000000000\r\n<b>Previous</b>");
-            var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,new byte[6400],160);
+            var picture=System.Windows.Media.Imaging.BitmapSource.Create(40,40,96,96,System.Windows.Media.PixelFormats.Bgr32,null,Enumerable.Range(0,6400).Select(i=>(byte)(i*7)).ToArray(),160);
+            // What another program would now paste.
+            static string Held(){
+                for(int i=0;i<20;i++)try{
+                    var image=Clipboard.GetImage();string pixels="";
+                    if(image!=null){var raw=new byte[image.PixelWidth*4*image.PixelHeight];new System.Windows.Media.Imaging.FormatConvertedBitmap(image,System.Windows.Media.PixelFormats.Bgr32,null,0).CopyPixels(raw,image.PixelWidth*4,0);pixels=image.PixelWidth+"x"+image.PixelHeight+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));}
+                    return Clipboard.GetText()+"|"+Clipboard.GetData(DataFormats.Html)+"|"+pixels;
+                }catch(System.Runtime.InteropServices.ExternalException){Thread.Sleep(50);}
+                return "unreadable";
+            }
             int failed=0;
             foreach(var (name,text,before,redraw) in new (string,string,Action,bool)[]{
                 ("plain","First sample line",()=>Clipboard.SetText("Previous"),false),
@@ -113,9 +122,10 @@ class BrowserCheck {
                 ("picture copied","First sample line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, two lines","First sample\nsecond line",()=>Clipboard.SetImage(picture),false),
                 ("picture copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Line "+i+" with some ordinary words in it.")),()=>Clipboard.SetImage(picture),false),
+                ("web text copied, long text",string.Join("\n",Enumerable.Range(0,120).Select(i=>"Row "+i+" with some ordinary words in it.")),()=>Clipboard.SetDataObject(html,true),false),
                 ("editor redrawn, picture copied","First sample\nsecond line",()=>Clipboard.SetImage(picture),true),
                 ("editor redrawn","First sample line",()=>Clipboard.SetText("Previous"),true)}){
-                before();string formats=string.Join(",",Clipboard.GetDataObject().GetFormats(false));
+                before();string held=Held();
                 // As the app does: find the field when speech starts, insert when it ends.
                 var clock=Stopwatch.StartNew();var start=Desktop.InitialTarget(h);
                 if(redraw)System.Windows.Automation.AutomationElement.FocusedElement?.ToString();
@@ -126,9 +136,8 @@ class BrowserCheck {
                 bool arrived=false;string wanted=text.Replace("\n","/");
                 bool Whole()=>int.TryParse(Desktop.Title(h).Split('|')[1].Split(',')[^1],out int n) && n>=wanted.Length;
                 for(int i=0;i<40 && !(arrived=Whole() && Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted[..Math.Min(400,wanted.Length)]));i++)await Task.Delay(100);
-                string after=string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]);
-                Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {(Desktop.Title(h).Replace(token,"") is var p && p.Length>70?p[..70]:p)} · clipboard kept: {after==formats || Clipboard.ContainsText() && Clipboard.GetText()=="Previous"}");
-                if(!arrived)failed++;
+                Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {(Desktop.Title(h).Replace(token,"") is var p && p.Length>70?p[..70]:p)} · clipboard kept: {Held()==held}");
+                if(!arrived || Held()!=held)failed++;
                 await Task.Delay(5000);
             }
             return failed==0?0:18;
