@@ -9,6 +9,7 @@ struct MeetingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Meeting.createdAt, order: .reverse) private var meetings: [Meeting]
 
+    @Environment(\.horizontalSizeClass) private var width
     @State private var search = ""
     @State private var isRecording = false
     @State private var activeMeeting: Meeting?
@@ -111,18 +112,32 @@ struct MeetingsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { confirmImport = true } label: {
-                        if converting { ProgressView() } else { Image(systemName: "square.and.arrow.down") }
+                // On a wide iPad the tabs share this bar, and iOS would hide the microphone switch.
+                if width == .regular {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Import meeting audio", systemImage: "square.and.arrow.down") { confirmImport = true }
+                                .disabled(converting || isRecording || model.recorder.isRecording)
+                            Button("Ask AI", systemImage: "sparkle") { showAsk = true }
+                        } label: {
+                            if converting { ProgressView() } else { Image(systemName: "ellipsis") }
+                        }
+                        .accessibilityLabel("More")
                     }
-                    .disabled(converting || isRecording || model.recorder.isRecording)
-                    .accessibilityLabel("Import meeting audio")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAsk = true } label: {
-                        Image(systemName: "sparkle")
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { confirmImport = true } label: {
+                            if converting { ProgressView() } else { Image(systemName: "square.and.arrow.down") }
+                        }
+                        .disabled(converting || isRecording || model.recorder.isRecording)
+                        .accessibilityLabel("Import meeting audio")
                     }
-                    .accessibilityLabel("Ask AI")
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showAsk = true } label: {
+                            Image(systemName: "sparkle")
+                        }
+                        .accessibilityLabel("Ask AI")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if model.settings.recordThroughApp {

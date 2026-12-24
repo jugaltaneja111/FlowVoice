@@ -83,7 +83,7 @@ final class MicTests: XCTestCase {
         picture("s1 off")
         XCTAssertEqual(control.value as? String, "Off")
         control.tap()
-        Thread.sleep(forTimeInterval: 0.7)
+        XCTAssertTrue(flow.staticTexts["Microphone is on"].waitForExistence(timeout: 45), "No message")
         picture("s2 turned on")
         XCTAssertEqual(control.value as? String, "On")
         for tab in ["Notetaker", "My Voice", "Scratchpad", "Dictation"] {
@@ -93,7 +93,7 @@ final class MicTests: XCTestCase {
             picture("s3 \(tab)")
         }
         control.tap()
-        Thread.sleep(forTimeInterval: 0.7)
+        XCTAssertTrue(flow.staticTexts["Microphone is off"].waitForExistence(timeout: 45), "No message")
         picture("s4 turned off")
         XCTAssertEqual(control.value as? String, "Off")
         sleep(2)

@@ -340,7 +340,7 @@ final class AppModel: ObservableObject {
             audioSession.deactivate()
         }
         microphoneNotice = on
-        try? await Task.sleep(nanoseconds: 1_800_000_000)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
         if microphoneNotice == on { microphoneNotice = nil }
     }
 

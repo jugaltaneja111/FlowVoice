@@ -8,6 +8,7 @@ struct HomeView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \DictationRecord.createdAt, order: .reverse) private var history: [DictationRecord]
 
+    @Environment(\.horizontalSizeClass) private var width
     @State private var padText = ""
     @State private var isDictating = false
     @State private var showPad = false
@@ -49,15 +50,26 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showInsights = true } label: {
-                        Image(systemName: "chart.bar")
-                    }.accessibilityLabel("Dictation insights")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showPad.toggle() } label: {
-                        Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
-                    }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
+                // On a wide iPad the tabs share this bar, and iOS would hide the microphone switch.
+                if width == .regular {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button("Dictation insights", systemImage: "chart.bar") { showInsights = true }
+                            Button(showPad ? "Hide pad" : "Show pad", systemImage: showPad ? "rectangle.compress.vertical" : "square.and.pencil") { showPad.toggle() }
+                        } label: { Image(systemName: "ellipsis") }
+                            .accessibilityLabel("More")
+                    }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showInsights = true } label: {
+                            Image(systemName: "chart.bar")
+                        }.accessibilityLabel("Dictation insights")
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showPad.toggle() } label: {
+                            Image(systemName: showPad ? "rectangle.compress.vertical" : "square.and.pencil")
+                        }.accessibilityLabel(showPad ? "Hide pad" : "Show pad")
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if model.settings.recordThroughApp {
