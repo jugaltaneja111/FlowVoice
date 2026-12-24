@@ -38,8 +38,11 @@ for entry in "kTCCServiceKeyboardNetwork ${keyboard}" "kTCCServiceSpeechRecognit
 done
 xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/null
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+xcrun simctl io "${device}" recordVideo --codec h264 --force "${out}/video.mp4" > /dev/null 2>&1 &
+video=$!
 xcodebuild test-without-building -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?
+kill -INT "${video}"; wait "${video}"
 grep -E "MIC [0-9b]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1
