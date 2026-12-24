@@ -8,6 +8,24 @@ using System.Threading.Tasks;
 using System.Windows.Automation;
 namespace FlowVoice;
 class BrowserCheck {
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern nint GetOpenClipboardWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint handle,out uint pid);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    // Notes which program has the clipboard open, and when, until cancelled.
+    static Task<string> Watch(CancellationToken token)=>Task.Factory.StartNew(()=>{
+        var clock=Stopwatch.StartNew();var log=new System.Text.StringBuilder();nint last=0;uint number=GetClipboardSequenceNumber();long since=0;
+        while(!token.IsCancellationRequested){
+            nint now=GetOpenClipboardWindow();uint current=GetClipboardSequenceNumber();
+            if(current!=number){log.Append($" [{clock.ElapsedMilliseconds} changed]");number=current;}
+            if(now!=last){
+                if(last!=0)log.Append($"-{clock.ElapsedMilliseconds-since}ms");
+                if(now!=0){GetWindowThreadProcessId(now,out uint pid);string name;try{name=Process.GetProcessById((int)pid).ProcessName;}catch{name="?";}log.Append($" {clock.ElapsedMilliseconds} {name}");since=clock.ElapsedMilliseconds;}
+                last=now;
+            }
+            Thread.SpinWait(2000);
+        }
+        return log.ToString();
+    },TaskCreationOptions.LongRunning);
     [STAThread] static int Main(string[] args) {
         var app=new Application();
         app.Startup+=async (_,_)=>{
@@ -54,7 +72,9 @@ class BrowserCheck {
             Console.WriteLine($"{(field==null?"No field":"Field found")} after {clock.ElapsedMilliseconds} ms");
             if(field==null)return 15;
             Clipboard.SetText("Previous");
+            using var watching=new CancellationTokenSource();var watch=Watch(watching.Token);
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
+            watching.Cancel();Console.WriteLine("Clipboard users:"+await watch);
             Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
             Console.WriteLine("Trace: "+Desktop.Trace);
             if(!Desktop.Title(h).Contains("-pasted"))for(int late=1;late<=12;late++){await Task.Delay(1000);if(late%3==0 || Desktop.Title(h).Contains("-pasted")){Console.WriteLine($"Later {late} s: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));if(Desktop.Title(h).Contains("-pasted"))break;}}
