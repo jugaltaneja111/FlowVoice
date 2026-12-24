@@ -3,7 +3,7 @@ import Foundation
 public enum KeyboardPage: Hashable, Sendable { case letters, numbers, symbols }
 
 public enum KeyKind: Hashable, Sendable {
-    case character(String), shift, delete, page(KeyboardPage), space, enter, globe, dismiss
+    case character(String), shift, delete, page(KeyboardPage), space, enter, globe, emoji, dismiss
 }
 
 public struct KeyboardKey: Equatable, Sendable {
@@ -44,7 +44,9 @@ public struct KeyboardLayout: Equatable, Sendable {
     private let rowHeight: CGFloat
 
     public init(page: KeyboardPage, width: CGFloat, sizes: KeyboardSizes, field: KeyboardField = .text,
-                globe: Bool = false, currency: String = "$") {
+                globe: Bool = false, emoji: Bool = false, currency: String = "$") {
+        // Addresses hold no emoji, and their extra keys leave no room for one.
+        let emoji = emoji && field != .email && field != .url
         self.page = page
         let gap = sizes.gap, side = sizes.side, pitch = sizes.key + sizes.row
         let unit = max(1, (width - 2 * side - 9 * gap) / 10)
@@ -77,16 +79,20 @@ public struct KeyboardLayout: Equatable, Sendable {
         keys.append(KeyboardKey(kind: .delete, frame: rect(width - side - edge, 2, edge)))
 
         if sizes.tablet {
-            keys += Self.tabletBottom(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe).map { KeyboardKey(kind: $0.0, frame: rect($0.1, 3, $0.2)) }
+            keys += Self.tabletBottom(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe, emoji: emoji).map { KeyboardKey(kind: $0.0, frame: rect($0.1, 3, $0.2)) }
             self.keys = keys
             return
         }
         let wide = unit * 2.5 + gap * 1.5
         var x = side
         let small = (wide - gap) / 2
-        keys.append(KeyboardKey(kind: .page(page == .letters ? .numbers : .letters), frame: rect(x, 3, globe ? small : wide)))
-        x += (globe ? small : wide) + gap
-        if globe { keys.append(KeyboardKey(kind: .globe, frame: rect(x, 3, small))); x += small + gap }
+        let more: [KeyKind] = (globe ? [.globe] : []) + (emoji ? [.emoji] : [])
+        // With two more keys, all three are a little narrower and take some of the space bar.
+        let each = more.isEmpty ? wide : more.count == 1 ? small : small * 0.88
+        for kind in [.page(page == .letters ? .numbers : .letters)] + more {
+            keys.append(KeyboardKey(kind: kind, frame: rect(x, 3, each)))
+            x += each + gap
+        }
         let right = width - side - wide
         let extra: [(String, CGFloat)]
         switch field {
@@ -104,7 +110,7 @@ public struct KeyboardLayout: Equatable, Sendable {
     }
 
     /// The kind, left edge and width of each key.
-    private static func tabletBottom(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool) -> [(KeyKind, CGFloat, CGFloat)] {
+    private static func tabletBottom(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool, emoji: Bool) -> [(KeyKind, CGFloat, CGFloat)] {
         let extra: [String]
         switch field {
         case .text: extra = []
@@ -112,7 +118,7 @@ public struct KeyboardLayout: Equatable, Sendable {
         case .url: extra = [".", "/", ".com"]
         case .search: extra = ["."]
         }
-        let left: [(KeyKind, CGFloat)] = [(.page(page == .letters ? .numbers : .letters), unit * 1.25)] + (globe ? [(.globe, unit * 0.75)] : [])
+        let left: [(KeyKind, CGFloat)] = [(.page(page == .letters ? .numbers : .letters), unit * 1.25)] + (globe ? [(.globe, unit * 0.75)] : []) + (emoji ? [(.emoji, unit * 0.75)] : [])
         let right: [(KeyKind, CGFloat)] = extra.map { (.character($0), unit * 0.75) } + [(.enter, unit * 1.5 + sizes.gap / 2), (.dismiss, unit)]
         let taken = (left + right).reduce(CGFloat(0)) { $0 + $1.1 + sizes.gap }
         var x = sizes.side

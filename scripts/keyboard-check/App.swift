@@ -72,7 +72,15 @@ final class App: UIResponder, UIApplicationDelegate {
             content.frame = host.bounds
             content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             host.addSubview(content)
+            host.allowsSelfSizing = true
+            host.translatesAutoresizingMaskIntoConstraints = false
+            let tall = host.heightAnchor.constraint(equalToConstant: host.frame.height)
+            tall.isActive = true
             field.inputView = host
+            // As in the keyboard extension.
+            keys.onMenuChanged = { [keys] in
+                tall.constant = KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total + keys.extraHeight
+            }
         }
         if scene == "wide" {
             // An iPad on its side, shrunk to fit this screen.
@@ -117,6 +125,16 @@ final class App: UIResponder, UIApplicationDelegate {
         case "press-top": type("hi "); hold("p")
         case "accents": type("hi "); hold("e")
         case "numbers": _ = cap("numbers").accessibilityActivate()
+        case "emoji": _ = cap("emoji").accessibilityActivate()
+        case "emoji-flags":
+            _ = cap("emoji").accessibilityActivate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [keys] in
+                (keys.emojiPanel?.subviews.first { $0.accessibilityLabel == "Flags" } as? UIButton)?.sendActions(for: .touchUpInside)
+            }
+        case "emoji-search":
+            _ = cap("emoji").accessibilityActivate()
+            keys.emojiPanel?.onSearch?(true)
+            type("heart")
         case "test": test()
         default: break
         }
@@ -141,6 +159,40 @@ final class App: UIResponder, UIApplicationDelegate {
         for _ in 0..<10 { type("the quick brown fox ") }
         let each = (CACurrentMediaTime() - start) * 1000 / 200
         let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n", each)
+        testEmoji { failure, seconds in
+            self.write((failure.map { "FAIL emoji: \($0)\n" + report } ?? report) + String(format: "%.2f s until the emoji show\n", seconds ?? -1))
+        }
+    }
+
+    /// Picks an emoji from the panel and one from its search, then returns to the letters.
+    private func testEmoji(_ finish: @escaping (String?, Double?) -> Void) {
+        document.before = ""
+        _ = cap("emoji").accessibilityActivate()
+        guard let panel = keys.emojiPanel else { return finish("no panel", nil) }
+        func done(_ failure: String?) { finish(failure, panel.loadTime) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [self] in
+            panel.pressFirst { found in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    guard found, self.document.before == "😀" else { return done("the panel gave \(self.document.before)") }
+                    panel.onSearch?(true)
+                    self.type("rocket")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        panel.pressFirst { _ in
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                                guard self.document.before == "😀🚀" else { return done("the search gave \(self.document.before)") }
+                                panel.onSearch?(false)
+                                panel.onLetters?()
+                                self.type("a")
+                                done(self.document.before.lowercased() == "😀🚀a" && self.keys.emojiPanel == nil ? nil : "the letters gave \(self.document.before)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func write(_ report: String) {
         try? report.write(to: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 }

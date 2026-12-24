@@ -56,7 +56,7 @@ public final class HybridAIRouter: @unchecked Sendable {
             return HybridRoutingDecision(useCloud: false, reason: "On-device / privacy mode")
         }
         let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
-        let hasKey = !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasKey = settings.cloudReady(key: key)
         if settings.hybridMode == .cloudOnly {
             if !network.isOnline {
                 return HybridRoutingDecision(useCloud: true, reason: "Cloud only, but offline")
@@ -194,7 +194,7 @@ public final class HybridAIRouter: @unchecked Sendable {
         }
         let settings = currentSettings()
         let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
-        if key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !settings.cloudReady(key: key) {
             throw FlowVoiceAIError.missingAPIKey
         }
         guard decision.useCloud, !settings.privacyMode else { throw FlowVoiceAIError.cloudOnlyUnavailable("Privacy Mode is enabled") }
@@ -202,8 +202,8 @@ public final class HybridAIRouter: @unchecked Sendable {
 
     private func cloudClient() throws -> OpenAICompatibleClient {
         let settings = currentSettings()
-        guard let key = try secrets.get(account: settings.apiKeyAccount),
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let key = try secrets.get(account: settings.apiKeyAccount) ?? ""
+        guard settings.cloudReady(key: key) else {
             throw FlowVoiceAIError.missingAPIKey
         }
         return CloudProviderFactory.makeClient(settings: settings, apiKey: key, session: session)

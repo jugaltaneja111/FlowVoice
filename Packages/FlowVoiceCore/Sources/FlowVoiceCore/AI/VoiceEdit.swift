@@ -33,7 +33,7 @@ public struct VoiceEdit: Sendable {
         self.settings = settings
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.session = session
-        let cloud = !settings.privacyMode && settings.hybridMode != .onDeviceOnly && isOnline && !self.apiKey.isEmpty
+        let cloud = !settings.privacyMode && settings.hybridMode != .onDeviceOnly && isOnline && settings.cloudReady(key: self.apiKey)
         if cloud { provider = .cloud(settings.cloudProvider.displayName) }
         else if settings.hybridMode != .cloudOnly || settings.privacyMode, appleReady { provider = .apple }
         else { provider = nil }

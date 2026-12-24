@@ -57,7 +57,7 @@ static class Desktop {
 
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(nint h,StringBuilder name,int count);
     internal enum Host { Editor, WindowsTerminal, Console }
-    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor);
+    internal sealed record Editor(int[] Id,int[]? Document,string FieldId,int Pid,Host Kind=Host.Editor,AutomationElement? Node=null,string Label="");
     static Host Identify(string process,string windowClass,string elementClass,string field,ControlType type){
         if((process.ToLowerInvariant() is "windowsterminal" or "windowsterminalpreview" or "wt" ||
             windowClass=="CASCADIA_HOSTING_WINDOW_CLASS") && elementClass=="TermControl")
@@ -67,6 +67,7 @@ static class Desktop {
         return Host.Editor;
     }
     static string SingleLine(string text)=>System.Text.RegularExpressions.Regex.Replace(text,@"[\r\n\t\u2028\u2029]+"," ").Trim();
+    internal static void Tap(ushort key)=>SendInput(2,[new(){type=1,vk=key},new(){type=1,vk=key,flags=2}],40);
     static Input[] PasteKeys(Host host){
         Input[] normal=[new(){type=1,vk=17},new(){type=1,vk=86},new(){type=1,vk=86,flags=2},new(){type=1,vk=17,flags=2}];
         if(host!=Host.WindowsTerminal)return normal;
@@ -78,6 +79,7 @@ static class Desktop {
            Identify("conhost","ConsoleWindowClass","","Text Area",ControlType.Document)!=Host.Console ||
            Identify("WindowsTerminal","CASCADIA_HOSTING_WINDOW_CLASS","Button","",ControlType.Button)!=Host.Editor ||
            Identify("brave","","Text","",ControlType.Text)!=Host.Editor ||
+           !Keys("a\nb").Select(k=>(int)k.vk).SequenceEqual(new[]{0,0,16,13,13,16,0,0}) || !Keys("\n").Select(k=>(int)k.flags).SequenceEqual(new[]{0,0,2,2}) ||
            SingleLine("one\r\ntwo\tthree\u2028four\n")!="one two three four" ||
            !PasteKeys(terminal).Select(k=>(int)k.vk).SequenceEqual(new[]{17,16,86,86,16,17}) ||
            !PasteKeys(Host.Console).Select(k=>(int)k.vk).SequenceEqual(new[]{17,86,86,17}))
@@ -102,7 +104,7 @@ static class Desktop {
             if(parent.Current.ControlType==ControlType.Window)break;
             parent=TreeWalker.RawViewWalker.GetParent(parent);
         }
-        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId);
+        return new Editor(node.GetRuntimeId(),document,data.AutomationId??"",data.ProcessId,Host.Editor,node,data.ControlType.Id+"|"+data.Name);
     }
     internal static Editor? Target(nint window) {
         try {
@@ -137,6 +139,9 @@ static class Desktop {
         } catch { }
         return null;
     }
+    // The page that last started accessibility, when, and how long that took. A large page then stays slow for about as long again.
+    internal static (nint Window,long At,long Took) Woke;
+    static long Unsettled(nint window)=>Woke.Window==window?Woke.At+Math.Min(6000,Woke.Took*3/2)-Environment.TickCount64:-100000;
     internal static async Task<Editor?> InitialTarget(nint window){
         var field=Target(window);
         if(field!=null || !Browser(App(window)))return field;
@@ -147,7 +152,7 @@ static class Desktop {
             await Task.Delay(delay);
             if(GetForegroundWindow()!=window)return null;
             field=Target(window);
-            if(field!=null)return field;
+            if(field!=null){Woke=(window,Environment.TickCount64,clock.ElapsedMilliseconds);return field;}
             if(PageReady())ready++;
         }
         return null;
@@ -222,18 +227,29 @@ static class Desktop {
         if(current==null || current.Kind!=original.Kind || current.Pid!=original.Pid || GetForegroundWindow()!=window || KeysDown())return false;
         if(original.Document!=null && (current.Document==null || !original.Document.SequenceEqual(current.Document)))return false;
         if(original.Id.SequenceEqual(current.Id))return true;
+        if(original.Document==null || !Browser(App(window)))return false;
         // Re-rendered web composer, same document and same specific DOM identity.
-        return original.Document!=null && original.FieldId=="prompt-textarea" &&
-               current.FieldId==original.FieldId && Browser(App(window));
+        if(original.FieldId=="prompt-textarea" && current.FieldId==original.FieldId)return true;
+        // Chat pages replace their text box, for example when a reply ends. Accept the new one only when the old one no longer
+        // exists and both carry the same name, so that another box the person has moved to is never taken for it.
+        return original.FieldId==current.FieldId && original.Label==current.Label &&
+               (original.FieldId!="" || !original.Label.EndsWith('|')) && Gone(original.Node);
     }
-    static bool Type(nint window,Editor original,string text) {
-        if(text.Any(char.IsControl) || text.Length>5000)return false;
-        var input=new Input[text.Length*2]; int i=0;
-        foreach(char c in text) {
-            input[i++]=new(){type=1,ch=c,flags=4};
-            input[i++]=new(){type=1,ch=c,flags=6};
-        }
-        return Same(window,original) && SendInput((uint)i,input,40)==i;
+    static bool Gone(AutomationElement? node){
+        if(node==null)return false;
+        try{_=node.Current.ControlType;return node.Current.BoundingRectangle.IsEmpty && !node.Current.HasKeyboardFocus && TreeWalker.RawViewWalker.GetParent(node)==null;}
+        catch(ElementNotAvailableException){return true;}
+        catch{return false;}
+    }
+    // Shift+Enter starts a new line on web pages, where Enter alone could send a message.
+    static Input[] Keys(string text)=>text.SelectMany(c=>c=='\n'?
+        new Input[]{new(){type=1,vk=16},new(){type=1,vk=13},new(){type=1,vk=13,flags=2},new(){type=1,vk=16,flags=2}}:
+        new Input[]{new(){type=1,ch=c,flags=4},new(){type=1,ch=c,flags=6}}).ToArray();
+    // Only short text. A page can take many seconds to work through long typed text, and a click meanwhile would send the rest elsewhere.
+    static string Type(nint window,Editor original,string text) {
+        if(text.Length>1000)return "Clipboard in use";
+        var input=Keys(text);
+        return Same(window,original) && SendInput((uint)input.Length,input,40)==input.Length?"Typing sent":"Typing blocked";
     }
     // How the last paste was followed, for the browser check. Holds no text.
     internal static string Trace="";
@@ -256,8 +272,9 @@ static class Desktop {
         var clock=System.Diagnostics.Stopwatch.StartNew();string wanted=Bare(text);string? last=null;
         string seen="";Trace="start "+(earlier==null?"unreadable":"readable");
         void Note(string what){if(what==seen)return;seen=what;Trace+=" · "+clock.ElapsedMilliseconds+" "+what;}
-        await Task.Delay(300);
-        long changed=0;string field=App(window)+"|"+original.FieldId;bool quick=silent.Contains(field);
+        // Looking at a page that has just started accessibility held the keys back for over three seconds in tests.
+        await Task.Delay(Unsettled(window)>-6000 && Woke.Took>1000?2500:300);
+        long changed=0;string field=App(window)+"|"+original.FieldId;bool browser=Browser(App(window));bool quick=silent.Contains(field);
         // A large page took almost five seconds in tests.
         while(clock.ElapsedMilliseconds<8000){
             string? now=earlier==null?null:Read(window,original);
@@ -268,6 +285,11 @@ static class Desktop {
             Note(now!=null?now==earlier?"same":"changed":other==null?"unsure":"elsewhere");
             if(clock.ElapsedMilliseconds>=1000 && (earlier==null || other!=null && other==last || quick))return true;
             last=other;
+            // A browser gives a page an empty clipboard once five seconds have passed since the last key. While a busy page has
+            // yet to paste, an unassigned key, which does nothing, keeps that time from running out.
+            if(browser && clock.ElapsedMilliseconds>=1000 && other==null && (now==null || now==earlier) && GetForegroundWindow()==window){
+                Tap(0xE8);
+            }
             // The app took the text but shows it differently, for example with its own formatting.
             if(now!=null && now!=earlier && changed==0)changed=clock.ElapsedMilliseconds;
             if(changed>0 && clock.ElapsedMilliseconds>=changed+1000)return true;
@@ -294,14 +316,24 @@ static class Desktop {
                 await Task.Delay(100,token);
                 if(!Same(window,original))return "Focus changed";
             }
+            // From here on follow the box that is on the page now.
+            if(Target(window) is {} now)original=now;
             if(allowPaste && (original.Kind!=Host.Editor || Browser(App(window)) || original.Document!=null || text.Any(char.IsControl))) {
-                // Avoid replacing non-text clipboard formats. Never retry a dispatched paste.
+                long settle=Unsettled(window);
+                if(settle>0){
+                    await Task.Delay((int)settle,token);
+                    if(!Same(window,original))return "Focus changed";
+                }
+                // Other contents, such as a picture, are left alone for short text and copied and put back for long text.
+                // Never retry a dispatched paste.
                 uint before=GetClipboardSequenceNumber();
                 var previous=Clipboard.GetDataObject();
                 var formats=previous?.GetFormats(false)??Array.Empty<string>();
-                if(formats.All(f=>f is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText")) {
-                    string? old=previous?.GetData(DataFormats.UnicodeText) as string;
-                    if((formats.Length==0 || old!=null) && Same(window,original) && before==GetClipboardSequenceNumber()) {
+                bool plain=formats.All(f=>f is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText");
+                var kept=!plain && text.Length>300?await ClipboardCopy.Take():null;
+                if(plain || kept!=null) {
+                    string? old=plain?previous?.GetData(DataFormats.UnicodeText) as string:null;
+                    if((kept!=null || formats.Length==0 || old!=null) && Same(window,original) && before==GetClipboardSequenceNumber()) {
                         var payload=new DataObject();
                         payload.SetData(DataFormats.UnicodeText,text);
                         payload.SetData("ExcludeClipboardContentFromMonitorProcessing",new System.IO.MemoryStream(new byte[4]));
@@ -322,8 +354,8 @@ static class Desktop {
                                     string held=Clipboard.GetText();
                                     if(held!="" && held.Replace("\r","")!=text.Replace("\r","")) break;
                                     if(held!="" || GetClipboardSequenceNumber()==ours){
-                                        if(old==null)Clipboard.Clear();else Clipboard.SetText(old);
-                                        break;
+                                        if(kept!=null){if(await kept.Restore())break;}
+                                        else {if(old==null)Clipboard.Clear();else Clipboard.SetText(old);break;}
                                     }
                                 } catch { }
                                 await Task.Delay(100);
@@ -332,8 +364,10 @@ static class Desktop {
                     }
                 }
             }
-            if(text.Any(char.IsControl))return allowPaste?"Clipboard in use":"Paste is off";
-            return Type(window,original,text)?"Typing sent":"Typing blocked";
+            // The clipboard holds something that can't be put back, such as a picture, so type instead.
+            text=text.Replace("\r\n","\n").Replace('\r','\n').Replace('\t',' ');
+            if(text.Contains('\n') && (original.Document==null || !Browser(App(window))))return allowPaste?"Clipboard in use":"Paste is off";
+            return Type(window,original,text);
         } catch(OperationCanceledException){throw;}
           catch {return "Editor unavailable";}
     }

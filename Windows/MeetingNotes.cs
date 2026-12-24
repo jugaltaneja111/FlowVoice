@@ -95,6 +95,7 @@ sealed class MeetingDetail {
         if(Actions.Count>0)parts.Add("Follow-up\n"+string.Join("\n",Actions.Select(a=>(a.IsCompleted?"[x] ":"[ ] ")+Line(a))));
         return string.Join("\n\n",parts.Where(p=>p!=""));
     }
+    internal bool NeedsTranscript=>Summary.Trim()=="" && Takeaways.Count==0 && Segments.Count>0;
     internal string Transcript()=>"Transcript\n"+string.Join("\n",Segments.Select(s=>(Timed?"["+Stamp(s.StartTime)+"] ":"")+s.SpeakerLabel+": "+s.Text));
     static readonly HashSet<string> headings=[..Templates.SelectMany(t=>t.Prompts.Split('\n')).Where(x=>x!=""),"Key points","Follow-up","Transcript"];
     internal static bool Heading(string line)=>headings.Contains(line.Trim());
@@ -284,7 +285,9 @@ sealed class Recording : IWaveProvider, IDisposable {
 // Writes the summary, key points and tasks. Long meetings are read in parts, then combined.
 static class MeetingSummary {
     internal sealed record Result(string Title,string Summary,List<string> Points,List<(string Task,string Owner,string Deadline)> Tasks);
-    internal static int Limit(string provider)=>provider switch{"OpenAI"=>200_000,"Groq"=>16_000,_=>7_500};
+    // Chosen in Settings. Until then it is the cleanup service, as before 0.13.3.
+    internal static string Service(Store s)=>s.Get("summary-service") switch{"None"=>"",""=>VoiceEdit.Provider(s),var chosen=>VoiceEdit.Usable(s,chosen)};
+    internal static int Limit(string provider)=>provider switch{"OpenAI"=>200_000,"Groq"=>12_000,"Custom"=>16_000,_=>7_500};
     const string Layout="Reply in exactly this layout and add nothing else:\nTITLE: a short name for the meeting\nSUMMARY: two to four sentences\nPOINTS:\n- a decision, fact or figure that matters, at most six\n";
     static string Rules(string language,bool parts)=>
         (parts?"You are given notes on consecutive parts of one meeting. Combine them into one set of minutes. ":
@@ -415,6 +418,7 @@ static class MeetingSummary {
         Need(phone.Segments[0].Text=="a/b" && phone.Actions[0].Owner==null && phone.Actions[0].Due!.Value.ToUniversalTime()==new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc),"iPhone form");
         var old=MeetingDetail.Plain("Me: one\nOthers: two\nthree");
         Need(old.Segments.Count==2 && old.Segments[1].Text=="two\nthree" && !old.Timed,"earlier notes");
+        Need(!d.NeedsTranscript && new MeetingDetail{Title="Call",Segments=[new(){Text="Hello"}]}.NeedsTranscript && !new MeetingDetail{Title="Call"}.NeedsTranscript,"bare minutes");
         Need(d.Minutes("Client meeting",day).Contains("Agreed deliverables") && d.Minutes("General",day).Contains("[x] Done") && d.Transcript().Contains("[00:05] Others: Fine"),"minutes");
         using(var zip=new ZipArchive(new MemoryStream(MeetingDetail.Word("A & <b>\u0001\nKey points\nकल")))){
             using var xml=new StreamReader(zip.GetEntry("word/document.xml")!.Open());

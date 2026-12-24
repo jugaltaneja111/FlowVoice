@@ -8,6 +8,7 @@ final class KeyboardPadView: UIView {
         var sizes = KeyboardSizes.fitting(width: 393, landscape: false)
         var field = KeyboardField.text
         var globe = false
+        var emoji = false
         var currency = "$"
         var returnSymbol = "return.left"
         var returnLabel = "return"
@@ -53,7 +54,7 @@ final class KeyboardPadView: UIView {
         guard setup != self.setup, setup.width > 0 else { return }
         self.setup = setup
         let make: @Sendable (KeyboardPage) -> KeyboardLayout = {
-            KeyboardLayout(page: $0, width: setup.width, sizes: setup.sizes, field: setup.field, globe: setup.globe, currency: setup.currency)
+            KeyboardLayout(page: $0, width: setup.width, sizes: setup.sizes, field: setup.field, globe: setup.globe, emoji: setup.emoji, currency: setup.currency)
         }
         pad.resize(width: setup.width, make: make)
         touchIDs.removeAll()
@@ -183,6 +184,10 @@ final class KeyboardPadView: UIView {
             fill = theme.keyAlt
             cap.set(symbol: "globe", size: 19)
             cap.accessibilityLabel = nil
+        case .emoji:
+            fill = theme.keyAlt
+            cap.set(symbol: "face.smiling", size: 21)
+            cap.accessibilityLabel = "emoji"
         case .dismiss:
             fill = theme.keyAlt
             cap.set(symbol: "keyboard.chevron.compact.down", size: 19)

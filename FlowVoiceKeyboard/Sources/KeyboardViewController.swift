@@ -42,6 +42,16 @@ final class KeyboardViewController: UIInputViewController {
     private var ticks = 0
     private var lastTheme: KeyboardTheme?
 
+    // iOS otherwise adds a second microphone below the keys. It asks before the view loads.
+    override var hasDictationKey: Bool { get { true } set { super.hasDictationKey = true } }
+
+    override init(nibName: String?, bundle: Bundle?) {
+        super.init(nibName: nibName, bundle: bundle)
+        hasDictationKey = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
     override func loadView() {
         // Key clicks need an input view that allows them.
         let keys = ClickingInputView(frame: .zero, inputViewStyle: .keyboard)
@@ -51,8 +61,6 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // Otherwise iOS adds a second microphone below the keys.
-        hasDictationKey = true
         store.markKeyboardSeen()
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
@@ -136,7 +144,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private var wantedHeight: CGFloat {
         let width = view.bounds.width > 0 ? view.bounds.width : 393
-        let keys = KeyboardSizes.fitting(width: width, tablet: KeyboardDevice.isTablet).total
+        let keys = KeyboardSizes.fitting(width: width, tablet: KeyboardDevice.isTablet).total + (idleView.isHidden ? 0 : idleView.extraHeight)
         let needsButtons = snapshot.phase == .failed || (usingDirectCapture && directDictation.isPaused)
         return needsButtons && width < 500 ? max(keys, 320) : keys
     }

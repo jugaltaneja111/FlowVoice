@@ -8,7 +8,7 @@ public enum KeyEffect: Equatable, Sendable {
     /// A mode began: the trackpad or a row of alternates.
     case tick
     case insert(String)
-    case space, enter, dismiss
+    case space, enter, dismiss, emoji
     case delete(held: Bool)
     case deleteEnded
     case trackpad(Bool)
@@ -55,7 +55,7 @@ public struct KeyPad: Sendable {
         case shift(used: Bool)
         /// Pressing 123 and sliding to a symbol types it and returns. The value is the key under the finger.
         case page(from: KeyboardPage, over: Int?)
-        case enter, delete, dismiss, spent
+        case enter, delete, dismiss, emoji, spent
     }
 
     public private(set) var layout: KeyboardLayout
@@ -106,6 +106,7 @@ public struct KeyPad: Sendable {
             case .enter: return index(.enter)
             case .delete: return index(.delete)
             case .dismiss: return index(.dismiss)
+            case .emoji: return index(.emoji)
             case .shift: return index(.shift)
             case .spent: return nil
             }
@@ -149,6 +150,7 @@ public struct KeyPad: Sendable {
             effects.append(.hold(touch: id, after: TrackpadGesture.holdThreshold))
         case .enter: touches.append((id, .enter))
         case .dismiss: touches.append((id, .dismiss))
+        case .emoji: touches.append((id, .emoji))
         case .delete:
             touches.append((id, .delete))
             effects.append(.delete(held: true))
@@ -212,6 +214,9 @@ public struct KeyPad: Sendable {
         case .dismiss:
             touches.remove(at: at)
             return [.dismiss]
+        case .emoji:
+            touches.remove(at: at)
+            return [.emoji]
         case .delete:
             touches.remove(at: at)
             return [.deleteEnded]

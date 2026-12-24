@@ -33,6 +33,7 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var cloudProvider: CloudProviderKind
     public var openAI: CloudEndpointConfig
     public var groq: CloudEndpointConfig
+    public var custom = CloudEndpointConfig.customDefault
     public var languageCode: String
     public var defaultTone: ToneStyle
     public var defaultContext: ContextPreset
@@ -75,13 +76,25 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         switch cloudProvider {
         case .openai: return openAI
         case .groq: return groq
+        case .custom:
+            var config = custom
+            config.baseURL = CloudEndpointConfig.address(custom.baseURL) ?? ""
+            return config
         }
+    }
+
+    /// A custom service may need no key, but it always needs an address and a model.
+    public func cloudReady(key: String) -> Bool {
+        guard cloudProvider == .custom else { return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let config = activeCloudConfig
+        return !config.baseURL.isEmpty && !config.chatModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public var apiKeyAccount: String {
         switch cloudProvider {
         case .openai: return KeychainAccount.openAIAPIKey
         case .groq: return KeychainAccount.groqAPIKey
+        case .custom: return KeychainAccount.customAPIKey
         }
     }
 
@@ -102,6 +115,9 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         cloudProvider = try container.decodeIfPresent(CloudProviderKind.self, forKey: .cloudProvider) ?? .openai
         openAI = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .openAI) ?? .openAIDefault
         groq = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .groq) ?? .groqDefault
+        custom = try container.decodeIfPresent(CloudEndpointConfig.self, forKey: .custom) ?? .customDefault
+        openAI.chatModel = CloudEndpointConfig.current(openAI.chatModel)
+        groq.chatModel = CloudEndpointConfig.current(groq.chatModel)
         languageCode = try container.decodeIfPresent(String.self, forKey: .languageCode) ?? LanguageCatalog.defaultLanguageCode
         defaultTone = try container.decodeIfPresent(ToneStyle.self, forKey: .defaultTone) ?? .casual
         defaultContext = try container.decodeIfPresent(ContextPreset.self, forKey: .defaultContext) ?? .none
@@ -115,6 +131,7 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
 public enum KeychainAccount {
     public static let openAIAPIKey = "openai.apiKey"
     public static let groqAPIKey = "groq.apiKey"
+    public static let customAPIKey = "custom.apiKey"
     public static let elevenLabsAPIKey = "elevenlabs.apiKey"
 }
 

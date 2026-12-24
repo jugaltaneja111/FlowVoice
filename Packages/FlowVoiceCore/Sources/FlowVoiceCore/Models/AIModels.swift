@@ -188,16 +188,46 @@ public struct CloudEndpointConfig: Codable, Hashable, Sendable {
         self.chatModel = chatModel
     }
 
+    /// Models OpenAI and Groq have shut down, or will by January 2027. Requests for them fail, so the replacement is used.
+    public static func current(_ model: String) -> String {
+        switch model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "llama-3.3-70b-versatile", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct": return "openai/gpt-oss-120b"
+        case "llama-3.1-8b-instant": return "openai/gpt-oss-20b"
+        case "qwen/qwen3.6-27b": return "qwen/qwen3.8-27b"
+        case "gpt-5-mini", "gpt-5-mini-2025-08-07", "gpt-5-nano", "gpt-5-nano-2025-08-07", "gpt-4o-mini", "gpt-4o-mini-2024-07-18": return "gpt-6-luna"
+        default: return model
+        }
+    }
+
+    public static let customDefault = CloudEndpointConfig(baseURL: "", transcriptionModel: "", chatModel: "")
+
+    /// The part before /chat/completions. Nil when it is not an address that is safe to send a key to.
+    public static func address(_ typed: String) -> String? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        guard var parts = URLComponents(string: text), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil else { return nil }
+        parts.query = nil
+        parts.fragment = nil
+        guard var url = parts.string else { return nil }
+        func trim() { while url.hasSuffix("/") { url.removeLast() } }
+        trim()
+        for end in ["/chat/completions", "/models"] where url.hasSuffix(end) { url.removeLast(end.count) }
+        trim()
+        return url
+    }
+
     public static let openAIDefault = CloudEndpointConfig(
         baseURL: "https://api.openai.com/v1",
         transcriptionModel: "gpt-4o-transcribe",
-        chatModel: "gpt-4o-mini"
+        chatModel: "gpt-6-luna"
     )
 
     public static let groqDefault = CloudEndpointConfig(
         baseURL: "https://api.groq.com/openai/v1",
         transcriptionModel: "whisper-large-v3-turbo",
-        chatModel: "llama-3.3-70b-versatile"
+        chatModel: "openai/gpt-oss-120b"
     )
 }
 

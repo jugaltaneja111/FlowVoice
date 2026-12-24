@@ -99,6 +99,8 @@ public enum HybridMode: String, Codable, CaseIterable, Sendable, Identifiable {
 public enum CloudProviderKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case openai
     case groq
+    /// Any service with the same interface as OpenAI, at an address the person enters.
+    case custom
 
     public var id: String { rawValue }
 
@@ -106,6 +108,7 @@ public enum CloudProviderKind: String, Codable, CaseIterable, Sendable, Identifi
         switch self {
         case .openai: return "OpenAI"
         case .groq: return "Groq"
+        case .custom: return "Custom"
         }
     }
 }

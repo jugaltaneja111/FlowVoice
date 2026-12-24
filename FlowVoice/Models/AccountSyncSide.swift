@@ -45,10 +45,11 @@ private struct SyncedMeeting: Codable {
     }
 
     private static let keys = ["key/elevenlabs": KeychainAccount.elevenLabsAPIKey, "key/openai": KeychainAccount.openAIAPIKey,
-                               "key/groq": KeychainAccount.groqAPIKey]
-    private static let settings = ["set/style", "set/instructions", "set/region", "set/model", "set/openaimodel", "set/groqmodel", "set/fillers", "set/commands", "set/englishletters"]
+                               "key/groq": KeychainAccount.groqAPIKey, "key/custom": KeychainAccount.customAPIKey]
+    private static let settings = ["set/style", "set/instructions", "set/region", "set/model", "set/openaimodel", "set/groqmodel", "set/customurl", "set/custommodel", "set/fillers", "set/commands", "set/englishletters"]
 
-    var kinds: String { "v2 key set dict snip note meet" + (KeyboardHistoryInbox.enabled ? " hist" : "") }
+    /// The first word changes when new settings are added, so an updated iPhone reads the account again.
+    var kinds: String { "v3 key set dict snip note meet" + (KeyboardHistoryInbox.enabled ? " hist" : "") }
     func handles(_ id: String) -> Bool {
         let kind = String(id.prefix { $0 != "/" })
         switch kind {
@@ -91,6 +92,8 @@ private struct SyncedMeeting: Codable {
         case "set/model": return all.elevenLabs.resolvedBatchModelID
         case "set/openaimodel": return all.openAI.chatModel
         case "set/groqmodel": return all.groq.chatModel
+        case "set/customurl": return all.custom.baseURL
+        case "set/custommodel": return all.custom.chatModel
         case "set/englishletters": return all.englishLetters ? "yes" : "no"
         case "set/fillers": return all.elevenLabs.removeFillerWords ? "yes" : "no"
         default: return all.voiceCommands ? "yes" : "no"
@@ -196,8 +199,10 @@ private struct SyncedMeeting: Codable {
             let listed = ElevenLabsModelCatalog.batchPresets.contains(value)
             if listed { model.settings.elevenLabs.batchModelID = value }
             model.settings.elevenLabs.customBatchModelID = listed ? "" : value
-        case "set/openaimodel": if !value.isEmpty { model.settings.openAI.chatModel = value }
-        case "set/groqmodel": if !value.isEmpty { model.settings.groq.chatModel = value }
+        case "set/openaimodel": if !value.isEmpty { model.settings.openAI.chatModel = CloudEndpointConfig.current(value) }
+        case "set/groqmodel": if !value.isEmpty { model.settings.groq.chatModel = CloudEndpointConfig.current(value) }
+        case "set/customurl": model.settings.custom.baseURL = value
+        case "set/custommodel": model.settings.custom.chatModel = value
         case "set/fillers": model.settings.elevenLabs.removeFillerWords = value == "yes"
         case "set/englishletters": model.settings.englishLetters = value == "yes"
         case "set/commands": model.settings.voiceCommands = value == "yes"

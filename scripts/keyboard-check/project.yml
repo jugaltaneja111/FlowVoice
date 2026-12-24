@@ -15,6 +15,7 @@ targets:
       - path: ../../FlowVoiceKeyboard/Sources/KeyboardViews.swift
       - path: ../../FlowVoiceKeyboard/Sources/KeyboardPadView.swift
       - path: ../../FlowVoiceKeyboard/Sources/KeyboardChrome.swift
+      - path: ../../FlowVoiceKeyboard/Sources/KeyboardEmojiPanel.swift
       - path: ../../FlowVoiceKeyboard/Sources/KeyboardQuickDrawer.swift
     dependencies:
       - package: FlowVoiceCore

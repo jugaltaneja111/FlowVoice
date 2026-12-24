@@ -84,8 +84,8 @@ Speech-to-text is chosen separately under Settings → Speech Engine: Apple Spee
 
 Cloud cleanup defaults:
 
-- OpenAI: `gpt-4o-mini` at `https://api.openai.com/v1`
-- Groq: `llama-3.3-70b-versatile` at `https://api.groq.com/openai/v1`
+- OpenAI: `gpt-6-luna` at `https://api.openai.com/v1`
+- Groq: `openai/gpt-oss-120b` at `https://api.groq.com/openai/v1`
 
 The on-device path works with no account. `WhisperKitHookEngine` is the drop-in point if you later add WhisperKit.
 

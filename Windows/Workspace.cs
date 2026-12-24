@@ -101,8 +101,8 @@ sealed partial class Program {
                 holdMode=name=="Hold to talk";store.Put("hotkey-mode",holdMode?"hold":"toggle");Render();});
             way.IsEnabled=mic==null && !busy;Line(keys,"How it works","",way);
             string provider=VoiceEdit.Provider(store);
-            var edits=Section("Edit selected text by voice",provider==""?"Not ready. Install Qwen in Models, or choose OpenAI or Groq with a key under Settings → Speech → Dictation cleanup.":
-                provider=="Qwen"?"Uses Qwen on this PC, for passages of up to about 350 English words.":"Sends the selected text and your instruction to "+provider+", your cleanup service. Provider charges may apply.");
+            var edits=Section("Edit selected text by voice",provider==""?"Not ready. Install Qwen in Models, or choose a service with a key under Settings → Speech → Dictation cleanup.":
+                provider=="Qwen"?"Uses Qwen on this PC, for passages of up to about 350 English words.":"Sends the selected text and your instruction to "+CloudText.Name(store,provider)+", your cleanup service. Provider charges may apply.");
             ShortcutEditor(edits,voiceEditing);
             Line(edits,"Try saying","“Make this shorter”, “turn this into bullet points” or “translate this to English”",new Border());
             return;
@@ -119,7 +119,7 @@ sealed partial class Program {
         Option(notes,"system-audio","Record what plays on this PC","","yes");
         Option(notes,"speakers","Label who is speaking","Calls show you as Me and the others as Speaker 1, Speaker 2 and so on. Voices are told apart on this PC. Both sides are transcribed, so local models take longer and ElevenLabs charges for each side that has sound.","yes");
         Option(notes,"keep-audio","Keep recordings","Stored on this PC to play back later, about 29 MB an hour. They never sync. Turning this off keeps earlier ones.","yes");
-        Option(notes,"auto-summary","Write a summary automatically",VoiceEdit.Provider(store) switch{"Qwen"=>"Uses Qwen on this PC.",""=>"Needs Qwen, or OpenAI or Groq as your cleanup service in Speech.",var name=>"Sends the transcript to "+name+", your cleanup service. Charges may apply."},"yes");
+        Option(notes,"auto-summary","Write a summary automatically",MeetingSummary.Service(store) switch{"Qwen"=>"Uses Qwen on this PC. Change it in Speech.",""=>"Choose a service under Meeting summaries in Speech first.",var name=>"Sends the transcript to "+CloudText.Name(store,name)+". Charges may apply. Change it in Speech."},"yes");
         var tongue=Line(notes,"Summary language","",Menu(["English","Same as the meeting"],store.Get("summary-language","English")));
         tongue.SelectionChanged+=(_,_)=>store.Put("summary-language",(string)tongue.SelectedItem);
         Option(notes,"detect","Suggest Notetaker in calls","For Teams, Zoom and Google Meet","no",()=>{prompt="";Draw();});

@@ -43,6 +43,8 @@ struct KeyboardFieldTraits: Equatable {
         default: return .text
         }
     }
+    /// Addresses hold no emoji, and there the space is better used for @ and the dot.
+    var emoji: Bool { ![.emailAddress, .URL, .asciiCapable].contains(type) }
     var firstPage: KeyboardPage {
         [.numbersAndPunctuation, .numberPad, .decimalPad, .asciiCapableNumberPad].contains(type) ? .numbers : .letters
     }
@@ -76,6 +78,10 @@ final class KeyboardIdleView: UIView {
     var drawerStatus: (() -> KeyboardDrawerStatus)?
     private(set) var isMenuVisible = false
     let pad = KeyboardPadView()
+    private(set) var emojiPanel: KeyboardEmojiPanel?
+    /// The emoji search adds a row of results above the letters.
+    var extraHeight: CGFloat { isSearchingEmoji ? max(0, KeyboardEmojiPanel.searchHeight - sizes.header) : 0 }
+    private var isSearchingEmoji: Bool { emojiPanel?.isSearching == true }
 
     private var settings = FlowVoiceSettings.default
     private var theme = KeyboardTheme.dark
@@ -140,6 +146,7 @@ final class KeyboardIdleView: UIView {
         suggestionBar.apply(theme: theme)
         notice.setTitleColor(theme.text, for: .normal)
         pad.apply(theme: theme)
+        emojiPanel?.apply(theme: theme)
         refreshDrawer()
     }
 
@@ -154,6 +161,7 @@ final class KeyboardIdleView: UIView {
 
     /// The keyboard has come up again.
     func start() {
+        closeEmoji()
         pad.show(traits.firstPage)
         corrected = nil
         addedSpace = false
@@ -162,6 +170,7 @@ final class KeyboardIdleView: UIView {
     }
 
     func stop() {
+        closeEmoji()
         pad.releaseAll()
         endDelete()
     }
@@ -175,7 +184,8 @@ final class KeyboardIdleView: UIView {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
         sizes = .fitting(width: bounds.width, tablet: KeyboardDevice.isTablet)
-        pad.frame = CGRect(x: 0, y: sizes.header, width: bounds.width, height: sizes.keysHeight + sizes.bottom)
+        emojiPanel?.frame = CGRect(x: 0, y: 0, width: bounds.width, height: isSearchingEmoji ? KeyboardEmojiPanel.searchHeight : sizes.total)
+        pad.frame = CGRect(x: 0, y: sizes.header + extraHeight, width: bounds.width, height: sizes.keysHeight + sizes.bottom)
         applySetup()
     }
 
@@ -183,7 +193,7 @@ final class KeyboardIdleView: UIView {
         guard bounds.width > 0 else { return }
         let look = traits.returnLook
         let symbol = Locale.current.currencySymbol ?? "$"
-        pad.apply(setup: .init(width: bounds.width, sizes: sizes, field: traits.field, globe: globe,
+        pad.apply(setup: .init(width: bounds.width, sizes: sizes, field: traits.field, globe: globe, emoji: traits.emoji,
                                currency: symbol.count == 1 ? symbol : "$",
                                returnSymbol: look.0, returnLabel: look.1, returnIsBlue: look.2))
     }
@@ -191,7 +201,7 @@ final class KeyboardIdleView: UIView {
     // Touches between the header's buttons and the first row belong to the row.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let target = super.hitTest(point, with: event)
-        if target === self, !isMenuVisible, point.y > sizes.header - 8 { return pad }
+        if target === self, !pad.isHidden, point.y > pad.frame.minY - 8 { return pad }
         return target
     }
 
@@ -291,6 +301,15 @@ final class KeyboardIdleView: UIView {
     private var hapticsOn: Bool { AppGroupConstants.sharedDefaults.bool(forKey: "keyboard.haptics") }
 
     private func handle(_ effect: KeyEffect) {
+        if isSearchingEmoji, let panel = emojiPanel {
+            switch effect {
+            case .insert(let text): panel.type(text); pad.suggestCapital(false); return
+            case .space: panel.type(" "); return
+            case .enter, .emoji: setEmojiSearch(false); return
+            case .trackpad, .move: return
+            default: break
+            }
+        }
         switch effect {
         case .press:
             UIDevice.current.playInputClick()
@@ -319,8 +338,58 @@ final class KeyboardIdleView: UIView {
             document?()?.adjustTextPosition(byCharacterOffset: offset)
             if hapticsOn { selection.selectionChanged() }
         case .dismiss: onDismiss?()
+        case .emoji: openEmoji()
         case .hold: break
         }
+    }
+
+    // MARK: Emoji
+    private func openEmoji() {
+        guard emojiPanel == nil else { return }
+        hideNotice()
+        let panel = KeyboardEmojiPanel()
+        panel.apply(theme: theme)
+        panel.onPick = { [weak self] emoji in
+            guard let self else { return }
+            self.handle(.press)
+            self.corrected = nil
+            self.addedSpace = false
+            self.document?()?.insertText(emoji)
+        }
+        panel.onDelete = { [weak self] down in self?.handle(down ? .press : .deleteEnded); if down { self?.handle(.delete(held: true)) } }
+        panel.onLetters = { [weak self] in self?.handle(.press); self?.closeEmoji() }
+        panel.onSearch = { [weak self] on in self?.setEmojiSearch(on) }
+        emojiPanel = panel
+        insertSubview(panel, belowSubview: pad)
+        showEmoji()
+    }
+
+    private func closeEmoji() {
+        guard let panel = emojiPanel else { return }
+        endDelete()
+        emojiPanel = nil
+        panel.close()
+        panel.removeFromSuperview()
+        showEmoji()
+        refreshFromDocument()
+    }
+
+    private func setEmojiSearch(_ on: Bool) {
+        endDelete()
+        emojiPanel?.setSearching(on)
+        if on { pad.show(.letters); pad.suggestCapital(false) }
+        showEmoji()
+    }
+
+    private func showEmoji() {
+        let open = emojiPanel != nil
+        pad.isHidden = open && !isSearchingEmoji || isMenuVisible
+        menuButton.isHidden = open || isMenuVisible
+        micButton.isHidden = open || isMenuVisible
+        refreshSuggestions()
+        setNeedsLayout()
+        // The keyboard is taller while searching.
+        onMenuChanged?()
     }
 
     private var before: String { document?()?.documentContextBeforeInput ?? "" }
@@ -412,6 +481,7 @@ final class KeyboardIdleView: UIView {
         deleteTimer = timer
     }
     private func deleteOnce() {
+        if isSearchingEmoji { deletes += 1; emojiPanel?.deleteTyped(); return }
         guard let proxy = document?() else { return }
         addedSpace = false
         deletes += 1
@@ -435,6 +505,7 @@ final class KeyboardIdleView: UIView {
 
     // MARK: Following the text
     func refreshFromDocument() {
+        guard !isSearchingEmoji else { return }
         pad.suggestCapital(wantsCapital())
         guard !suggestionsDue else { return }
         // After the letter has appeared, so that spelling never slows typing.
@@ -457,7 +528,7 @@ final class KeyboardIdleView: UIView {
     private func refreshSuggestions() {
         let context = before
         let word = KeyboardTypingHelpers.currentWord(before: context)
-        let shown = Self.option("suggestions") && !isMenuVisible && noticeAction == nil && !word.isEmpty && word.count < 30
+        let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30
         suggestionBar.isHidden = !shown
         guard shown else { return }
         let range = NSRange(location: 0, length: (word as NSString).length)
@@ -475,6 +546,7 @@ final class KeyboardIdleView: UIView {
 
     private func setMenuVisible(_ visible: Bool) {
         if !visible { drawer.discardPreview() }
+        if visible { closeEmoji() }
         isMenuVisible = visible
         drawer.isHidden = !visible
         pad.isHidden = visible
@@ -487,6 +559,7 @@ final class KeyboardIdleView: UIView {
     }
 
     func showNotice(_ message: String, undo: @escaping () -> Void) {
+        closeEmoji()
         noticeAction = undo
         notice.setTitle(message + "  ·  Undo", for: .normal)
         notice.isHidden = false

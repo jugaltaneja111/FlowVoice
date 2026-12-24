@@ -49,7 +49,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -98,7 +98,7 @@ sealed partial class Program : Application {
 
     readonly Store store;
     readonly bool test;
-    Program(bool test=false){this.test=test;store=new Store(test);held=dictation;playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
+    Program(bool test=false){this.test=test;store=new Store(test);if(!test)CloudText.Refresh(store);held=dictation;playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
     readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=940,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
@@ -398,7 +398,7 @@ sealed partial class Program : Application {
             }
 
             if(usedBackup!="")notice+=" · "+usedBackup;
-            if(fallback)notice+=" · AI unavailable, used local formatting";
+            if(fallback)notice+=" · "+(Writing.Issue!=""?Writing.Issue:"AI unavailable, used local formatting");
         } catch(OperationCanceledException){notice="Cancelled or timed out";}
         catch(InvalidOperationException ex){notice=ex.Message;}
         catch {notice="Could not finish. Check network and storage.";}
