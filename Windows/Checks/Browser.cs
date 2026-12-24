@@ -111,7 +111,8 @@ class BrowserCheck {
             static string Held(){
                 for(int i=0;i<20;i++)try{
                     var image=Clipboard.GetImage();string pixels="";
-                    if(image!=null){var raw=new byte[image.PixelWidth*4*image.PixelHeight];new System.Windows.Media.Imaging.FormatConvertedBitmap(image,System.Windows.Media.PixelFormats.Bgr32,null,0).CopyPixels(raw,image.PixelWidth*4,0);pixels=image.PixelWidth+"x"+image.PixelHeight+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw));}
+                    if(image!=null){// The fourth byte of a pixel is unused in a plain picture, so compare the three colours.
+                    int line=(image.PixelWidth*3+3)/4*4;var raw=new byte[line*image.PixelHeight];new System.Windows.Media.Imaging.FormatConvertedBitmap(image,System.Windows.Media.PixelFormats.Bgr24,null,0).CopyPixels(raw,line,0);pixels=image.PixelWidth+"x"+image.PixelHeight+" "+image.Format+" "+Convert.ToHexString(raw[..12])+" "+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(raw))[..12];}
                     return Clipboard.GetText()+"|"+Clipboard.GetData(DataFormats.Html)+"|"+(Clipboard.GetData("PNG") as MemoryStream)?.Length+"|"+pixels;
                 }catch(System.Runtime.InteropServices.ExternalException){Thread.Sleep(50);}
                 return "unreadable";
@@ -141,6 +142,7 @@ class BrowserCheck {
                 bool Whole()=>int.TryParse(Desktop.Title(h).Split('|')[1].Split(',')[^1],out int n) && n>=wanted.Length;
                 for(int i=0;i<40 && !(arrived=Whole() && Desktop.Title(h).Split('|')[^1].Replace("//","/").StartsWith(wanted[..Math.Min(400,wanted.Length)]));i++)await Task.Delay(100);
                 Console.WriteLine($"{(arrived?"OK    ":"FAILED")} {name}: {result} · field {source}, {found} ms, done {took} ms · page {(Desktop.Title(h).Replace(token,"") is var p && p.Length>70?p[..70]:p)} · clipboard kept: {Held()==held}");
+                if(Held()!=held)Console.WriteLine("Before: "+held.Replace("\n"," ")+"\nAfter:  "+Held().Replace("\n"," ")+" · "+string.Join(",",Clipboard.GetDataObject()?.GetFormats(false)??[]));
                 if(!arrived || Held()!=held)failed++;
                 await Task.Delay(5000);
             }
