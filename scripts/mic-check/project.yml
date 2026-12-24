@@ -1,0 +1,38 @@
+# Presses the real keyboard's microphone button in a simulator, beside the installed FlowVoice app.
+name: MicCheck
+options:
+  bundleIdPrefix: com.jugaltaneja
+targets:
+  MicHost:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Host.swift]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_BUNDLE_IDENTIFIER: com.jugaltaneja.michost
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        SWIFT_VERSION: "5.9"
+  MicCheckTests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [MicTests.swift]
+    dependencies:
+      - target: MicHost
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: true
+        SWIFT_VERSION: "5.9"
+        TEST_TARGET_NAME: MicHost
+schemes:
+  MicCheck:
+    build:
+      targets:
+        MicHost: all
+        MicCheckTests: [test]
+    test:
+      targets: [MicCheckTests]

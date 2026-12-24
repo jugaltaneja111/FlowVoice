@@ -1,0 +1,36 @@
+name: Keyboard microphone check
+on:
+  push:
+    branches: [claude/vigilant-cerf-oy4e14]
+    paths: [scripts/mic-check/**, .github/workflows/mic-check.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mic:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
+      - name: Press the microphone button
+        run: bash scripts/mic-check/run.sh pictures ${{ matrix.device }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mic-${{ matrix.device }}
+          path: pictures
