@@ -49,16 +49,17 @@ sealed class RestCloud : ICloud {
 sealed class WindowsSide(Store store,SyncCipher cipher,Func<Task> ready) : ISyncSide {
     // The rules files hold one entry a line, so a line break inside a snippet is stored as this mark.
     internal const char Break='␤';
-    static readonly Dictionary<string,string> keys=new(){["key/elevenlabs"]="key",["key/openai"]="OpenAIKey",["key/groq"]="GroqKey"};
+    static readonly Dictionary<string,string> keys=new(){["key/elevenlabs"]="key",["key/openai"]="OpenAIKey",["key/groq"]="GroqKey",["key/custom"]="CustomKey"};
     static readonly Dictionary<string,(string Name,string Default)> settings=new(){
         ["set/style"]=("mode","Natural"),["set/instructions"]=("instructions",""),["set/region"]=("region","Global"),["set/model"]=("scribe","scribe_v3"),
-        ["set/openaimodel"]=("OpenAIModel",CloudText.Default("OpenAI")),["set/groqmodel"]=("GroqModel",CloudText.Default("Groq")),
+        ["set/openaimodel"]=("OpenAIModel",CloudText.Default("OpenAI")),["set/groqmodel"]=("GroqModel",CloudText.Default("Groq")),["set/customurl"]=("CustomUrl",""),["set/custommodel"]=("CustomModel",""),
         ["set/fillers"]=("fillers","no"),["set/commands"]=("commands","no"),["set/englishletters"]=("roman","no"),["set/appstyles"]=("Style","")};
     static readonly long epoch=DateTime.UnixEpoch.Ticks;
     Dictionary<string,string> entries=[];   // account id to local key
 
     public long Version=>store.Version;
-    public string Kinds=>"key set dict snip note"+(store.Get("save","yes")=="yes"?" hist meet":"");
+    // The first word changes when new settings are added, so an updated PC reads the account again.
+    public string Kinds=>"v2 key set dict snip note"+(store.Get("save","yes")=="yes"?" hist meet":"");
     public bool Handles(string id)=>id.Split('/')[0] switch{"key"=>keys.ContainsKey(id),"set"=>settings.ContainsKey(id),var kind=>Kinds.Split(' ').Contains(kind)};
     public Task Ready()=>ready();
     public void Commit(Action changes)=>store.Together(changes);

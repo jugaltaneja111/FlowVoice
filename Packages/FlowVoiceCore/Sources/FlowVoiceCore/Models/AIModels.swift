@@ -199,6 +199,25 @@ public struct CloudEndpointConfig: Codable, Hashable, Sendable {
         }
     }
 
+    public static let customDefault = CloudEndpointConfig(baseURL: "", transcriptionModel: "", chatModel: "")
+
+    /// The part before /chat/completions. Nil when it is not an address that is safe to send a key to.
+    public static func address(_ typed: String) -> String? {
+        var text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        if !text.contains("://") { text = "https://" + text }
+        guard var parts = URLComponents(string: text), parts.scheme?.lowercased() == "https",
+              let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil else { return nil }
+        parts.query = nil
+        parts.fragment = nil
+        guard var url = parts.string else { return nil }
+        func trim() { while url.hasSuffix("/") { url.removeLast() } }
+        trim()
+        for end in ["/chat/completions", "/models"] where url.hasSuffix(end) { url.removeLast(end.count) }
+        trim()
+        return url
+    }
+
     public static let openAIDefault = CloudEndpointConfig(
         baseURL: "https://api.openai.com/v1",
         transcriptionModel: "gpt-4o-transcribe",

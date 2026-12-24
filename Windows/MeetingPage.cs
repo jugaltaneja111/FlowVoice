@@ -24,7 +24,7 @@ sealed partial class Program {
     string MeetingTerms(bool playback){
         string provider=MeetingSummary.Service(store);
         var lines=new List<string>{Route.Read(store).Cloud?"Audio goes to ElevenLabs for transcription."+(playback && store.Get("speakers","yes")=="yes"?" Your microphone and the PC audio are charged separately.":""):"Transcription stays on this PC."};
-        if(AutoSummary)lines.Add(provider=="Qwen"?"The summary is written on this PC.":"The transcript then goes to "+provider+" for a summary, which may be charged.");
+        if(AutoSummary)lines.Add(provider=="Qwen"?"The summary is written on this PC.":"The transcript then goes to "+CloudText.Name(store,provider)+" for a summary, which may be charged.");
         if(KeepRecordings)lines.Add("The recording is kept on this PC so you can play it back.");
         return string.Join(" ",lines);
     }
@@ -226,7 +226,7 @@ sealed partial class Program {
     void SummaryCard(string key,MeetingDetail d){
         string provider=MeetingSummary.Service(store);
         void Start(){
-            if(provider!="Qwen" && !Ask("Send the transcript to "+provider+"?","It writes the summary, key points and tasks. "+provider+" may charge you.","Write summary"))return;
+            if(provider!="Qwen" && !Ask("Send the transcript to "+CloudText.Name(store,provider)+"?","It writes the summary, key points and tasks. "+CloudText.Name(store,provider)+" may charge you.","Write summary"))return;
             Summarize(key);
         }
         FrameworkElement? side=null;

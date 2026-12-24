@@ -29,7 +29,7 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--check' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Desktop checks failed" }
+          if ($p.ExitCode -ne 0) { Get-Content check-error.txt, preview\check-error.txt -ErrorAction SilentlyContinue; throw "Desktop checks failed" }
       - name: Check a local Edge editor
         timeout-minutes: 3
         run: dotnet run --project Windows/Checks/Browser.csproj -c Release

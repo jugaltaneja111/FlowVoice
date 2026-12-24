@@ -109,7 +109,7 @@ public struct OpenAICompatibleClient: Sendable {
     public func complete(messages: [ChatMessage], temperature: Double = 0.2, whole: Bool = false) async throws -> String {
         var urlRequest = URLRequest(url: endpoint("chat/completions"))
         urlRequest.httpMethod = "POST"
-        urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        if !apiKey.isEmpty { urlRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization") }
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.timeoutInterval = 60
 
@@ -117,7 +117,7 @@ public struct OpenAICompatibleClient: Sendable {
             model: config.chatModel,
             temperature: Self.acceptsTemperature(config.chatModel) ? temperature : nil,
             messages: messages,
-            reasoning_effort: Self.effort(config.chatModel)
+            reasoning_effort: providerName == CloudProviderKind.custom.displayName ? nil : Self.effort(config.chatModel)
         )
         urlRequest.httpBody = try JSONEncoder().encode(payload)
 
@@ -127,7 +127,10 @@ public struct OpenAICompatibleClient: Sendable {
         if whole, let reason = decoded.choices.first?.finish_reason, reason != "stop" {
             throw FlowVoiceAIError.decodingFailed("The reply was cut short")
         }
-        guard let content = decoded.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines),
+        // Some models put their thinking in the answer.
+        guard let content = decoded.choices.first?.message.content?
+                .replacingOccurrences(of: #"^\s*<think>[\s\S]*?</think>"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
               !content.isEmpty else {
             throw FlowVoiceAIError.decodingFailed("Empty chat completion")
         }
@@ -137,6 +140,38 @@ public struct OpenAICompatibleClient: Sendable {
     /// OpenAI reasoning models refuse a request that sets a temperature.
     static func acceptsTemperature(_ model: String) -> Bool {
         model.lowercased().range(of: #"^(gpt-([5-9]|\d\d)|o\d)"#, options: .regularExpression) == nil
+    }
+
+    /// The models a service offers. Also tries /v1, which people often leave out.
+    public static func models(at typed: String, apiKey: String, session: URLSession = .shared) async throws -> (address: String, models: [String]) {
+        guard let base = CloudEndpointConfig.address(typed) else { throw FlowVoiceAIError.providerFailed("Enter an address that starts with https://.") }
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var status = 0
+        for address in base.hasSuffix("/v1") ? [base] : [base, base + "/v1"] {
+            guard let url = URL(string: address + "/models") else { continue }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 30
+            if !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+            let (data, response) = try await session.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let found = (200..<300).contains(code) ? modelNames(data) : []
+            if !found.isEmpty { return (address, found) }
+            if status == 0 { status = code }
+        }
+        throw FlowVoiceAIError.providerFailed(status == 401 || status == 403 ? "The service refused the key." :
+            "There is no model list at this address. Check it, or type the model name yourself.")
+    }
+    static func modelNames(_ data: Data) -> [String] {
+        let json = try? JSONSerialization.jsonObject(with: data)
+        let fields = json as? [String: Any]
+        let list = (json ?? []) as? [Any] ?? fields?["data"] as? [Any] ?? fields?["models"] as? [Any] ?? []
+        // Some services say what each model is for. Only the ones that write text are useful here.
+        let other: Set<String> = ["embedding", "decision", "image", "audio", "video", "rerank", "moderation", "transcribe"]
+        let names = list.compactMap { item -> String? in
+            guard let item = item as? [String: Any], !other.contains(item["type"] as? String ?? "") else { return nil }
+            return item["id"] as? String ?? item["name"] as? String
+        }
+        return Set(names.filter { !$0.isEmpty }).sorted { $0.lowercased() < $1.lowercased() }
     }
 
     /// These models think before answering. A little is enough here, and thinking counts towards the limits.

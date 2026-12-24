@@ -32,6 +32,23 @@ final class VoiceEditTests: XCTestCase {
         XCTAssertEqual(OpenAICompatibleClient.effort("openai/gpt-oss-120b"), "low")
         XCTAssertNil(OpenAICompatibleClient.effort("my-model"))
     }
+    func testCustomService() throws {
+        XCTAssertEqual(CloudEndpointConfig.address(" https://openrouter.ai/api/v1/ "), "https://openrouter.ai/api/v1")
+        XCTAssertEqual(CloudEndpointConfig.address("api.example.com/v1/chat/completions?x=1"), "https://api.example.com/v1")
+        for bad in ["", "http://a.b/v1", "https://me:pass@a.b", "not an address", "ftp://a.b"] { XCTAssertNil(CloudEndpointConfig.address(bad), bad) }
+        XCTAssertEqual(OpenAICompatibleClient.modelNames(Data(#"{"data":[{"id":"b"},{"id":"a","type":"chat"},{"id":"v","type":"embedding"}]}"#.utf8)), ["a", "b"])
+        XCTAssertEqual(OpenAICompatibleClient.modelNames(Data(#"[{"name":"q"}]"#.utf8)), ["q"])
+        XCTAssertEqual(OpenAICompatibleClient.modelNames(Data("<html>".utf8)), [])
+        var settings = FlowVoiceSettings.default
+        settings.cloudProvider = .custom
+        XCTAssertFalse(settings.cloudReady(key: "key"))
+        settings.custom.baseURL = "api.example.com/v1"
+        settings.custom.chatModel = "gpt-4o-mini"
+        XCTAssertTrue(settings.cloudReady(key: ""))
+        let read = try JSONDecoder().decode(FlowVoiceSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(read.activeCloudConfig.baseURL, "https://api.example.com/v1")
+        XCTAssertEqual(read.custom.chatModel, "gpt-4o-mini")
+    }
     func testEnglishLettersSetting() async {
         let words = [DictionaryEntryDTO(term: "Jugal", spokenForms: ["जुगल"]), DictionaryEntryDTO(term: "Kaal", spokenForms: ["kal"])]
         func write(_ mode: WritingMode, _ on: Bool) async -> String {

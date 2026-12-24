@@ -8,6 +8,10 @@ import FlowVoiceCore
     @Environment(\.dismiss) private var dismiss
     @State private var openAIKey = ""
     @State private var groqKey = ""
+    @State private var customKey = ""
+    @State private var customModels: [String] = []
+    @State private var customStatus = ""
+    @State private var isFetchingCustom = false
     @State private var elevenLabsKey = ""
     @State private var showLanguagePicker = false
     @State private var keyStatus = ""
@@ -48,7 +52,7 @@ import FlowVoiceCore
                             Text(savedKeyPresent ? "Key saved" : "Set up")
                         } label: { Label("ElevenLabs", systemImage: "waveform.circle") }
                     }
-                    NavigationLink { services } label: { Label("OpenAI & Groq", systemImage: "key") }
+                    NavigationLink { services } label: { Label("Text services", systemImage: "key") }
                 }
                 Section {
                     Picker(selection: $appearance) {
@@ -338,8 +342,33 @@ import FlowVoiceCore
             Section("Groq") {
                 endpointFields(title: "Groq", config: $model.settings.groq, key: $groqKey, account: KeychainAccount.groqAPIKey)
             }
+            Section {
+                TextField("Address, such as https://openrouter.ai/api/v1", text: $model.settings.custom.baseURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                SecureField("API key, if the service needs one", text: $customKey)
+                TextField("Model", text: $model.settings.custom.chatModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button(isFetchingCustom ? "Fetching…" : "Fetch models") { Task { await fetchCustomModels() } }
+                    .disabled(isFetchingCustom || model.settings.custom.baseURL.isEmpty)
+                if !customModels.isEmpty {
+                    Menu("Choose from \(customModels.count) models") {
+                        ForEach(customModels, id: \.self) { name in
+                            Button(name) { model.settings.custom.chatModel = name }
+                        }
+                    }
+                }
+                Button("Save custom key to Keychain") { saveKey(customKey, account: KeychainAccount.customAPIKey) }
+                if !customStatus.isEmpty { Text(customStatus).font(.footnote).foregroundStyle(FlowTheme.secondary) }
+            } header: {
+                Text("Custom")
+            } footer: {
+                Text("Any service that works like OpenAI’s. To use it, choose Custom in AI processing. Your text goes to this address.")
+            }
             if !keyStatus.isEmpty { Text(keyStatus) }
-        }.navigationTitle("OpenAI & Groq")
+        }.navigationTitle("Text services")
     }
 
     private var diagnostics: some View {
@@ -429,6 +458,7 @@ import FlowVoiceCore
     private func loadKeys() {
         openAIKey = (try? model.secrets.get(account: KeychainAccount.openAIAPIKey)) ?? ""
         groqKey = (try? model.secrets.get(account: KeychainAccount.groqAPIKey)) ?? ""
+        customKey = (try? model.secrets.get(account: KeychainAccount.customAPIKey)) ?? ""
         do {
             elevenLabsKey = try model.secrets.get(account: KeychainAccount.elevenLabsAPIKey) ?? ""
             savedKeyPresent = !elevenLabsKey.isEmpty
@@ -496,6 +526,22 @@ import FlowVoiceCore
                 : "Found \(ids.count) speech-to-text model\(ids.count == 1 ? "" : "s")."
         } catch {
             elevenLabsStatus = error.localizedDescription
+        }
+    }
+
+    private func fetchCustomModels() async {
+        let typed = model.settings.custom.baseURL
+        isFetchingCustom = true
+        defer { isFetchingCustom = false }
+        do {
+            let found = try await OpenAICompatibleClient.models(at: typed, apiKey: customKey)
+            guard typed == model.settings.custom.baseURL else { return }
+            model.settings.custom.baseURL = found.address
+            customModels = found.models
+            customStatus = "\(found.models.count) model\(found.models.count == 1 ? "" : "s") found."
+        } catch {
+            customModels = []
+            customStatus = error.localizedDescription
         }
     }
 
