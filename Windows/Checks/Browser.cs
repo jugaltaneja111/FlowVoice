@@ -41,7 +41,7 @@ class BrowserCheck {
         box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+1500;while(performance.now()<end);}});
         box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began)+' '+seen.join(' ');
           // Then an empty reply again, for a second paste into the same page.
-          setTimeout(()=>{seen=[];box.innerHTML='<div><br></div>';getSelection().collapse(box.firstChild,0);document.title=t+'-again';},3000);});
+          setTimeout(()=>{seen=[];box.innerHTML='<div><br></div>';getSelection().collapse(box.firstChild,0);document.title=t+'-again';},9000);});
         setTimeout(()=>{ready=true;document.title=t+'-ready';},1500);
         </script>
         """);
@@ -61,7 +61,7 @@ class BrowserCheck {
             Console.WriteLine("Trace: "+Desktop.Trace);
             if(!Desktop.Title(h).Contains("-pasted"))for(int late=1;late<=12;late++){await Task.Delay(1000);if(late%3==0 || Desktop.Title(h).Contains("-pasted")){Console.WriteLine($"Later {late} s: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));if(Desktop.Title(h).Contains("-pasted"))break;}}
             if(result!="Paste sent" || !Desktop.Title(h).Contains("-pasted") || Clipboard.GetText()!="Previous")return 16;
-            for(int i=0;i<40 && !Desktop.Title(h).Contains("-again");i++)await Task.Delay(200);
+            for(int i=0;i<75 && !Desktop.Title(h).Contains("-again");i++)await Task.Delay(200);
             await Task.Delay(1000);
             // As if the page had been in use for a while.
             Desktop.Woke=default;clock.Restart();
