@@ -33,13 +33,15 @@ class BrowserCheck {
         // A busy page that reads the clipboard late.
         let began=0,ready=false;
         // What reached the page, to explain a paste that never shows. Holds no text.
-        const seen=[];
+        let seen=[];
         const note=what=>{seen.push(what+'@'+Math.round(performance.now()));if(ready && !document.title.includes('-pasted'))document.title=t+'-ready '+seen.join(' ');};
         for(const name of ['keydown','keyup'])addEventListener(name,e=>note((name==='keydown'?'+':'-')+e.key+' late '+Math.round(performance.now()-e.timeStamp)),true);
         addEventListener('paste',e=>note('paste'+e.clipboardData.getData('text/plain').length+(e.clipboardData.types.join('/'))),true);
         for(const name of ['blur','focus'])addEventListener(name,()=>note(name));
         box.addEventListener('keydown',e=>{if(e.ctrlKey && e.key==='v'){began=performance.now();const end=performance.now()+1500;while(performance.now()<end);}});
-        box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began)+' '+seen.join(' ');});
+        box.addEventListener('input',()=>{if(box.innerText.includes('Please find'))document.title=t+'-pasted after '+Math.round(performance.now()-began)+' '+seen.join(' ');
+          // Then an empty reply again, for a second paste into the same page.
+          setTimeout(()=>{seen=[];box.innerHTML='<div><br></div>';getSelection().collapse(box.firstChild,0);document.title=t+'-again';},3000);});
         setTimeout(()=>{ready=true;document.title=t+'-ready';},1500);
         </script>
         """);
@@ -54,12 +56,18 @@ class BrowserCheck {
             Console.WriteLine($"{(field==null?"No field":"Field found")} after {clock.ElapsedMilliseconds} ms");
             if(field==null)return 15;
             Clipboard.SetText("Previous");
-            if(int.TryParse(Environment.GetEnvironmentVariable("FIRST_LOOK"),out int look))Desktop.FirstLook=look;
             string result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
             Console.WriteLine(result+" · page: "+Desktop.Title(h).Replace(token,"")+" · clipboard restored: "+(Clipboard.GetText()=="Previous"));
             Console.WriteLine("Trace: "+Desktop.Trace);
             if(!Desktop.Title(h).Contains("-pasted"))for(int late=1;late<=12;late++){await Task.Delay(1000);if(late%3==0 || Desktop.Title(h).Contains("-pasted")){Console.WriteLine($"Later {late} s: "+Desktop.Title(h).Replace(token,"")+" · field: "+(Desktop.Read(h,field)?.Replace("\n","|")??"unreadable"));if(Desktop.Title(h).Contains("-pasted"))break;}}
-            return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:16;
+            if(result!="Paste sent" || !Desktop.Title(h).Contains("-pasted") || Clipboard.GetText()!="Previous")return 16;
+            for(int i=0;i<40 && !Desktop.Title(h).Contains("-again");i++)await Task.Delay(200);
+            await Task.Delay(1000);
+            // As if the page had been in use for a while.
+            Desktop.Woke=default;clock.Restart();
+            result=await Desktop.Insert(h,field,"Please find attached",true,CancellationToken.None);
+            Console.WriteLine($"Second: {result} after {clock.ElapsedMilliseconds} ms · page: {Desktop.Title(h).Replace(token,"")}");
+            return result=="Paste sent" && Desktop.Title(h).Contains("-pasted") && Clipboard.GetText()=="Previous"?0:17;
         }finally{if(!proc.HasExited)proc.Kill(true);}
     }
     static async Task<int> Test(){
