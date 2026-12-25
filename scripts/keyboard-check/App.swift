@@ -150,7 +150,7 @@ final class App: UIResponder, UIApplicationDelegate {
         switch scene {
         case "swipe": swipe("meeting"); swipe("tomorrow", end: false)
         case "swiped": swipe("meeting"); swipe("theek")
-        case "pull": pull("T")
+        case "pull": keys.start(); pull("T")
         case "typing": type("meet tomorow")
         case "press": type("hi "); hold("t")
         case "press-top": type("hi "); hold("p")
