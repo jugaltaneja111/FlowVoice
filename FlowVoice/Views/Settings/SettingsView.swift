@@ -157,7 +157,7 @@ import FlowVoiceCore
                     settingsRow("Set language", subtitle: LanguageCatalog.language(for: model.settings.languageCode).name)
                 }
                 Toggle(isOn: $model.settings.quietModeDefault) {
-                    settingsLabel("Quiet / whisper mode", subtitle: "Use quieter capture by default")
+                    settingsLabel("Quiet / whisper mode", subtitle: "Makes quiet speech louder before it is transcribed")
                 }
             }
             OfflineModelSection()

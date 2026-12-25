@@ -76,6 +76,14 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func transcribe(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
+        guard request.quietMode, let louder = QuietSpeech.louder(request.audio.fileURL) else { return try await recognise(request) }
+        defer { try? FileManager.default.removeItem(at: louder) }
+        var request = request
+        request.audio = AudioPayload(fileURL: louder, mimeType: "audio/wav", durationSeconds: request.audio.durationSeconds)
+        return try await recognise(request)
+    }
+
+    private func recognise(_ request: TranscriptionRequest) async throws -> TranscriptionResult {
         let settings = currentSettings()
         let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
         let speech = SpeechEngineResolver.resolve(

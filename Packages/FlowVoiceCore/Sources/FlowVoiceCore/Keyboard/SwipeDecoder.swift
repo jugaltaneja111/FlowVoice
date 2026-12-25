@@ -104,11 +104,16 @@ public final class SwipeDecoder: Sendable {
             let centre = item.path.reduce(SIMD2<Float>(), +) / Float(Self.samples)
             var shape: Float = 0
             for i in 0..<Self.samples { shape += Self.squared(item.path[i] - centre, path[i] - middle) }
-            var score: Float = 0.952 * item.apart - 1.594 * shape / Float(Self.samples)
-            score += -2.089 * Self.squared(item.path[0], path[0]) - 0.918 * Self.squared(item.path[Self.samples - 1], path[Self.samples - 1])
-            score += -8.162 * Self.passing(smooth, item.letters)
-            score += -6.095 * abs(log((item.length + 0.7) / (length + 0.7))) + 2.283 * item.common
-            score += 0.324 * Float(item.letters.count) - 4.490 * item.apart.squareRoot()
+            // How far the swipe began and ended from the word's first and last letters.
+            let start = Self.distance(item.path[0], path[0]), end = Self.distance(item.path[Self.samples - 1], path[Self.samples - 1])
+            let passing = Self.passing(smooth, item.letters)
+            let farStart = max(0, start - 0.6), farEnd = max(0, end - 0.6)
+            var score: Float = 1.532 * item.apart - 1.745 * shape / Float(Self.samples) - 5.404 * item.apart.squareRoot()
+            score += -1.268 * start * start - 1.064 * start - 0.520 * farStart * farStart
+            score += -0.010 * end * end - 1.503 * end + 0.119 * farEnd * farEnd
+            score += -1.334 * passing - 7.441 * passing.squareRoot()
+            score += -5.844 * abs(log((item.length + 0.7) / (length + 0.7)))
+            score += 2.090 * item.common + 0.431 * Float(item.letters.count)
             return (item.word, score)
         }.sorted { $0.1 > $1.1 }
 

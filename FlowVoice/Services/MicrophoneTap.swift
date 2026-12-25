@@ -9,6 +9,12 @@ final class MicrophoneTap: @unchecked Sendable {
     private var engine: AVAudioEngine?
     private var file: RecordingFile?
     private var currentLevel: Float = 0
+    private var quiet = false
+    /// Shows the level of a whisper too.
+    var isQuiet: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return quiet }
+        set { lock.lock(); quiet = newValue; lock.unlock() }
+    }
 
     var level: Float { lock.lock(); defer { lock.unlock() }; return currentLevel }
     var isRunning: Bool { engine?.isRunning == true }
@@ -71,7 +77,7 @@ final class MicrophoneTap: @unchecked Sendable {
         for i in 0..<count { let value = Float(samples[i]) / 32768; energy += value * value }
         let decibels = 10 * log10(max(energy / Float(count), 1e-10))
         lock.lock()
-        currentLevel = max(0, min(1, (decibels + 50) / 50))
+        currentLevel = max(0, min(1, (decibels + (quiet ? 70 : 50)) / 50))
         lock.unlock()
     }
 }

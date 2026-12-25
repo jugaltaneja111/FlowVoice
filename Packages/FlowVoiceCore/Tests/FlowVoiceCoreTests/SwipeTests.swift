@@ -115,6 +115,52 @@ final class SwipeTests: XCTestCase {
         XCTAssertEqual(typed(slide(&pad, path("hello", pad.layout))), ["o"])
     }
 
+    /// A slow finger that has only reached the next letter: accents used to open here and end the word.
+    func testSlowSlideToANeighbourStaysAWord() {
+        for tablet in [false, true] {
+            for word in ["type", "try", "were", "report", "you", "assist", "opinion"] {
+                var pad = tablet ? pad(820, tablet: true) : pad()
+                let points = path(word, pad.layout)
+                var out = pad.down(1, points[0], 0)
+                XCTAssertEqual(out.contains(.hold(touch: 1, after: KeyPad.alternatesDelay)), !KeyboardLayout.alternates(String(word.first!)).isEmpty)
+                for (i, point) in points.enumerated().dropFirst() {
+                    let moved = pad.move(1, point, Double(i) * 0.12)
+                    XCTAssertFalse(moved.contains { if case .hold = $0 { return true } else { return false } }, word)
+                    // Every accent timer that could still be running.
+                    if i >= 4 { XCTAssertTrue(pad.held(1, key: pad.letter(under: 1), Double(i) * 0.12).isEmpty, word) }
+                    out += moved
+                }
+                XCTAssertNil(pad.choices)
+                out += pad.up(1, points.last!, 5)
+                XCTAssertEqual(swipes(out).count, 1, word)
+                XCTAssertTrue(typed(out).isEmpty, word)
+            }
+        }
+        var pad = pad()
+        let t = centre(pad.layout, "t"), y = centre(pad.layout, "y")
+        _ = pad.down(1, t, 0)
+        XCTAssertNil(pad.trail)
+        // A resting finger trembles a little and still gets its accents.
+        _ = pad.move(1, CGPoint(x: t.x + 3, y: t.y), 0.2)
+        XCTAssertEqual(pad.held(1, key: pad.letter(under: 1), 0.45), [.tick])
+        _ = pad.up(1, t, 0.5)
+        _ = pad.down(2, t, 1)
+        _ = pad.move(2, y, 1.2)
+        XCTAssertEqual(pad.trail?.count, 2)
+    }
+
+    /// Words with letters side by side, swiped from middle to middle.
+    func testNeighbouringLetters() {
+        let layout = layout(), keys = SwipeKeys(layout)!
+        for word in ["type", "types", "typing", "try", "trying", "were", "we", "tree", "report", "power", "out", "you", "your", "property", "opportunity", "were"] {
+            let stops = word.map { centre(layout, $0) }
+            var line = [stops[0]]
+            for (a, b) in zip(stops, stops.dropFirst()) where a != b { for i in 1...8 { let t = CGFloat(i) / 8; line.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) } }
+            let words = SwipeDecoder.shared.words(for: line, on: keys)
+            XCTAssertTrue(words.prefix(2).contains(word), "\(word): \(words)")
+        }
+    }
+
     func testCancelledWordTypesNothing() {
         var pad = pad()
         let points = path("hello", pad.layout)

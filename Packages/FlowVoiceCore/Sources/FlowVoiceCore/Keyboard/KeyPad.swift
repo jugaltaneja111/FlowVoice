@@ -148,9 +148,9 @@ public struct KeyPad: Sendable {
     }
     /// An iPad has two shift keys.
     private func indices(_ kind: KeyKind) -> [Int] { layout.keys.indices.filter { layout.keys[$0].kind == kind } }
-    /// The finger's way over the letters, while it writes a word.
+    /// The finger's way over the letters, from the second letter on.
     public var trail: [CGPoint]? {
-        for touch in touches { if let stroke = strokes[touch.id], stroke.isSwipe { return stroke.points } }
+        for touch in touches { if let stroke = strokes[touch.id], stroke.isSwipe || (swipes && !stroke.isPull && stroke.keys.count > 1) { return stroke.points } }
         return nil
     }
     /// The sign a letter shows on an iPad, and whether it is being pulled down.
@@ -210,6 +210,8 @@ public struct KeyPad: Sendable {
             if follow(id, key, point) { return [] }
             guard let next = layout.key(at: point), next != key, case .character(let value) = layout.keys[next].kind else { return [] }
             touches[at].role = .letter(next)
+            // With swipe typing, a finger on the next letter is on its way through a word.
+            if swipes, strokes[id] != nil { return [] }
             return KeyboardLayout.alternates(value).isEmpty ? [] : [.hold(touch: id, after: Self.alternatesDelay)]
         case .space(var gesture):
             let output = gesture.moved(to: point, time: time)
@@ -290,7 +292,7 @@ public struct KeyPad: Sendable {
         switch touches[at].role {
         case .letter(let current):
             // A finger that has moved on is writing, not waiting for accents.
-            guard current == key, choices == nil, strokes[id]?.isSwipe != true, strokes[id]?.isPull != true, let title = title(current), case .character(let value) = layout.keys[current].kind else { return [] }
+            guard current == key, choices == nil, !isMoving(id), strokes[id]?.isPull != true, let title = title(current), case .character(let value) = layout.keys[current].kind else { return [] }
             var options = KeyboardLayout.alternates(value).map(capital)
             guard !options.isEmpty else { return [] }
             options[0] = title
@@ -304,6 +306,11 @@ public struct KeyPad: Sendable {
             return track(output)
         default: return []
         }
+    }
+    /// A slow finger may still be on the first letter of a word when the accents are due.
+    private func isMoving(_ id: Int) -> Bool {
+        guard swipes, let stroke = strokes[id], let last = stroke.points.last else { return false }
+        return stroke.isSwipe || stroke.keys.count > 1 || hypot(last.x - stroke.points[0].x, last.y - stroke.points[0].y) > layout.letterWidth * 0.3
     }
     public func letter(under id: Int) -> Int? {
         guard let touch = touches.first(where: { $0.id == id }), case .letter(let key) = touch.role else { return nil }
@@ -356,9 +363,9 @@ public struct KeyPad: Sendable {
     private func isLetter(_ key: Int) -> Bool {
         if case .character(let value) = layout.keys[key].kind { return value.count == 1 && value.first!.isLetter } else { return false }
     }
-    /// Words of two neighbouring letters, such as "we": a fast slide from the middle of one key to the middle of the next.
+    /// Words of two neighbouring letters, such as "we": a slide from the middle of one key to the middle of the next.
     private mutating func quickSwipe(_ id: Int, _ key: Int, _ point: CGPoint, _ time: TimeInterval) -> [KeyEffect]? {
-        guard swipes, let stroke = strokes[id], !stroke.isSwipe, !stroke.isPull, stroke.keys.count == 2, time - stroke.start < 0.3,
+        guard swipes, let stroke = strokes[id], !stroke.isSwipe, !stroke.isPull, stroke.keys.count == 2, time - stroke.start < 0.6,
               let first = layout.key(at: stroke.points[0]), let last = layout.key(at: point), first != last, isLetter(first), isLetter(last) else { return nil }
         for (place, key) in [(stroke.points[0], first), (point, last)] {
             let frame = layout.keys[key].frame

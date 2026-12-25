@@ -78,6 +78,7 @@ final class BackgroundAudioSessionController: ObservableObject {
 
     // MARK: The keyboard's microphone
     func startListening(quietMode: Bool) throws {
+        tap.isQuiet = quietMode
         if isListening, tap.isRunning { heartbeat(); return }
         try configure(quietMode: quietMode)
         try tap.start()
@@ -181,7 +182,8 @@ final class BackgroundAudioSessionController: ObservableObject {
         var options: AVAudioSession.CategoryOptions = [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers]
         // Keeps music on newer AirPods at full quality while the microphone is open.
         if #available(iOS 26.0, *) { options.insert(.bluetoothHighQualityRecording) }
-        try session.setCategory(.playAndRecord, mode: quietMode ? .measurement : .default, options: options)
+        // Not `.measurement`: it turns off the processing that lifts a quiet voice.
+        try session.setCategory(.playAndRecord, mode: .default, options: options)
         if quietMode, session.isInputGainSettable { try? session.setInputGain(1.0) }
         try session.setActive(true)
     }
