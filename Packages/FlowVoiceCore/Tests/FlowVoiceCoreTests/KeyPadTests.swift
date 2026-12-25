@@ -47,14 +47,17 @@ final class KeyPadTests: XCTestCase {
                         let layout = KeyboardLayout(page: page, width: width, sizes: sizes, field: field, globe: globe, emoji: emoji)
                         for row in 0..<4 {
                             let keys = layout.keys.filter { abs($0.frame.minY - CGFloat(row) * (sizes.key + sizes.row)) < 1 }.sorted { $0.frame.minX < $1.frame.minX }
-                            if page != .letters || row != 1 {
-                                XCTAssertEqual(keys.first!.frame.minX, sizes.side, accuracy: 0.01)
-                                XCTAssertEqual(keys.last!.frame.maxX, width - sizes.side, accuracy: 0.01)
-                            }
+                            if row != 1 { XCTAssertEqual(keys.first!.frame.minX, sizes.side, accuracy: 0.01) }
+                            XCTAssertEqual(keys.last!.frame.maxX, width - sizes.side, accuracy: 0.01)
+                            for key in keys { XCTAssertGreaterThan(key.frame.width, 44) }
                             for (a, b) in zip(keys, keys.dropFirst()) { XCTAssertEqual(b.frame.minX - a.frame.maxX, sizes.gap, accuracy: 0.01) }
                         }
                         XCTAssertGreaterThan(layout.keys.first { $0.kind == .space }!.frame.width, width * 0.2)
                         XCTAssertEqual(layout.keys.filter { $0.kind == .dismiss }.count, 1)
+                        // As on Apple's keyboard, delete ends the first row and return the second.
+                        XCTAssertEqual(layout.keys[layout.key(at: CGPoint(x: width, y: 5))!].kind, .delete)
+                        XCTAssertEqual(layout.keys[layout.key(at: CGPoint(x: width, y: sizes.key + sizes.row + 5))!].kind, .enter)
+                        XCTAssertEqual(layout.keys.filter { $0.kind == .enter }.count, 1)
                     }
                 }
             }

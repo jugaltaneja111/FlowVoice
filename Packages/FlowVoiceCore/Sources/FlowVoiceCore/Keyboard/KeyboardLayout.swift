@@ -24,7 +24,7 @@ public struct KeyboardSizes: Equatable, Sendable {
     /// An iPad's floating keyboard is as narrow as a phone's and uses the phone's keys.
     public static func fitting(width: CGFloat, tablet: Bool) -> KeyboardSizes {
         guard tablet, width >= 500 else { return fitting(width: width, landscape: width >= 500) }
-        let key: CGFloat = width < 800 ? 44 : width < 1000 ? 48 : 54
+        let key: CGFloat = width < 800 ? 50 : width < 1000 ? 54 : 58
         return KeyboardSizes(side: 6, gap: width < 1000 ? 6 : 8, key: key, row: width < 1000 ? 9 : 10, bottom: 8, header: 58, tablet: true)
     }
 
@@ -49,9 +49,15 @@ public struct KeyboardLayout: Equatable, Sendable {
         let emoji = emoji && field != .email && field != .url
         self.page = page
         let gap = sizes.gap, side = sizes.side, pitch = sizes.key + sizes.row
+        rowHeight = pitch
+        if sizes.tablet {
+            let unit = (width - 2 * side - 10 * gap) / 11
+            letterWidth = unit
+            keys = Self.tablet(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe, emoji: emoji, currency: currency)
+            return
+        }
         let unit = max(1, (width - 2 * side - 9 * gap) / 10)
         letterWidth = unit
-        rowHeight = pitch
         var keys: [KeyboardKey] = []
         func rect(_ x: CGFloat, _ row: Int, _ w: CGFloat) -> CGRect { CGRect(x: x, y: CGFloat(row) * pitch, width: w, height: sizes.key) }
         func centred(_ titles: [String], _ row: Int, _ w: CGFloat) {
@@ -59,8 +65,7 @@ public struct KeyboardLayout: Equatable, Sendable {
             for title in titles { keys.append(KeyboardKey(kind: .character(title), frame: rect(x, row, w))); x += w + gap }
         }
         func split(_ text: String) -> [String] { text.map(String.init) }
-        // On an iPad shift and delete reach the letters, so the row has even gaps.
-        let edge = sizes.tablet ? unit * 1.5 + gap / 2 : unit * 1.35
+        let edge = unit * 1.35
         switch page {
         case .letters:
             centred(split("qwertyuiop"), 0, unit)
@@ -73,16 +78,11 @@ public struct KeyboardLayout: Equatable, Sendable {
             centred(first ? split("1234567890") : split("[]{}#%^*+="), 0, unit)
             centred(first ? ["-", "/", ":", ";", "(", ")", currency, "&", "@", "\""] : ["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"], 1, unit)
             keys.append(KeyboardKey(kind: .page(first ? .symbols : .numbers), frame: rect(side, 2, edge)))
-            let space = width - 2 * side - 2 * edge - 2 * (sizes.tablet ? gap : gap + unit * 0.35)
+            let space = width - 2 * side - 2 * edge - 2 * (gap + unit * 0.35)
             centred([".", ",", "?", "!", "'"], 2, (space - 4 * gap) / 5)
         }
         keys.append(KeyboardKey(kind: .delete, frame: rect(width - side - edge, 2, edge)))
 
-        if sizes.tablet {
-            keys += Self.tabletBottom(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe, emoji: emoji).map { KeyboardKey(kind: $0.0, frame: rect($0.1, 3, $0.2)) }
-            self.keys = keys
-            return
-        }
         let wide = unit * 2.5 + gap * 1.5
         var x = side
         let small = (wide - gap) / 2
@@ -109,24 +109,65 @@ public struct KeyboardLayout: Equatable, Sendable {
         self.keys = keys
     }
 
-    /// The kind, left edge and width of each key.
-    private static func tabletBottom(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool, emoji: Bool) -> [(KeyKind, CGFloat, CGFloat)] {
-        let extra: [String]
+    /// Apple's rows on an iPad: delete and return end the letter rows, and there is a shift on both sides.
+    private static func tablet(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField,
+                               globe: Bool, emoji: Bool, currency: String) -> [KeyboardKey] {
+        var keys: [KeyboardKey] = []
+        /// The last key fills what is left of the row, unless another is named.
+        func row(_ number: Int, from start: CGFloat = 0, _ kinds: [(KeyKind, CGFloat)], filling: KeyKind? = nil) {
+            let fill = kinds.firstIndex { $0.0 == filling } ?? kinds.count - 1
+            let others = kinds.indices.filter { $0 != fill }.reduce(CGFloat(0)) { $0 + kinds[$1].1 }
+            let rest = width - 2 * sizes.side - start - others - CGFloat(kinds.count - 1) * sizes.gap
+            var x = sizes.side + start
+            for (index, kind) in kinds.enumerated() {
+                let wide = index == fill ? rest : kind.1
+                keys.append(KeyboardKey(kind: kind.0, frame: CGRect(x: x, y: CGFloat(number) * (sizes.key + sizes.row), width: wide, height: sizes.key)))
+                x += wide + sizes.gap
+            }
+        }
+        func letters(_ titles: [String]) -> [(KeyKind, CGFloat)] { titles.map { (.character($0), unit) } }
+        func split(_ text: String) -> [String] { text.map(String.init) }
+        let marks: [String]
         switch field {
-        case .text: extra = []
-        case .email: extra = ["@", "."]
-        case .url: extra = [".", "/", ".com"]
-        case .search: extra = ["."]
+        case .email: marks = ["@", "."]
+        case .url: marks = ["/", "."]
+        default: marks = [",", "."]
         }
-        let left: [(KeyKind, CGFloat)] = [(.page(page == .letters ? .numbers : .letters), unit * 1.25)] + (globe ? [(.globe, unit * 0.75)] : []) + (emoji ? [(.emoji, unit * 0.75)] : [])
-        let right: [(KeyKind, CGFloat)] = extra.map { (.character($0), unit * 0.75) } + [(.enter, unit * 1.5 + sizes.gap / 2), (.dismiss, unit)]
-        let taken = (left + right).reduce(CGFloat(0)) { $0 + $1.1 + sizes.gap }
-        var x = sizes.side
-        return (left + [(.space, width - 2 * sizes.side - taken)] + right).map { key in
-            defer { x += key.1 + sizes.gap }
-            return (key.0, x, key.1)
+        switch page {
+        case .letters:
+            row(0, letters(split("qwertyuiop")) + [(.delete, unit)])
+            row(1, from: unit / 2, letters(split("asdfghjkl")) + [(.enter, unit)])
+            row(2, [(.shift, unit)] + letters(split("zxcvbnm") + marks) + [(.shift, unit)])
+        case .numbers:
+            row(0, letters(split("1234567890")) + [(.delete, unit)])
+            row(1, from: unit / 2, letters(["@", "#", currency, "&", "*", "(", ")", "'", "\""]) + [(.enter, unit)])
+            row(2, [(.page(.symbols), unit)] + letters(split("%-/;:,.?!")) + [(.page(.symbols), unit)])
+        case .symbols:
+            row(0, letters(split("[]{}#%^*+=")) + [(.delete, unit)])
+            row(1, from: unit / 2, letters(split("_\\|~<>€£¥")) + [(.enter, unit)])
+            row(2, [(.page(.numbers), unit)] + letters(split("§•°…,.?!'")) + [(.page(.numbers), unit)])
         }
+        let other = KeyKind.page(page == .letters ? .numbers : .letters)
+        var bottom: [(KeyKind, CGFloat)] = [(other, unit)]
+        if globe { bottom.append((.globe, unit)) }
+        if emoji { bottom.append((.emoji, unit)) }
+        bottom.append((.space, 0))
+        if field == .url { bottom.append((.character(".com"), unit)) }
+        bottom.append((other, unit * 1.5 + sizes.gap / 2))
+        bottom.append((.dismiss, unit))
+        row(3, bottom, filling: .space)
+        return keys
     }
+
+    /// On an iPad, pulling a letter down types the small sign above it.
+    public static func pulled(_ key: String, currency: String = "$") -> String? {
+        if key == "d" { return currency }
+        return pulls[key]
+    }
+    private static let pulls: [String: String] = {
+        let letters = "qwertyuiopasfghjklzxcvbnm,.", signs = "1234567890@#&*()'\"%-+=/;:!?"
+        return Dictionary(uniqueKeysWithValues: zip(letters, signs).map { (String($0), String($1)) })
+    }()
 
     /// The nearest key of the nearest row, so no gap or margin is dead.
     public func key(at point: CGPoint) -> Int? {

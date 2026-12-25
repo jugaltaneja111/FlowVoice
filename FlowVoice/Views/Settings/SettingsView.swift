@@ -24,6 +24,7 @@ import FlowVoiceCore
     @AppStorage(KeyboardHistoryInbox.disabledKey, store: AppGroupConstants.sharedDefaults) private var historyDisabled = false
     @AppStorage("keyboard.suggestions", store: AppGroupConstants.sharedDefaults) private var suggestions = true
     @AppStorage("keyboard.autocorrect", store: AppGroupConstants.sharedDefaults) private var autocorrect = true
+    @AppStorage("keyboard.swipe", store: AppGroupConstants.sharedDefaults) private var swipe = true
     @AppStorage("keyboard.haptics", store: AppGroupConstants.sharedDefaults) private var haptics = false
     @State private var loaded = false
     @State private var savedKeyPresent = false
@@ -248,10 +249,13 @@ import FlowVoiceCore
                      ? "The first time, the keyboard’s microphone button opens FlowVoice for a moment to turn the microphone on, then returns to your app. If it does not return, go back yourself and keep talking. FlowVoice stays ready for the time above after each dictation, so the next ones start in the keyboard. You can also turn the microphone on or off with the switch at the top of FlowVoice. iOS shows an orange dot while the microphone is ready. Nothing is kept between dictations."
                      : "The keyboard records by itself. iOS pauses it when the screen turns off; what you said so far is kept.")
             }
-            Section("Typing") {
+            Section {
                 Toggle("Word suggestions", isOn: $suggestions)
                 Toggle("Auto-correction", isOn: $autocorrect)
+                Toggle("Swipe typing", isOn: $swipe)
                 Toggle("Vibrate on key press", isOn: $haptics)
+            } header: { Text("Typing") } footer: {
+                Text("Swipe typing: slide a finger over the letters of a word without lifting it. It knows English and Hindi in English letters. Delete removes the whole word if it is wrong. On an iPad, pull a letter down to type the small sign on it.")
             }
             Section("Keyboard setup") {
                 Text("1. Settings → General → Keyboard → Keyboards → Add New Keyboard → FlowVoice.\n2. Enable Allow Full Access.\n3. Switch with the globe key and tap the microphone.")
