@@ -957,6 +957,16 @@ final class KeyboardViewController: UIInputViewController {
         let url = AppGroupConstants.dictateURL
         KeyboardHost.read()
         HostProcess.set(HostProcess.number(of: self, "_hostProcessIdentifier"))
+        // Once only: a second request could bring FlowVoice back after it has returned here.
+        if KeyboardURLOpener.openViaResponderChain(url, from: self) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                guard let self, self.isOpeningApp, self.isVisible, AppOpening.endedKeyboard else { return }
+                self.openContainerAppAnotherWay(url)
+            }
+        } else { openContainerAppAnotherWay(url) }
+    }
+
+    private func openContainerAppAnotherWay(_ url: URL) {
         urlOpener.open(url, extensionContext: extensionContext) { [weak self] success in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -965,9 +975,6 @@ final class KeyboardViewController: UIInputViewController {
                     if self.isOpeningApp { self.launchTimedOut() } else { self.failLaunch() }
                 }
             }
-        }
-        if !KeyboardURLOpener.openViaResponderChain(url, from: self) {
-            // The SwiftUI opener is asynchronous; timeout handles a silent failure.
         }
     }
 }

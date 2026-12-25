@@ -136,7 +136,9 @@ final class MicTests: XCTestCase {
             sleep(2)
             var alone = false
             for _ in 0..<26 where !alone {
-                alone = host.state == .runningForeground && flow.state != .runningForeground
+                // The states XCTest gives can be old. A key on the screen is not.
+                let listening = host.staticTexts["Listening"].firstMatch
+                alone = listening.exists && listening.isHittable
                 if !alone { Thread.sleep(forTimeInterval: 0.5) }
             }
             print("MIC 0: round \(round) returned by itself=\(alone)")

@@ -63,7 +63,16 @@ final class ReturnToApp: NSObject, ObservableObject {
             if UIApplication.shared.applicationState == .background { return }
         }
         log.notice("App known: \(target != nil), observing: \(self.keyboards != nil), state: \(UIApplication.shared.applicationState.rawValue)")
-        if let target, open(bundle: target), await left() { return }
+        if let target {
+            // iOS can refuse while FlowVoice is still coming to the front.
+            for attempt in 0..<4 {
+                if attempt > 0 { try? await Task.sleep(nanoseconds: 400_000_000) }
+                if UIApplication.shared.applicationState == .background { return log.notice("Returned") }
+                let accepted = await Self.open(bundle: target)
+                log.notice("Asked iOS for the app: \(accepted)")
+                if accepted, await left() { return }
+            }
+        }
         if let link = target.flatMap({ Self.links[$0.lowercased()] }).flatMap(URL.init(string:)) {
             let accepted = await UIApplication.shared.open(link)
             log.notice("Asked with a link: \(accepted)")
@@ -82,14 +91,20 @@ final class ReturnToApp: NSObject, ObservableObject {
     }
 
     /// Brings an app to the front as it was left, without a link that could start something new in it.
-    private func open(bundle: String) -> Bool {
+    /// iOS answers only once FlowVoice has finished opening, which needs the main thread: asking from there would
+    /// make both wait for each other, for ten seconds, and then fail.
+    private nonisolated static func open(bundle: String) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInteractive).async { done.resume(returning: request(bundle)) }
+        }
+    }
+
+    private nonisolated static func request(_ bundle: String) -> Bool {
         let shared = NSSelectorFromString("defaultWorkspace"), open = NSSelectorFromString("openApplicationWithBundleID:")
         guard let type = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type, type.responds(to: shared),
               let workspace = type.perform(shared)?.takeUnretainedValue() as? NSObject, workspace.responds(to: open) else { return false }
         typealias Open = @convention(c) (NSObject, Selector, NSString) -> Bool
-        let accepted = unsafeBitCast(workspace.method(for: open), to: Open.self)(workspace, open, bundle as NSString)
-        log.notice("Asked iOS for the app: \(accepted)")
-        return accepted
+        return unsafeBitCast(workspace.method(for: open), to: Open.self)(workspace, open, bundle as NSString)
     }
 
     // Only links that show an app as it was left. Claude's opens a new chat and Safari's a new search.
