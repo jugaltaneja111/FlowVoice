@@ -668,6 +668,59 @@ public enum AppOpening {
     }
 }
 
+/// Which app the keyboard is in. The keyboard only knows the number of that app's process, and FlowVoice
+/// sometimes learns the app that a number belongs to.
+public enum HostProcess {
+    private static let current = "keyboard.hostProcess", known = "keyboard.hostApps", started = "keyboard.hostAppsStarted"
+    private static let limit = 40
+
+    /// Called by the keyboard before it opens FlowVoice. Nil when iOS did not say, so an old number is never used.
+    public static func set(_ process: Int32?, defaults: UserDefaults = AppGroupConstants.sharedDefaults) {
+        if let process, process > 0 { defaults.set(Int(process), forKey: current) } else { defaults.removeObject(forKey: current) }
+    }
+
+    public static func remember(_ app: String, process: Int32, defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil) {
+        guard process > 0, !app.isEmpty, let start = start ?? deviceStart else { return }
+        var list = entries(defaults, start: start).filter { $0["app"] as? String != app && $0["process"] as? Int != Int(process) }
+        list.append(["app": app, "process": Int(process)])
+        defaults.set(Array(list.suffix(limit)), forKey: known)
+        defaults.set(start, forKey: started)
+    }
+
+    public static var app: String? { app() }
+    public static func app(defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil) -> String? {
+        guard let process = defaults.object(forKey: current) as? Int, let start = start ?? deviceStart else { return nil }
+        return entries(defaults, start: start).last { $0["process"] as? Int == process }?["app"] as? String
+    }
+
+    /// iOS gives out the numbers again after a restart.
+    private static func entries(_ defaults: UserDefaults, start: Double) -> [[String: Any]] {
+        guard let saved = defaults.object(forKey: started) as? Double, abs(saved - start) < 60 else { return [] }
+        return defaults.array(forKey: known) as? [[String: Any]] ?? []
+    }
+
+    private static var deviceStart: Double? {
+        #if canImport(Darwin)
+        var time = timeval(), size = MemoryLayout<timeval>.stride
+        guard sysctlbyname("kern.boottime", &time, &size, nil, 0) == 0, time.tv_sec > 0 else { return nil }
+        return Double(time.tv_sec)
+        #else
+        return nil
+        #endif
+    }
+
+    #if canImport(ObjectiveC)
+    /// Reads a number that UIKit keeps privately. Nil when this version of iOS has no such method.
+    public static func number(of object: NSObject, _ name: String) -> Int32? {
+        let selector = NSSelectorFromString(name)
+        guard object.responds(to: selector) else { return nil }
+        typealias Read = @convention(c) (NSObject, Selector) -> Int32
+        let value = unsafeBitCast(object.method(for: selector), to: Read.self)(object, selector)
+        return value > 0 ? value : nil
+    }
+    #endif
+}
+
 public enum DarwinNotifier {
     public static func post(_ name: String) {
         #if canImport(Darwin)

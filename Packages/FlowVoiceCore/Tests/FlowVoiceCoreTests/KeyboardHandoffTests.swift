@@ -83,4 +83,23 @@ final class KeyboardHandoffTests: XCTestCase {
         AppOpening.end(defaults: defaults)
         XCTAssertFalse(AppOpening.endedKeyboard(defaults: defaults, build: "32"))
     }
+
+    func testKeyboardAppIsRememberedByItsProcess() throws {
+        let name = "host-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        HostProcess.set(500, defaults: defaults)
+        XCTAssertNil(HostProcess.app(defaults: defaults, start: 1000))
+        HostProcess.remember("chat", process: 500, defaults: defaults, start: 1000)
+        HostProcess.remember("mail", process: 600, defaults: defaults, start: 1000)
+        XCTAssertEqual(HostProcess.app(defaults: defaults, start: 1001), "chat")
+        XCTAssertNil(HostProcess.app(defaults: defaults, start: 9000), "Numbers are given out again after a restart")
+        HostProcess.remember("chat", process: 700, defaults: defaults, start: 1000)
+        XCTAssertNil(HostProcess.app(defaults: defaults, start: 1000), "The app started again")
+        HostProcess.remember("notes", process: 700, defaults: defaults, start: 1000)
+        HostProcess.set(700, defaults: defaults)
+        XCTAssertEqual(HostProcess.app(defaults: defaults, start: 1000), "notes", "The number belongs to the newer app")
+        HostProcess.set(nil, defaults: defaults)
+        XCTAssertNil(HostProcess.app(defaults: defaults, start: 1000), "An old number is not used")
+    }
 }

@@ -1,10 +1,12 @@
 import UIKit
 import OSLog
+import FlowVoiceCore
 
 /// Goes back to the app that the keyboard was used in, once FlowVoice records.
 ///
 /// iOS has no public way to do this. UIKit tells an app which app its keyboard came from, in
-/// `_UIRemoteKeyboards.currentState`, for a moment after launch, so it is observed rather than read.
+/// `_UIRemoteKeyboards.currentState`, once, as that app's keyboard closes. FlowVoice can start too late for it, so the app is remembered with
+/// the number of its process, which the keyboard always knows.
 /// Every step is checked: when iOS changes one, the person goes back by hand as before.
 /// Observing the state, and the links below, are adapted from OpenWhispr (MIT).
 @MainActor
@@ -29,17 +31,18 @@ final class ReturnToApp: NSObject {
     nonisolated override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?,
                                            context: UnsafeMutableRawPointer?) {
         let source = NSSelectorFromString("sourceBundleIdentifier")
-        ReturnDiagnostics.saw(change)
         guard let state = change?[.newKey] as? NSObject, state.responds(to: source),
               let bundle = state.perform(source)?.takeUnretainedValue() as? String else { return }
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.saw(bundle) } }
+        let process = HostProcess.number(of: state, "processIdentifier")
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.saw(bundle, process: process) } }
     }
 
-    private func saw(_ bundle: String) {
+    private func saw(_ bundle: String, process: Int32?) {
         let own = Bundle.main.bundleIdentifier ?? ""
         guard !bundle.isEmpty, bundle != own, !bundle.hasPrefix(own + ".") else { return }
         seen = (bundle, Date())
-        log.notice("The keyboard was used in another app")
+        if let process { HostProcess.remember(bundle, process: process) }
+        log.notice("The keyboard was used in another app, process known: \(process != nil)")
     }
 
     /// `opened` is when the keyboard opened FlowVoice. An app seen long before that is not the one.
@@ -47,21 +50,11 @@ final class ReturnToApp: NSObject {
         guard !returning else { return }
         returning = true
         defer { returning = false }
-        let scene = UIApplication.shared.connectedScenes.first
-        ReturnDiagnostics.dump(UIApplication.shared, "app")
-        if let scene = scene as? UIWindowScene {
-            ReturnDiagnostics.dump(scene, "scene"); ReturnDiagnostics.dump(scene.session, "session")
-            if let bar = scene.statusBarManager { ReturnDiagnostics.dump(bar, "bar") }
-            for key in ["_FBSScene", "_effectiveSettings", "_effectiveUISettings"] where scene.responds(to: NSSelectorFromString(key)) {
-                if let value = scene.perform(NSSelectorFromString(key))?.takeUnretainedValue() as? NSObject {
-                    ReturnDiagnostics.dump(value, key); ReturnDiagnostics.say("\(key) = \(value)")
-                }
-            }
-        }
-        var target: String?
+        var target = HostProcess.app
+        if target != nil { log.notice("The app was remembered") }
         // Usually known within a second, later when the app had to start first.
-        for _ in 0..<100 {
-            if let seen, seen.at > opened.addingTimeInterval(-5) { target = seen.bundle; break }
+        for _ in 0..<100 where target == nil {
+            if let seen, seen.at > opened.addingTimeInterval(-5) { target = seen.bundle; continue }
             try? await Task.sleep(nanoseconds: 50_000_000)
             // The person may have gone back already.
             if UIApplication.shared.applicationState == .background { return }
@@ -73,7 +66,6 @@ final class ReturnToApp: NSObject {
             log.notice("Asked with a link: \(accepted)")
             if accepted, await left() { return }
         }
-        if followBackLink(), await left() { return }
         log.notice("Stayed in FlowVoice")
     }
 
@@ -83,22 +75,6 @@ final class ReturnToApp: NSObject {
             if UIApplication.shared.applicationState != .active { log.notice("Returned"); return true }
         }
         return false
-    }
-
-    /// The small link to the previous app that iOS shows at the top left.
-    private func followBackLink() -> Bool {
-        let list = NSSelectorFromString("destinations"), send = NSSelectorFromString("sendResponseForDestination:")
-        guard let variable = class_getInstanceVariable(UIApplication.self, "_systemNavigationAction"),
-              let action = object_getIvar(UIApplication.shared, variable) as? NSObject,
-              action.responds(to: list), action.responds(to: send),
-              let destination = (action.perform(list)?.takeUnretainedValue() as? [NSNumber])?.first else {
-            log.notice("No link back")
-            return false
-        }
-        typealias Send = @convention(c) (NSObject, Selector, UInt) -> Bool
-        let accepted = unsafeBitCast(action.method(for: send), to: Send.self)(action, send, destination.uintValue)
-        log.notice("Used the link back: \(accepted)")
-        return accepted
     }
 
     /// Brings an app to the front as it was left, without a link that could start something new in it.

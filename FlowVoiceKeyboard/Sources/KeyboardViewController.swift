@@ -38,6 +38,7 @@ final class KeyboardViewController: UIInputViewController {
     private var editTarget: String?
     /// The app was asked to open and this keyboard is still on screen, so it may not have opened.
     private var isOpeningApp = false
+    private var openingSince: Date?
     private var isVisible = false
     private var ticks = 0
     private var lastTheme: KeyboardTheme?
@@ -351,6 +352,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// The app did not start recording in time.
     private func launchTimedOut() {
+        // It did open, and may be about to return here: a second recording would get in its way.
+        if let openingSince, !AppOpening.endedKeyboard, Date().timeIntervalSince(openingSince) < 12 { return }
+        openingSince = nil
         if isOpeningApp, isVisible {
             isOpeningApp = false
             AppOpening.end()
@@ -483,6 +487,7 @@ final class KeyboardViewController: UIInputViewController {
                 store.saveSnapshot(result.snapshot)
                 snapshot = result.snapshot
                 isOpeningApp = true
+                openingSince = Date()
                 refreshUI()
                 AppOpening.begin()
                 openContainerApp()
@@ -947,9 +952,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func openContainerApp() {
         let url = AppGroupConstants.dictateURL
-        ReturnDiagnostics.dump(self, "keyboard")
-        if let parent { ReturnDiagnostics.dump(parent, "parent") }
-        if let extensionContext { ReturnDiagnostics.dump(extensionContext, "context") }
+        HostProcess.set(HostProcess.number(of: self, "_hostProcessIdentifier"))
         urlOpener.open(url, extensionContext: extensionContext) { [weak self] success in
             DispatchQueue.main.async {
                 guard let self else { return }
