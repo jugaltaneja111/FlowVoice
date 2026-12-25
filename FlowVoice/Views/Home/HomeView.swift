@@ -52,7 +52,7 @@ struct HomeView: View {
                 }
                 // On a wide iPad the tabs share this bar, and iOS would hide the microphone switch.
                 if width == .regular {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Button("Dictation insights", systemImage: "chart.bar") { showInsights = true }
                             Button(showPad ? "Hide pad" : "Show pad", systemImage: showPad ? "rectangle.compress.vertical" : "square.and.pencil") { showPad.toggle() }
@@ -241,7 +241,7 @@ struct HomeView: View {
                 HStack {
                     Text(record.createdAt.formatted(date: .omitted, time: .shortened))
                     Text("·")
-                    Text("\(record.wordCount) words")
+                    Text("\(record.wordCount) \(record.wordCount == 1 ? "word" : "words")")
                     Spacer()
                     Button {
                         UIPasteboard.general.string = content

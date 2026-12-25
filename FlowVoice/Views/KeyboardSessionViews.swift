@@ -4,6 +4,7 @@ import FlowVoiceCore
 /// Shown when the keyboard has opened the app to record.
 struct KeyboardRecordingScreen: View {
     @ObservedObject var audio: BackgroundAudioSessionController
+    @ObservedObject private var back = ReturnToApp.shared
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
@@ -24,6 +25,9 @@ struct KeyboardRecordingScreen: View {
                 Text("Listening").font(.largeTitle.bold())
                 Text("Keep talking. If FlowVoice stays open, go back to the app you were in. Tap ✓ on the keyboard to insert the text.\n\nRecording continues if the screen turns off.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                if let problem = back.problem {
+                    Text(problem).font(.footnote).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                }
                 Spacer()
                 HStack(spacing: 12) {
                     Button("Cancel", role: .cancel) { model.cancelKeyboardDictation() }

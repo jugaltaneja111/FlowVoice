@@ -1,7 +1,8 @@
-## iPhone and iPad 2.5.2 (35)
+## iPhone and iPad 2.5.2 (36)
 
 - **Back to your app by itself.** When the keyboard's microphone button opens FlowVoice, it now starts recording and tries to return to the app you were in. If FlowVoice stays open, go back yourself and keep talking.
 - **Right colours after returning.** The keyboard no longer stays light in a dark app.
+- **No more "[Laughs]".** Sounds that are not words are left out of ElevenLabs dictations.
 - **A microphone switch.** Turn the keyboard's microphone on or off at the top right of FlowVoice. It replaces the strip across the top. While it is on, the keyboard records without opening FlowVoice.
 - **Dictating on iPad works again.** Pressing the microphone could close the FlowVoice keyboard and bring back Apple's. If FlowVoice cannot open to record, the keyboard now records by itself.
 

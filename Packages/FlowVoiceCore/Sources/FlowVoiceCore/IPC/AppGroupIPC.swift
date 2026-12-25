@@ -679,18 +679,21 @@ public enum HostProcess {
         if let process, process > 0 { defaults.set(Int(process), forKey: current) } else { defaults.removeObject(forKey: current) }
     }
 
-    public static func remember(_ app: String, process: Int32, defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil) {
+    public static func remember(_ app: String, process: Int32, defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil, now: Date = Date()) {
         guard process > 0, !app.isEmpty, let start = start ?? deviceStart else { return }
         var list = entries(defaults, start: start).filter { $0["app"] as? String != app && $0["process"] as? Int != Int(process) }
-        list.append(["app": app, "process": Int(process)])
+        list.append(["app": app, "process": Int(process), "at": now.timeIntervalSince1970])
         defaults.set(Array(list.suffix(limit)), forKey: known)
         defaults.set(start, forKey: started)
     }
 
     public static var app: String? { app() }
-    public static func app(defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil) -> String? {
+    public static func app(defaults: UserDefaults = AppGroupConstants.sharedDefaults, start: Double? = nil, now: Date = Date()) -> String? {
         guard let process = defaults.object(forKey: current) as? Int, let start = start ?? deviceStart else { return nil }
-        return entries(defaults, start: start).last { $0["process"] as? Int == process }?["app"] as? String
+        return entries(defaults, start: start).last {
+            // Within a day the same number is still the same app.
+            $0["process"] as? Int == process && now.timeIntervalSince1970 - ($0["at"] as? Double ?? 0) < 86_400
+        }?["app"] as? String
     }
 
     /// iOS gives out the numbers again after a restart.

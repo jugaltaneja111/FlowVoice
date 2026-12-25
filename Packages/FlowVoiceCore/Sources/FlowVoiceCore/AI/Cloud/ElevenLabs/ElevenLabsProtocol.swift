@@ -254,6 +254,8 @@ public enum ElevenLabsProtocol {
         body.append(fileData)
         body.append("\r\n")
         appendField("model_id", modelID)
+        // Otherwise a pause can come back as "[Laughs]".
+        appendField("tag_audio_events", "false")
         if let language = iso6391(from: languageCode) {
             appendField("language_code", language)
         }

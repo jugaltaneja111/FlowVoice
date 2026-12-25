@@ -13,6 +13,9 @@ jobs:
       matrix:
         device: [iPad, iPhone]
         test: [testMicrophoneSwitch, testMicrophoneButton]
+        include:
+          # The least room for the switch.
+          - {device: iPad mini, test: testMicrophoneSwitch}
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -29,7 +32,7 @@ jobs:
           unzip -q xcodegen.zip -d generator
           echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
       - name: Press the microphone button
-        run: bash scripts/mic-check/run.sh pictures ${{ matrix.device }} ${{ matrix.test }}
+        run: bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

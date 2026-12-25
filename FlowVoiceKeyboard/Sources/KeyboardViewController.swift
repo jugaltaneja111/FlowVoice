@@ -121,6 +121,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
         isVisible = true
+        KeyboardHost.register()
         if !usingDirectCapture { snapshot = store.loadSnapshot() }
         useWords()
         refreshAppearance()
@@ -153,6 +154,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        KeyboardHost.read()
         refreshAppearance()
         idleView.refreshFromDocument()
     }
@@ -336,6 +338,7 @@ final class KeyboardViewController: UIInputViewController {
             // Notifications bring news at once. While nothing is recorded, looking twice a second is enough.
             if self.snapshot.phase != .idle || self.ticks % 4 == 0 { self.reloadSnapshot() }
             self.lookForCorrections()
+            if self.isVisible, self.ticks % 4 == 0 { KeyboardHost.read() }
             // iOS does not always announce the change back.
             if self.isVisible, self.ticks % 4 == 0,
                KeyboardTheme.resolve(appearance: self.textDocumentProxy.keyboardAppearance ?? .default, trait: self.traitCollection) != self.lastTheme {
@@ -952,6 +955,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func openContainerApp() {
         let url = AppGroupConstants.dictateURL
+        KeyboardHost.read()
         HostProcess.set(HostProcess.number(of: self, "_hostProcessIdentifier"))
         urlOpener.open(url, extensionContext: extensionContext) { [weak self] success in
             DispatchQueue.main.async {

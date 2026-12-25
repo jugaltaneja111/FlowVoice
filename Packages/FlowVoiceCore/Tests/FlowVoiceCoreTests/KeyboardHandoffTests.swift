@@ -93,6 +93,7 @@ final class KeyboardHandoffTests: XCTestCase {
         HostProcess.remember("chat", process: 500, defaults: defaults, start: 1000)
         HostProcess.remember("mail", process: 600, defaults: defaults, start: 1000)
         XCTAssertEqual(HostProcess.app(defaults: defaults, start: 1001), "chat")
+        XCTAssertNil(HostProcess.app(defaults: defaults, start: 1000, now: Date().addingTimeInterval(90_000)), "Too long ago")
         XCTAssertNil(HostProcess.app(defaults: defaults, start: 9000), "Numbers are given out again after a restart")
         HostProcess.remember("chat", process: 700, defaults: defaults, start: 1000)
         XCTAssertNil(HostProcess.app(defaults: defaults, start: 1000), "The app started again")

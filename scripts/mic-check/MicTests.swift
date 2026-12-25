@@ -128,21 +128,20 @@ final class MicTests: XCTestCase {
         let mic = host.buttons.matching(NSPredicate(format: "label == 'Dictate' AND identifier != 'dictation'")).firstMatch
         guard menu.exists, mic.exists else { return XCTFail("No microphone button") }
         print("MIC 0: button at \(mic.frame)")
-        // iOS names the app only once, and FlowVoice can start too late for that. The first time, going back by
-        // hand is therefore allowed. From then on the app is known, and FlowVoice has to return by itself.
+        // The second round is with a FlowVoice that has to start again.
         for round in 1...2 {
             mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(flow.wait(for: .runningForeground, timeout: 20) || host.staticTexts["Listening"].exists, "FlowVoice did not open")
             // Both count as in front while iOS moves from one to the other.
             sleep(2)
             var alone = false
-            for _ in 0..<14 where !alone {
+            for _ in 0..<26 where !alone {
                 alone = host.state == .runningForeground && flow.state != .runningForeground
                 if !alone { Thread.sleep(forTimeInterval: 0.5) }
             }
             print("MIC 0: round \(round) returned by itself=\(alone)")
             if round == 2 { picture("2 round 2") }
-            if round == 2 { XCTAssertTrue(alone, "FlowVoice did not return to an app it knows") }
+            XCTAssertTrue(alone, "FlowVoice did not return by itself in round \(round)")
             if !alone {
                 flow.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 48, dy: UIDevice.current.userInterfaceIdiom == .pad ? 10 : 38)).tap()
                 if !host.wait(for: .runningForeground, timeout: 8) { print("MIC 0: the link did not work"); host.activate() }

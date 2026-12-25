@@ -8,11 +8,13 @@ import FlowVoiceCore
 /// `_UIRemoteKeyboards.currentState`, once, as that app's keyboard closes. FlowVoice can start too late for it, so the app is remembered with
 /// the number of its process, which the keyboard always knows.
 /// Every step is checked: when iOS changes one, the person goes back by hand as before.
-/// Observing the state, and the links below, are adapted from OpenWhispr (MIT).
+/// Observing the state, and the links below, are adapted from OpenWhispr and Dictus (MIT).
 @MainActor
-final class ReturnToApp: NSObject {
+final class ReturnToApp: NSObject, ObservableObject {
     static let shared = ReturnToApp()
 
+    /// Why FlowVoice is still open, for its Listening screen.
+    @Published private(set) var problem: String?
     private let log = Logger(subsystem: "com.jugaltaneja.flowvoice", category: "return")
     private var keyboards: NSObject?
     private var seen: (bundle: String, at: Date)?
@@ -49,6 +51,7 @@ final class ReturnToApp: NSObject {
     func go(opened: Date) async {
         guard !returning else { return }
         returning = true
+        problem = nil
         defer { returning = false }
         var target = HostProcess.app
         if target != nil { log.notice("The app was remembered") }
@@ -67,6 +70,7 @@ final class ReturnToApp: NSObject {
             if accepted, await left() { return }
         }
         log.notice("Stayed in FlowVoice")
+        problem = target.map { "iOS did not let FlowVoice return to \($0)." } ?? "iOS did not tell FlowVoice which app you were in."
     }
 
     private func left() async -> Bool {
@@ -88,16 +92,20 @@ final class ReturnToApp: NSObject {
         return accepted
     }
 
+    // Only links that show an app as it was left. Claude's opens a new chat and Safari's a new search.
     private static let links = [
-        "com.anthropic.claude": "claude://", "com.openai.chat": "chatgpt://",
-        "net.whatsapp.whatsapp": "whatsapp://", "net.whatsapp.whatsappsmb": "whatsapp-business://",
+        "com.openai.chat": "com.openai.chat://",
+        "net.whatsapp.whatsapp": "whatsapp-consumer://", "net.whatsapp.whatsappsmb": "whatsapp://",
         "ph.telegra.telegraph": "tg://", "org.whispersystems.signal": "sgnl://",
         "com.apple.mobilenotes": "mobilenotes://", "com.apple.mobilemail": "message://", "com.apple.mobilesms": "ichat://",
         "com.google.gmail": "googlegmail://", "com.google.docs": "googledocs://", "com.google.chrome.ios": "googlechrome://",
         "com.microsoft.office.outlook": "ms-outlook://", "com.microsoft.skype.teams": "msteams://",
-        "com.tinyspeck.chatlyio": "slack://", "com.hammerandchisel.discord": "discord://", "notion.id": "notion://",
+        "com.tinyspeck.chatlyio": "slack://open", "com.hammerandchisel.discord": "discord://", "notion.id": "notion://",
         "com.burbn.instagram": "instagram://", "com.facebook.facebook": "fb://", "com.facebook.messenger": "fb-messenger://",
-        "com.atebits.tweetie2": "twitter://", "com.linkedin.linkedin": "linkedin://", "us.zoom.videomeetings": "zoomus://"
+        "com.atebits.tweetie2": "twitter://", "com.linkedin.linkedin": "linkedin://", "us.zoom.videomeetings": "zoomus://",
+        "com.brave.ios.browser": "brave://", "org.mozilla.ios.firefox": "firefox://", "com.google.gemini": "gemini-app://",
+        "ai.perplexity.app": "perplexity-app://", "com.google.keep": "comgooglekeep://", "com.reddit.reddit": "reddit://",
+        "com.apple.reminders": "x-apple-reminderkit://", "com.apple.pages": "pages://", "com.microsoft.office.word": "ms-word://"
     ]
 }
 

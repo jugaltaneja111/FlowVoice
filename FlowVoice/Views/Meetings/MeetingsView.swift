@@ -112,9 +112,9 @@ struct MeetingsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     FlowToolbarMenuButton { model.showSettings = true }
                 }
-                // On a wide iPad the tabs share this bar, and iOS would hide the microphone switch.
+                // On iPad the tabs share this bar. There is only room for the microphone switch and the search on the right.
                 if width == .regular {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Button("Import meeting audio", systemImage: "square.and.arrow.down") { confirmImport = true }
                                 .disabled(converting || isRecording || model.recorder.isRecording)
