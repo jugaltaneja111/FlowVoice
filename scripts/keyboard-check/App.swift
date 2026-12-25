@@ -148,8 +148,8 @@ final class App: UIResponder, UIApplicationDelegate {
 
     private func play(_ scene: String) {
         switch scene {
-        case "swipe": swipe("meeting"); swipe("tomorrow", end: false)
-        case "swiped": swipe("meeting"); swipe("theek")
+        case "swipe": keys.start(); swipe("meeting"); swipe("tomorrow", end: false)
+        case "swiped": keys.start(); swipe("meeting"); swipe("theek")
         case "pull": keys.start(); pull("T")
         case "typing": type("meet tomorow")
         case "press": type("hi "); hold("t")
