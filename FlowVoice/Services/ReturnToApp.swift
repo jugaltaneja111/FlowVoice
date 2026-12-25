@@ -47,24 +47,46 @@ final class ReturnToApp: NSObject {
         returning = true
         defer { returning = false }
         var target: String?
-        for _ in 0..<40 {
+        // Usually known within a second, later when the app had to start first.
+        for _ in 0..<100 {
             if let seen, seen.at > opened.addingTimeInterval(-5) { target = seen.bundle; break }
             try? await Task.sleep(nanoseconds: 50_000_000)
+            // The person may have gone back already.
+            if UIApplication.shared.applicationState == .background { return }
         }
-        // The person may have gone back already.
-        guard let target, UIApplication.shared.applicationState == .active else {
-            log.notice("No app to return to")
-            return
+        log.notice("App known: \(target != nil), observing: \(self.keyboards != nil), state: \(UIApplication.shared.applicationState.rawValue)")
+        if let target, open(bundle: target), await left() { return }
+        if let link = target.flatMap({ Self.links[$0.lowercased()] }).flatMap(URL.init(string:)) {
+            let accepted = await UIApplication.shared.open(link)
+            log.notice("Asked with a link: \(accepted)")
+            if accepted, await left() { return }
         }
-        if open(bundle: target) {
-            for _ in 0..<20 {
-                try? await Task.sleep(nanoseconds: 50_000_000)
-                if UIApplication.shared.applicationState != .active { return log.notice("Returned") }
-            }
+        if followBackLink(), await left() { return }
+        log.notice("Stayed in FlowVoice")
+    }
+
+    private func left() async -> Bool {
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            if UIApplication.shared.applicationState != .active { log.notice("Returned"); return true }
         }
-        guard let link = Self.links[target.lowercased()].flatMap(URL.init(string:)) else { return log.notice("No link for the app") }
-        let accepted = await UIApplication.shared.open(link)
-        log.notice("Returned with a link: \(accepted)")
+        return false
+    }
+
+    /// The small link to the previous app that iOS shows at the top left.
+    private func followBackLink() -> Bool {
+        let list = NSSelectorFromString("destinations"), send = NSSelectorFromString("sendResponseForDestination:")
+        guard let variable = class_getInstanceVariable(UIApplication.self, "_systemNavigationAction"),
+              let action = object_getIvar(UIApplication.shared, variable) as? NSObject,
+              action.responds(to: list), action.responds(to: send),
+              let destination = (action.perform(list)?.takeUnretainedValue() as? [NSNumber])?.first else {
+            log.notice("No link back")
+            return false
+        }
+        typealias Send = @convention(c) (NSObject, Selector, UInt) -> Bool
+        let accepted = unsafeBitCast(action.method(for: send), to: Send.self)(action, send, destination.uintValue)
+        log.notice("Used the link back: \(accepted)")
+        return accepted
     }
 
     /// Brings an app to the front as it was left, without a link that could start something new in it.

@@ -47,6 +47,7 @@ grep -E "MIC [0-9bs]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1
+xcrun simctl spawn "${device}" log show --last 20m --style compact --predicate 'subsystem == "com.jugaltaneja.flowvoice"' | tee "${out}/return.log" | cut -c1-200
 cp "${HOME}"/Library/Logs/DiagnosticReports/*FlowVoice* "${out}/" 2>/dev/null && echo "A crash report was written"
 rm -rf "${out}/result.xcresult"
 exit "${status}"
