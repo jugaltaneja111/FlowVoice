@@ -29,6 +29,7 @@ final class ReturnToApp: NSObject {
     nonisolated override func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?,
                                            context: UnsafeMutableRawPointer?) {
         let source = NSSelectorFromString("sourceBundleIdentifier")
+        ReturnDiagnostics.saw(change)
         guard let state = change?[.newKey] as? NSObject, state.responds(to: source),
               let bundle = state.perform(source)?.takeUnretainedValue() as? String else { return }
         DispatchQueue.main.async { MainActor.assumeIsolated { self.saw(bundle) } }
@@ -46,6 +47,17 @@ final class ReturnToApp: NSObject {
         guard !returning else { return }
         returning = true
         defer { returning = false }
+        let scene = UIApplication.shared.connectedScenes.first
+        ReturnDiagnostics.dump(UIApplication.shared, "app")
+        if let scene = scene as? UIWindowScene {
+            ReturnDiagnostics.dump(scene, "scene"); ReturnDiagnostics.dump(scene.session, "session")
+            if let bar = scene.statusBarManager { ReturnDiagnostics.dump(bar, "bar") }
+            for key in ["_FBSScene", "_effectiveSettings", "_effectiveUISettings"] where scene.responds(to: NSSelectorFromString(key)) {
+                if let value = scene.perform(NSSelectorFromString(key))?.takeUnretainedValue() as? NSObject {
+                    ReturnDiagnostics.dump(value, key); ReturnDiagnostics.say("\(key) = \(value)")
+                }
+            }
+        }
         var target: String?
         // Usually known within a second, later when the app had to start first.
         for _ in 0..<100 {

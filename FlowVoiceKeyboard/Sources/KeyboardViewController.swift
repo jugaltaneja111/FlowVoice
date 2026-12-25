@@ -947,6 +947,9 @@ final class KeyboardViewController: UIInputViewController {
 
     private func openContainerApp() {
         let url = AppGroupConstants.dictateURL
+        ReturnDiagnostics.dump(self, "keyboard")
+        if let parent { ReturnDiagnostics.dump(parent, "parent") }
+        if let extensionContext { ReturnDiagnostics.dump(extensionContext, "context") }
         urlOpener.open(url, extensionContext: extensionContext) { [weak self] success in
             DispatchQueue.main.async {
                 guard let self else { return }
