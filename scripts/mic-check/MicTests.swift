@@ -136,12 +136,12 @@ final class MicTests: XCTestCase {
             // Both count as in front while iOS moves from one to the other.
             sleep(2)
             var alone = false
-            for _ in 0..<24 where !alone {
+            for _ in 0..<14 where !alone {
                 alone = host.state == .runningForeground && flow.state != .runningForeground
                 if !alone { Thread.sleep(forTimeInterval: 0.5) }
             }
             print("MIC 0: round \(round) returned by itself=\(alone)")
-            picture("2 round \(round)")
+            if round == 2 { picture("2 round 2") }
             if round == 2 { XCTAssertTrue(alone, "FlowVoice did not return to an app it knows") }
             if !alone {
                 flow.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 48, dy: UIDevice.current.userInterfaceIdiom == .pad ? 10 : 38)).tap()
@@ -156,6 +156,12 @@ final class MicTests: XCTestCase {
                 flow.terminate()
                 // Until then the keyboard counts on FlowVoice still running.
                 sleep(10)
+                // iOS ends the keyboard together with its app, and shows Apple's until the globe key is pressed.
+                for _ in 1...4 where !menu.exists {
+                    let next = host.buttons["Next keyboard"].firstMatch
+                    if next.exists { next.tap() }
+                    _ = menu.waitForExistence(timeout: 8)
+                }
                 XCTAssertTrue(mic.waitForExistence(timeout: 10), "No microphone button")
                 picture("4 before round 2")
             }
