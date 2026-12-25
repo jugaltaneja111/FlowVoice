@@ -22,7 +22,7 @@ struct KeyboardRecordingScreen: View {
                     }
                 }
                 Text("Listening").font(.largeTitle.bold())
-                Text("Go back to the app you were in and keep talking. Tap ✓ on the keyboard to insert the text.\n\nRecording continues if the screen turns off.")
+                Text("Keep talking. If FlowVoice stays open, go back to the app you were in. Tap ✓ on the keyboard to insert the text.\n\nRecording continues if the screen turns off.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing: 12) {

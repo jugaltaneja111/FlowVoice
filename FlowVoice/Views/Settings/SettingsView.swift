@@ -245,7 +245,7 @@ import FlowVoiceCore
                 }
             } header: { Text("Recording") } footer: {
                 Text(model.settings.recordThroughApp
-                     ? "The first time, the keyboard’s microphone button opens FlowVoice. Go back to your app and keep talking. FlowVoice stays ready for the time above after each dictation, so the next ones start in the keyboard. You can also turn the microphone on or off with the switch at the top of FlowVoice. iOS shows an orange dot while the microphone is ready. Nothing is kept between dictations."
+                     ? "The first time, the keyboard’s microphone button opens FlowVoice for a moment to turn the microphone on, then returns to your app. If it does not return, go back yourself and keep talking. FlowVoice stays ready for the time above after each dictation, so the next ones start in the keyboard. You can also turn the microphone on or off with the switch at the top of FlowVoice. iOS shows an orange dot while the microphone is ready. Nothing is kept between dictations."
                      : "The keyboard records by itself. iOS pauses it when the screen turns off; what you said so far is kept.")
             }
             Section("Typing") {

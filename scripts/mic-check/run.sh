@@ -38,6 +38,8 @@ for entry in "kTCCServiceSpeechRecognition ${app}" "kTCCServiceSpeechRecognition
   sqlite3 "${db}" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,flags) values ('$1','$2',0,2,2,1,0)"
 done
 xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/null
+# The colours are only wrong in the dark.
+xcrun simctl ui "${device}" appearance dark
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 xcodebuild test-without-building -only-testing:"MicCheckTests/MicTests/${test}" -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?

@@ -41,6 +41,7 @@ final class KeyboardViewController: UIInputViewController {
     private var isVisible = false
     private var ticks = 0
     private var lastTheme: KeyboardTheme?
+    private var confirmingTheme = false
 
     // iOS otherwise adds a second microphone below the keys. It asks before the view loads.
     override var hasDictationKey: Bool { get { true } set { super.hasDictationKey = true } }
@@ -263,14 +264,29 @@ final class KeyboardViewController: UIInputViewController {
             appearance: textDocumentProxy.keyboardAppearance ?? .default,
             trait: traitCollection
         )
-        if theme != lastTheme {
-            lastTheme = theme
-            view.backgroundColor = theme.background
-            idleView.apply(theme: theme)
-            listeningView.apply(theme: theme)
-        }
+        if lastTheme == nil { apply(theme) } else if theme != lastTheme { confirmTheme() }
         idleView.apply(traits: KeyboardFieldTraits(textDocumentProxy), globe: needsInputModeSwitchKey)
         idleView.apply(settings: displaySettings)
+    }
+
+    private func apply(_ theme: KeyboardTheme) {
+        lastTheme = theme
+        view.backgroundColor = theme.background
+        idleView.apply(theme: theme)
+        listeningView.apply(theme: theme)
+    }
+
+    /// iOS switches between light and dark for a moment when an app is left, to take its pictures for the
+    /// app switcher. Following that would leave the wrong colours for the return, so a change has to last.
+    private func confirmTheme() {
+        guard !confirmingTheme else { return }
+        confirmingTheme = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self else { return }
+            self.confirmingTheme = false
+            let theme = KeyboardTheme.resolve(appearance: self.textDocumentProxy.keyboardAppearance ?? .default, trait: self.traitCollection)
+            if self.isVisible, theme != self.lastTheme { self.apply(theme) }
+        }
     }
 
     private func drawerSummary() -> KeyboardDrawerStatus {
@@ -319,6 +335,11 @@ final class KeyboardViewController: UIInputViewController {
             // Notifications bring news at once. While nothing is recorded, looking twice a second is enough.
             if self.snapshot.phase != .idle || self.ticks % 4 == 0 { self.reloadSnapshot() }
             self.lookForCorrections()
+            // iOS does not always announce the change back.
+            if self.isVisible, self.ticks % 4 == 0,
+               KeyboardTheme.resolve(appearance: self.textDocumentProxy.keyboardAppearance ?? .default, trait: self.traitCollection) != self.lastTheme {
+                self.confirmTheme()
+            }
         }
     }
 

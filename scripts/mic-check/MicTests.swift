@@ -138,11 +138,10 @@ final class MicTests: XCTestCase {
                 board.buttons[title].tap()
             }
         }
-        print("MIC tree after:\n\(host.state == .runningForeground ? host.debugDescription : flow.debugDescription)")
-        host.activate()
-        sleep(3)
-        picture("3 back")
-        if !host.keyboards.firstMatch.exists { field.tap(); sleep(3) }
+        // FlowVoice opens, starts recording and goes back by itself.
+        XCTAssertTrue(host.wait(for: .runningForeground, timeout: 30), "FlowVoice did not return to the app")
+        for moment in 1...4 { picture("3 back \(moment)") }
+        XCTAssertTrue(host.staticTexts["Listening"].waitForExistence(timeout: 20), "The keyboard is not listening")
         print("MIC tree back:\n\(host.debugDescription)")
         for second in 1...4 {
             print("MIC back \(second): mic=\(mic.exists)")

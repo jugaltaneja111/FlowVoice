@@ -312,7 +312,12 @@ final class AppModel: ObservableObject {
         if url.host == "dictate" || url.path.contains("dictate") {
             pendingDictationSession = true
             AppOpening.end()
-            Task { await beginDictationSessionFromKeyboard() }
+            let opened = Date()
+            Task {
+                await beginDictationSessionFromKeyboard()
+                // Only when the microphone is on: a problem has to stay on the screen.
+                if audioSession.isListening { await ReturnToApp.shared.go(opened: opened) }
+            }
         } else if url.host == "note" {
             pendingQuickNote = true
             selectedTab = .scratchpad

@@ -4,6 +4,7 @@ import FlowVoiceCore
 
 @main
 @MainActor struct FlowVoiceApp: App {
+    @UIApplicationDelegateAdaptor(FlowVoiceDelegate.self) private var delegate
     @AppStorage("flowvoice.appearance") private var appearance = "system"
     @StateObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase

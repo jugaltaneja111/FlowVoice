@@ -7,6 +7,7 @@ FlowVoice adapts MIT-licensed native iOS patterns from [OpenWhispr](https://gith
 - Keyboard microphone capture through a hidden `WKWebView` (`WebAudioCapture.swift`)
 - Space bar trackpad (`TrackpadModel.swift`) and measurements of Apple's keyboard
 - Drawing the emoji keys in a web view (`KeyboardEmojiPanel.swift`)
+- Finding the app the keyboard was used in, and links back to it (`ReturnToApp.swift`)
 - SwiftUI `Link` / `OpenURLAction` handoff for opening the containing app from a keyboard extension
 - On-device Apple Foundation Models cleanup (`DirectAppleCleanup.swift`, `AppleLLMModule.swift`)
 
