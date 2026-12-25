@@ -133,7 +133,13 @@ final class MicTests: XCTestCase {
         for round in 1...2 {
             mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(flow.wait(for: .runningForeground, timeout: 20) || host.staticTexts["Listening"].exists, "FlowVoice did not open")
-            let alone = host.wait(for: .runningForeground, timeout: 15)
+            // Both count as in front while iOS moves from one to the other.
+            sleep(2)
+            var alone = false
+            for _ in 0..<24 where !alone {
+                alone = host.state == .runningForeground && flow.state != .runningForeground
+                if !alone { Thread.sleep(forTimeInterval: 0.5) }
+            }
             print("MIC 0: round \(round) returned by itself=\(alone)")
             picture("2 round \(round)")
             if round == 2 { XCTAssertTrue(alone, "FlowVoice did not return to an app it knows") }
