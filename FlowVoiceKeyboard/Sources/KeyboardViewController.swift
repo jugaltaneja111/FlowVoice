@@ -1,3 +1,4 @@
+import OSLog
 import UIKit
 import Network
 import FlowVoiceCore
@@ -38,6 +39,7 @@ final class KeyboardViewController: UIInputViewController {
     private var editTarget: String?
     /// The app was asked to open and this keyboard is still on screen, so it may not have opened.
     private var isOpeningApp = false
+    private let log = Logger(subsystem: "com.jugaltaneja.flowvoice", category: "recording")
     private var openingSince: Date?
     private var isVisible = false
     private var ticks = 0
@@ -393,6 +395,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveSnapshot(snapshot)
         store.saveOpenRecording(OpenRecording(fileName: open.fileName, sessionID: snapshot.sessionID))
         usingDirectCapture = true
+        log.notice("The keyboard took over a recording")
         didInsertFinalResult = false
         refreshUI()
     }
@@ -501,6 +504,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func startDirectDictation() {
+        log.notice("The keyboard records by itself")
         settings = settingsStore.load()
         usingDirectCapture = true
         didInsertFinalResult = false
