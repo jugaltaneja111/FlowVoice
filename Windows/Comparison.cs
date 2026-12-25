@@ -19,39 +19,32 @@ static class Comparison {
     static Phrase P(string kind,string text,params string[] keep)=>new(kind,text,keep);
     internal static readonly Phrase[] All=[
         P("English","Please send the signed balance sheet before Friday."),
-        P("English","The meeting has been moved to quarter past four."),
+        P("English","So, the meeting has been moved to next Tuesday."),
         P("English","I am sorry for the delay in sending the documents."),
-        P("English","Can you check whether the client has replied to our last email?"),
+        P("English","Can you check whether they have replied to our last email?"),
         P("English","We should not file the return until the figures are confirmed.","not"),
-        P("English","The total fee is 45,000 rupees plus GST.","45000"),
+        P("English","The total fee is 45,000 rupees plus GST.","45000","gst"),
         P("English","The due date is 31 October 2026.","31","2026"),
-        P("English","Please reconcile input tax credit for the second quarter."),
+        P("English","Please reconcile the input tax credit for the second quarter."),
         P("English","Depreciation was charged at 15 percent.","15"),
-        P("English","Our office is on the third floor, next to the lift."),
         P("English","Generate the UDIN before you sign the certificate.","udin"),
         P("English","The TDS was deducted under the wrong section.","tds"),
-        P("English","Yes."),
         P("English","No, thank you."),
         P("English","Call me after lunch."),
-        P("English","He has not paid the advance tax for this year.","not"),
-        P("English","Attach Form 26AS and the bank statement.","26as"),
-        P("Hindi","आज की बैठक शाम पाँच बजे होगी।"),
+        P("English","Hi, I hope you are doing well. Please find attached the draft report, and let me know if you want any changes before we finalise it.","draft"),
+        P("English","Okay, so first we will finish the audit, then we will prepare the tax return, and after that I will send you the invoice.","audit","invoice"),
+        P("Hindi","आज की बैठक शाम को होगी।"),
         P("Hindi","कृपया सभी दस्तावेज़ कल तक भेज दीजिए।"),
-        P("Hindi","मुझे इस काम के लिए दो दिन और चाहिए।"),
         P("Hindi","क्या आपने उनसे बात कर ली है?"),
         P("Hindi","हमने अभी तक भुगतान नहीं किया है।","नहीं"),
         P("Hindi","यह बहुत बहुत ज़रूरी है।"),
-        P("Hindi","हाँ।"),
         P("Hindi","नहीं, धन्यवाद।","नहीं"),
         P("Hindi","मैं आपको थोड़ी देर में फ़ोन करता हूँ।"),
         P("Hindi","पिछले साल का हिसाब अभी पूरा नहीं हुआ है।","नहीं"),
-        P("Hindi","कार्यालय सोमवार को बंद रहेगा।"),
-        P("Hindi","उन्होंने पत्र पर हस्ताक्षर कर दिए हैं।"),
-        P("Hindi","बारिश की वजह से हम देर से पहुँचे।"),
         P("Hindi","कृपया यह जानकारी किसी को मत बताइए।","मत"),
-        P("Hindi","मेरे पिताजी कल दिल्ली से आ रहे हैं।"),
-        P("Hindi","इस महीने का किराया दे दिया गया है।"),
-        P("Hindi","आपका सुझाव मुझे अच्छा लगा।"),
+        P("Hindi","तो फिर कल सुबह मिलते हैं।"),
+        P("Hindi","अच्छा, आप पहले मुझे सारे कागज़ भेज दीजिए, फिर मैं देखकर बताता हूँ।"),
+        P("Hindi","मैंने उनको कल ही बता दिया था कि काम थोड़ा और समय लेगा, इसलिए आप चिंता मत कीजिए।"),
         P("Mixed","कल तक GST return file कर देना।","gst"),
         P("Mixed","Client को email भेज दो और मुझे copy में रखना।"),
         P("Mixed","Meeting postpone हो गई है, अब Monday को होगी।"),
@@ -67,7 +60,14 @@ static class Comparison {
         P("Mixed","Refund का status देख कर मुझे WhatsApp कर देना।"),
         P("Mixed","Advance tax की last date 15 December है।","15"),
         P("Mixed","आज office थोड़ा late आऊँगा, traffic बहुत है।"),
-        P("Mixed","Thank you, बाकी details मैं शाम को share करता हूँ।")
+        P("Mixed","Thank you, बाकी details मैं शाम को share करता हूँ।"),
+        P("Mixed","तो basically हमें यह feature अगले version में add करना है।"),
+        P("Mixed","हाँ, okay, मैं check करके बताता हूँ।"),
+        P("Mixed","Invoice में 25,000 रुपये का amount डाल दो और GST अलग से दिखाना।","25000","gst"),
+        P("Mixed","I think हमें एक बार client से बात कर लेनी चाहिए।"),
+        P("Mixed","अभी जो app का नया build आया है, उसको install करके test कर लो और मुझे feedback दे देना।"),
+        P("Mixed","देखो, पहले bank reconciliation complete करो, उसके बाद GST का data match करो, और अगर कोई difference आए तो मुझे call कर लेना।","gst","call"),
+        P("Mixed","So मैं यह कह रहा था कि इस month का closing जल्दी करना है, because next week मैं office में नहीं रहूँगा।","नहीं")
     ];
     internal static string[] Words(string text) {
         text=text.Normalize(NormalizationForm.FormC).ToLowerInvariant();
@@ -75,7 +75,24 @@ static class Comparison {
         // Spelling variants of the same Hindi sound are not mistakes.
         text=text.Replace("\u093c","").Replace("ँ","ं");
         text=text.Replace('\u0958','क').Replace('\u0959','ख').Replace('\u095a','ग').Replace('\u095b','ज').Replace('\u095c','ड').Replace('\u095d','ढ').Replace('\u095e','फ');
-        return Regex.Matches(text,@"[\p{L}\p{M}\p{N}]+").Select(m=>m.Value).ToArray();
+        // "नेचर" and "nature" are the same word heard, so both sides are compared in English letters.
+        return Regex.Matches(Roman.Convert(text).ToLowerInvariant(),@"[\p{L}\p{M}\p{N}]+").Select(m=>m.Value).ToArray();
+    }
+    static bool Near(string a,string b)=>a==b || !a.Any(char.IsDigit) && Errors(a.Select(c=>c.ToString()).ToArray(),b.Select(c=>c.ToString()).ToArray())<=.4*Math.Max(a.Length,b.Length);
+    // How many words at the start have nothing like them in what was heard.
+    internal static int Opening(string[] expected,string[] heard) {
+        int n=expected.Length,m=heard.Length;
+        var cost=new int[n+1,m+1];
+        for(int i=0;i<=n;i++)for(int j=0;j<=m;j++)
+            cost[i,j]=i==0 || j==0?i+j:Math.Min(Math.Min(cost[i-1,j],cost[i,j-1])+1,cost[i-1,j-1]+(Near(expected[i-1],heard[j-1])?0:1));
+        int first=n;
+        for(int i=n,j=m;i>0;) {
+            bool near=j>0 && Near(expected[i-1],heard[j-1]);
+            if(j>0 && cost[i,j]==cost[i-1,j-1]+(near?0:1)){i--;j--;if(near)first=i;}
+            else if(cost[i,j]==cost[i-1,j]+1)i--;
+            else j--;
+        }
+        return first;
     }
     internal static int Errors(string[] expected,string[] heard) {
         var row=Enumerable.Range(0,heard.Length+1).ToArray();
@@ -90,7 +107,8 @@ static class Comparison {
     }
     internal static int Missing(Phrase p,string heard) {
         var words=Words(heard);string joined=string.Concat(words);
-        return p.MustKeep.Count(k=>k.All(char.IsDigit)?!words.Contains(k):!joined.Contains(string.Concat(Words(k))));
+        // Whole words, so "not" is not found in "note". Letters said one by one can come back apart.
+        return p.MustKeep.Count(k=>{string key=string.Concat(Words(k));return !words.Contains(key) && !(key is "gst" or "tds" or "udin" && joined.Contains(key));});
     }
     internal sealed record Row(string Engine,int Phrase,string Text,double Seconds,bool Failed);
     internal static string Summary(IReadOnlyList<Row> rows) {
@@ -102,7 +120,8 @@ static class Comparison {
                 if(part.Length==0)continue;
                 int words=part.Sum(r=>Words(All[r.Phrase].Text).Length),errors=part.Sum(r=>Errors(Words(All[r.Phrase].Text),Words(r.Text)));
                 int keep=part.Sum(r=>All[r.Phrase].MustKeep.Length),lost=part.Sum(r=>Missing(All[r.Phrase],r.Text));
-                result.Append($"   {kind}: {100d*errors/words:0}% word errors · {keep-lost} of {keep} key terms kept · {part.Length} phrases\n");
+                int cut=part.Count(r=>Opening(Words(All[r.Phrase].Text),Words(r.Text))>0);
+                result.Append($"   {kind}: {100d*errors/words:0}% word errors · {keep-lost} of {keep} key terms kept · first word missed in {cut} of {part.Length}\n");
             }
             var done=engine.Where(r=>!r.Failed).Select(r=>r.Seconds).Order().ToArray();
             if(done.Length>0)result.Append($"   Typical wait: {done[done.Length/2]:0.0}s\n");
@@ -112,15 +131,18 @@ static class Comparison {
     }
     // Quotes every field and stops spreadsheets from reading text as a formula.
     static string Cell(string s)=>"\""+(s.Length>0 && "=+-@".Contains(s[0])?"'":"")+s.Replace("\"","\"\"")+"\"";
-    internal static string Csv(IEnumerable<Row> rows)=>"\uFEFFEngine,Type,Expected,Heard,Word errors,Words,Missing key terms,Seconds\r\n"+string.Concat(rows.Select(r=>{
+    internal static string Csv(IEnumerable<Row> rows)=>"\uFEFFEngine,Type,Expected,Heard,Word errors,Words,First words missed,Missing key terms,Seconds\r\n"+string.Concat(rows.Select(r=>{
         var p=All[r.Phrase];
         return string.Join(",",Cell(r.Engine),Cell(p.Kind),Cell(p.Text),Cell(r.Failed?"FAILED":r.Text),
-            r.Failed?"":Errors(Words(p.Text),Words(r.Text)).ToString(),Words(p.Text).Length.ToString(),r.Failed?"":Missing(p,r.Text).ToString(),
+            r.Failed?"":Errors(Words(p.Text),Words(r.Text)).ToString(),Words(p.Text).Length.ToString(),r.Failed?"":Opening(Words(p.Text),Words(r.Text)).ToString(),r.Failed?"":Missing(p,r.Text).ToString(),
             r.Seconds.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture))+"\r\n";}));
     internal static void Check() {
+        if(!Inference.MistookHindi("مत्रा बहुत","") || Inference.MistookHindi("मथुरा nature","") || Inference.MistookHindi("شکریہ","ur-PK"))throw new Exception("Script");
         if(All.Length!=50 || All.Select(p=>p.Text).Distinct().Count()!=50 || All.Any(p=>Missing(p,p.Text)!=0))throw new Exception("Phrase list");
         if(Errors(Words("The fee is 45,000 rupees."),Words("the fee is 45000 rupees"))!=0 || Errors(Words("ज़रूरी हाँ"),Words("जरूरी हां"))!=0 ||
-           Errors(["a","b","c"],["a","c","d"])!=2 || Missing(All[4],"We should file the return")!=1 || Missing(All[6],"31 October 2025")!=1)throw new Exception("Scoring");
+           Errors(["a","b","c"],["a","c","d"])!=2 || Missing(All[4],"We should note the return")!=1 || Missing(All[6],"31 October 2025")!=1)throw new Exception("Scoring");
+        if(Errors(Words("मुझे balance sheet की latest copy चाहिए"),Words("मुझे बैलेंस शीट की लेटेस्ट कॉपी चाहिए"))>1 || Opening(["so","the","meeting"],["the","meeting"])!=1 ||
+           Opening(["so","the","meeting"],["so","meeting"])!=0 || Opening(["kal","tak"],[])!=2 || All.Any(p=>Opening(Words(p.Text),Words(p.Text))!=0))throw new Exception("Openings");
         if(!Summary([new("Test",0,All[0].Text,1,false)]).Contains("0% word errors") || !Csv([new("Test",0,"=1+1",1,false)]).Contains("\"'=1+1\""))throw new Exception("Comparison report");
     }
 }
@@ -131,7 +153,9 @@ sealed partial class Program {
     CancellationTokenSource? comparing;
     string comparisonMessage="";
     List<Comparison.Row> comparison=new();
-    static string SampleKey(int i)=>"sample-"+i.ToString("00");
+    // The phrases changed in 0.15, so recordings of the earlier ones are only deleted.
+    static string SampleKey(int i)=>"sample2-"+i.ToString("00");
+    static string OldSampleKey(int i)=>"sample-"+i.ToString("00");
 
     void ComparePage() {
         int ready=Enumerable.Range(0,Comparison.All.Length).Count(i=>store.Get(SampleKey(i))!="");
@@ -167,16 +191,16 @@ sealed partial class Program {
             start.IsEnabled=ready>0 && sampleMic==null && !busy && !Waiting && !benchmarking && downloads==null;buttons.Children.Add(start);
             var remove=Btn("Delete recordings",()=>{
                 if(!Ask("Delete the recordings?","All comparison recordings are deleted from this PC.","Delete",risky:true))return;
-                for(int i=0;i<Comparison.All.Length;i++)store.Remove(SampleKey(i));
+                for(int i=0;i<Comparison.All.Length;i++){store.Remove(SampleKey(i));store.Remove(OldSampleKey(i));}
                 comparison.Clear();comparisonMessage="Recordings deleted.";phraseIndex=0;Render();
             });
-            remove.IsEnabled=ready>0 && sampleMic==null;buttons.Children.Add(remove);
+            remove.IsEnabled=sampleMic==null && (ready>0 || Enumerable.Range(0,Comparison.All.Length).Any(i=>store.Get(OldSampleKey(i))!=""));buttons.Children.Add(remove);
         }
         run.Children.Add(buttons);
         if(comparisonMessage!="")run.Children.Add(Text(comparisonMessage,14,purple,true));
         if(comparison.Count>0 && idle){
             run.Children.Add(Text(Comparison.Summary(comparison),14,ink));
-            run.Children.Add(Text("Mixed phrases count English words written in Hindi script as errors, so also read the text in the saved file.",13,muted));
+            run.Children.Add(Text("Words are compared in English letters, so “नेचर” counts as “nature”. Different spellings of a Hindi word can still count as errors. The saved file has everything that was heard.",13,muted));
             run.Children.Add(Btn("Save results",()=>{
                 var dialog=new Microsoft.Win32.SaveFileDialog{FileName="FlowVoice comparison.csv",Filter="CSV file|*.csv"};
                 if(dialog.ShowDialog(main)!=true)return;

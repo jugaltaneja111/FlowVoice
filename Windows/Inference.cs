@@ -68,6 +68,9 @@ static class Inference {
         stream.AcceptWaveform(16000,audio);engine.Decode(stream);
         var r=stream.Result;return (r.Text.Trim(),r.Timestamps,r.Tokens);
     }
+    // The model sometimes starts Hindi in Arabic script. Languages that use the script are left alone.
+    internal static bool MistookHindi(string text,string language)=>
+        !new[]{"ur","ar","fa","ps","sd","ks","ug"}.Contains(language.Split('-')[0].ToLowerInvariant()) && text.Any(c=>c is >='\u0600' and <='\u06FF');
     // Silence around the clip lets the streaming model settle on the first word and finish the last.
     internal const float Lead=.5f;
     internal static (string Text,float[]? Times,string[]? Tokens) Streaming(OnlineRecognizer engine,float[] audio,string language){
@@ -170,6 +173,10 @@ static class Inference {
                         var floats=new float[(to-from)/2];
                         for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,from+2*i)/32768f;
                         var part=parakeet!=null?Offline(parakeet,floats):Streaming(nemotron!,floats,req.Language);
+                        if(nemotron!=null && MistookHindi(part.Text,req.Language)){
+                            var again=Streaming(nemotron,floats,"hi-IN");
+                            if(again.Text!="")part=again;
+                        }
                         result.Append(part.Text).Append(' ');
                         double offset=from/32000d,length=(to-from)/32000d;
                         var times=part.Times;var tokens=part.Tokens;
