@@ -216,7 +216,7 @@ final class App: UIResponder, UIApplicationDelegate {
         for _ in 0..<10 { type("the quick brown fox ") }
         let each = (CACurrentMediaTime() - start) * 1000 / 200
         let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n%.2f ms per swiped word\n", each, each10)
-        testUndo { undone in testEmoji { failure, seconds in
+        testUndo { undone in self.testEmoji { failure, seconds in
             let failure = undone ?? failure
             self.write((failure.map { "FAIL: \($0)\n" + report } ?? report) + String(format: "%.2f s until the emoji show\n", seconds ?? -1))
         } }
