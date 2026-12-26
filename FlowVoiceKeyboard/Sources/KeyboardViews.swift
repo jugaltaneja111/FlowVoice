@@ -69,6 +69,7 @@ final class KeyboardIdleView: UIView {
     var selectedText: (() -> String?)?
     var replaceSelection: ((String, String) -> Void)?
     var onVoiceEdit: (() -> Void)?
+    var onAction: ((VoiceEdit.Action) -> Void)?
     var voiceEditService: (() -> String?)?
     var onDictate: (() -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
@@ -286,6 +287,7 @@ final class KeyboardIdleView: UIView {
         drawer.onClose = { [weak self] in self?.setMenuVisible(false) }
         drawer.selectedText = { [weak self] in self?.selectedText?() }
         drawer.onVoiceEdit = { [weak self] in self?.onVoiceEdit?() }
+        drawer.onAction = { [weak self] in self?.onAction?($0) }
         drawer.voiceEditService = { [weak self] in self?.voiceEditService?() }
         drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
         drawer.onMode = { [weak self] mode in

@@ -21,6 +21,22 @@ final class VoiceEditTests: XCTestCase {
         XCTAssertEqual(VoiceEdit.around("a", "b "), "b")
         XCTAssertEqual(try VoiceEdit.payload("shorten \"it\"", "a/b"), #"{"instruction":"shorten \"it\"","text":"a/b"}"#)
     }
+    func testActionsKeepOrChangeLetters() {
+        XCTAssertEqual(VoiceEdit.Action.hinglish.letters("कल आना"), "Kal aana")
+        XCTAssertEqual(VoiceEdit.Action.hindi.letters("कल आना"), "कल आना")
+        XCTAssertEqual(VoiceEdit.Action.proofread.letters("कल आना"), "कल आना")
+        XCTAssertEqual(VoiceEdit.Action.english.letters("Come tomorrow"), "Come tomorrow")
+    }
+    func testAppleIsNotAskedForHindiItCannotWrite() async throws {
+        try XCTSkipIf(VoiceEdit.appleKnowsHindi)
+        var settings = FlowVoiceSettings.default
+        settings.privacyMode = true
+        let edit = VoiceEdit(settings: settings, apiKey: "", isOnline: true, appleReady: true)
+        for (action, text) in [(VoiceEdit.Action.hindi, "Come tomorrow"), (.hinglish, "Come tomorrow"), (.english, "कल आना"), (.proofread, "कल आना")] {
+            do { _ = try await edit.apply(action, to: text); XCTFail("No error") }
+            catch { XCTAssertTrue(error.localizedDescription.contains("Hindi"), error.localizedDescription) }
+        }
+    }
     func testReasoningModelsGetNoTemperature() {
         for model in ["gpt-5-mini", "GPT-5", "o3-mini", "gpt-6-luna", "gpt-6.1-terra"] { XCTAssertFalse(OpenAICompatibleClient.acceptsTemperature(model), model) }
         for model in ["gpt-4o-mini", "llama-3.3-70b-versatile", "openai/gpt-oss-20b"] { XCTAssertTrue(OpenAICompatibleClient.acceptsTemperature(model), model) }
