@@ -531,7 +531,8 @@ final class KeyboardViewController: UIInputViewController {
             try directDictation.start(
                 settings: settings,
                 apiKey: apiKey,
-                useRealtime: resolution.useElevenLabs && settings.elevenLabs.keyboardMode == .realtime,
+                // Quiet speech is made louder once it is complete.
+                useRealtime: resolution.useElevenLabs && settings.elevenLabs.keyboardMode == .realtime && !settings.quietModeDefault,
                 keyterms: hints
             )
             // Lets another process finish the recording. An edit instruction is not worth keeping.
@@ -634,6 +635,10 @@ final class KeyboardViewController: UIInputViewController {
         if let realtime = captured.realtimeText?.trimmingCharacters(in: .whitespacesAndNewlines), !realtime.isEmpty {
             return (realtime, "ElevenLabs · Realtime")
         }
+        // A keyboard has little memory, so only up to five minutes.
+        let louder = settings.quietModeDefault ? QuietSpeech.louder(captured.url, longest: 300) : nil
+        defer { if let louder { try? FileManager.default.removeItem(at: louder) } }
+        let recording = louder ?? captured.url
         let apiKey = (try? secrets.get(account: KeychainAccount.elevenLabsAPIKey)) ?? ""
         let resolution = SpeechEngineResolver.resolve(
             settings: settings,
@@ -653,7 +658,7 @@ final class KeyboardViewController: UIInputViewController {
                 let result = try await ElevenLabsClient().transcribeBatch(
                     settings: settings.elevenLabs,
                     apiKey: apiKey,
-                    fileURL: captured.url,
+                    fileURL: recording,
                     mimeType: "audio/wav",
                     languageCode: settings.languageCode,
                     diarize: false,
@@ -669,7 +674,7 @@ final class KeyboardViewController: UIInputViewController {
             throw AppTranscription.required("Recording saved. Tap Open FlowVoice to transcribe it with Nemotron.")
         }
         let localText = try await KeyboardSpeechTranscriber.transcribe(
-            fileURL: captured.url,
+            fileURL: recording,
             languageCode: settings.languageCode,
             hints: hints
         )

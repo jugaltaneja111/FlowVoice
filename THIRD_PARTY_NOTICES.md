@@ -127,3 +127,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Word lists and swipe typing
+
+`Words.tsv` and `Swipe.tsv` are adapted from the [Dakshina dataset](https://github.com/google-research-datasets/dakshina) (Google, CC BY-SA 4.0) and [wordfreq](https://github.com/rspeer/wordfreq) (CC BY-SA 4.0), and are shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
+The weights in `SwipeDecoder.swift` were fitted to the [FUTO Swipe dataset](https://huggingface.co/datasets/futo-org/swipe.futo.org), and `swipes.json` in the tests is a small part of it. Both are used under its MIT licence. It is not part of the app.

@@ -118,8 +118,39 @@ final class App: UIResponder, UIApplicationDelegate {
         keys.pad.touchesBegan([touch], with: nil)
     }
 
+    /// Slides a finger over the letters of a word. Without an end, the finger stays down.
+    private func swipe(_ word: String, end: Bool = true) {
+        let stops = word.map { letter -> CGPoint in
+            let view = keys.pad.subviews.first { ($0.accessibilityLabel ?? "").lowercased() == String(letter) && $0.isAccessibilityElement && !($0 is UIButton) }!
+            return CGPoint(x: view.frame.midX + 2, y: view.frame.midY + 3)
+        }
+        let touch = Press()
+        touch.time = ProcessInfo.processInfo.systemUptime
+        touch.point = stops[0]
+        held = touch
+        keys.pad.touchesBegan([touch], with: nil)
+        for (a, b) in zip(stops, stops.dropFirst()) {
+            for i in 1...8 {
+                touch.point = CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 8, y: a.y + (b.y - a.y) * CGFloat(i) / 8)
+                touch.time += 0.016
+                keys.pad.touchesMoved([touch], with: nil)
+            }
+        }
+        if end { keys.pad.touchesEnded([touch], with: nil); held = nil }
+    }
+    private func pull(_ label: String) {
+        let touch = Press(), view = cap(label)
+        touch.point = CGPoint(x: view.frame.midX, y: view.frame.midY)
+        held = touch
+        keys.pad.touchesBegan([touch], with: nil)
+        for _ in 0..<6 { touch.point.y += 5; touch.time += 0.016; keys.pad.touchesMoved([touch], with: nil) }
+    }
+
     private func play(_ scene: String) {
         switch scene {
+        case "swipe": keys.start(); swipe("meeting"); swipe("tomorrow", end: false)
+        case "swiped": keys.start(); swipe("meeting"); swipe("theek")
+        case "pull": keys.start(); pull("T")
         case "typing": type("meet tomorow")
         case "press": type("hi "); hold("t")
         case "press-top": type("hi "); hold("p")
@@ -154,11 +185,36 @@ final class App: UIResponder, UIApplicationDelegate {
         expect("nahi yaar kaise ho ", "Nahi yaar kaise ho ")
         expect("see you tomorow <", "See you tomorow")
         expect("abc<<", "A")
-        let start = CACurrentMediaTime()
+        func check(_ wanted: String, _ what: String) {
+            if document.before != wanted { failures.append("\(what) gave \(document.before), not \(wanted)") }
+        }
         document.before = ""
+        keys.start()
+        swipe("please"); swipe("send"); swipe("the"); swipe("invoice")
+        check("Please send the invoice", "swiping")
+        type("<")
+        check("Please send the ", "delete after a swipe")
+        swipe("meeting"); type("ok ")
+        check("Please send the meeting ok ", "a letter after a swipe")
+        swipe("theek"); _ = cap("numbers").accessibilityActivate(); type("?")
+        check("Please send the meeting ok theek?", "a sign after a swipe")
+        document.before = ""
+        keys.start()
+        let first = CACurrentMediaTime()
+        for _ in 0..<10 { swipe("international") }
+        let each10 = (CACurrentMediaTime() - first) * 100
+        if KeyboardDevice.isTablet {
+            document.before = ""
+            keys.start()
+            pull("T"); keys.pad.touchesEnded([held!], with: nil); held = nil
+            check("5", "pulling T down")
+        }
+        document.before = ""
+        keys.start()
+        let start = CACurrentMediaTime()
         for _ in 0..<10 { type("the quick brown fox ") }
         let each = (CACurrentMediaTime() - start) * 1000 / 200
-        let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n", each)
+        let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n%.2f ms per swiped word\n", each, each10)
         testEmoji { failure, seconds in
             self.write((failure.map { "FAIL emoji: \($0)\n" + report } ?? report) + String(format: "%.2f s until the emoji show\n", seconds ?? -1))
         }

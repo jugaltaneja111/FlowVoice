@@ -1,13 +1,6 @@
-## iPhone and iPad 2.5.2 (build 36)
+## iPhone and iPad 2.6.1 (build 38)
 
-- **Back to your app by itself.** When the keyboard's microphone button opens FlowVoice, it now starts recording and returns to the app you were in. If iOS does not allow that for an app, FlowVoice says so; go back yourself and keep talking.
-- **Right colours after returning.** The keyboard no longer stays light in a dark app.
-- **No more "[Laughs]".** Sounds that are not words are left out of ElevenLabs dictations.
-- **A microphone switch.** Turn the keyboard's microphone on or off at the top right of FlowVoice. It replaces the strip across the top. While it is on, the keyboard records without opening FlowVoice.
-- **Dictating on iPad works again.** Pressing the microphone could close the FlowVoice keyboard and bring back Apple's. If FlowVoice cannot open to record, the keyboard now records by itself.
-
-## Windows 0.14.1 (x64)
-
-- **Narrower calendar access.** Connecting Google Calendar now asks only for events on calendars you own. An existing connection keeps working.
-
-Quit FlowVoice from the tray before running the installer. It is unsigned, so Windows may show a warning.
+- **Swipe typing.** Slide a finger over the letters of a word without lifting it. It works for English, Hindi in English letters and the words in your dictionary. The row above the keys shows other words it could be, and delete removes the whole word. Turn it off in Settings → Keyboard.
+- **Neighbouring letters.** A slow slide between letters side by side, such as T and Y, now stays part of the word.
+- **Whisper mode.** Quiet speech is made louder before it is transcribed, for dictations and voice editing.
+- **A proper iPad layout.** Delete and return are at the end of the letter rows, there is a shift key on both sides, and the keys are taller. Pull a letter down to type the number or sign on it.

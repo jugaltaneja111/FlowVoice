@@ -14,12 +14,13 @@ let package = Package(
         .target(
             name: "FlowVoiceCore",
             path: "Sources/FlowVoiceCore",
-            resources: [.copy("Resources/Words.tsv")]
+            resources: [.copy("Resources/Words.tsv"), .copy("Resources/Swipe.tsv")]
         ),
         .testTarget(
             name: "FlowVoiceCoreTests",
             dependencies: ["FlowVoiceCore"],
-            path: "Tests/FlowVoiceCoreTests"
+            path: "Tests/FlowVoiceCoreTests",
+            resources: [.copy("Fixtures/swipes.json")]
         )
     ]
 )

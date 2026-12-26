@@ -543,7 +543,7 @@ final class AppModel: ObservableObject {
                 audio: AudioPayload(fileURL: url, mimeType: "audio/wav", durationSeconds: 0),
                 languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
                 dictionaryHints: router.dictionaryHints(from: dictionaryEntries()),
-                quietMode: false, diarize: false))
+                quietMode: settings.quietModeDefault, diarize: false))
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
             snapshot.finalText = result.text

@@ -28,7 +28,13 @@ final class KeyboardPadView: UIView {
     private var nextID = 0
     private let callout = KeyCallout()
     private let choicesView = KeyChoicesView()
+    private let trail = SwipeTrail()
     private var calloutHide: DispatchWorkItem?
+    /// Sliding over the letters writes a word.
+    var swipes = false {
+        didSet { pad.swipes = swipes }
+    }
+    var swipeKeys: SwipeKeys? { SwipeKeys(pad.layout) }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,6 +43,7 @@ final class KeyboardPadView: UIView {
         globeButton.isHidden = true
         globeButton.accessibilityLabel = "Next keyboard"
         addSubview(globeButton)
+        addSubview(trail)
         addSubview(callout)
         addSubview(choicesView)
     }
@@ -57,6 +64,7 @@ final class KeyboardPadView: UIView {
             KeyboardLayout(page: $0, width: setup.width, sizes: setup.sizes, field: setup.field, globe: setup.globe, emoji: setup.emoji, currency: setup.currency)
         }
         pad.resize(width: setup.width, make: make)
+        pad.pulls = setup.sizes.tablet ? setup.currency : nil
         touchIDs.removeAll()
         refresh(rebuild: true)
     }
@@ -126,6 +134,7 @@ final class KeyboardPadView: UIView {
             let pressed = pad.pressed
             for (index, cap) in caps.enumerated() { style(cap, index, pressed.contains(index)) }
             drawCallouts()
+            trail.show(pad.trail, colour: theme.text)
         }
     }
 
@@ -160,7 +169,9 @@ final class KeyboardPadView: UIView {
         case .character:
             let title = pad.title(index) ?? ""
             let capital = title.first?.isUppercase == true
-            cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22)
+            let sign = pad.sign(index)
+            cap.sign = sign.map { $0.pulled ? "" : $0.text }
+            if let sign, sign.pulled { cap.set(text: sign.text, size: 26) } else { cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22) }
             cap.accessibilityLabel = title
             // An iPad key darkens instead of showing its letter above the finger.
             if setup.sizes.tablet, pressed { fill = theme.keyPressed }
@@ -243,14 +254,23 @@ final class KeyboardPadView: UIView {
 private final class KeyCap: UIView {
     private let label = UILabel()
     private let image = UIImageView()
+    private let small = UILabel()
     private var symbol = ""
     private var size: CGFloat = 0
     var activate: (() -> Void)?
     var tint: UIColor = .white {
-        didSet { if tint != oldValue { label.textColor = tint; image.tintColor = tint } }
+        didSet { if tint != oldValue { label.textColor = tint; image.tintColor = tint; small.textColor = tint.withAlphaComponent(0.55) } }
+    }
+    /// The sign above an iPad's letter. Nil when the key has none; empty while the sign fills the key.
+    var sign: String? {
+        didSet {
+            guard sign != oldValue else { return }
+            small.text = sign
+            if (sign ?? "").isEmpty != (oldValue ?? "").isEmpty { setNeedsLayout() }
+        }
     }
     var legendsHidden = false {
-        didSet { if legendsHidden != oldValue { label.alpha = legendsHidden ? 0 : 1; image.alpha = label.alpha } }
+        didSet { if legendsHidden != oldValue { label.alpha = legendsHidden ? 0 : 1; image.alpha = label.alpha; small.alpha = label.alpha } }
     }
 
     override init(frame: CGRect) {
@@ -266,20 +286,26 @@ private final class KeyCap: UIView {
         label.textColor = tint
         image.contentMode = .center
         image.tintColor = tint
+        small.textAlignment = .center
+        small.font = .systemFont(ofSize: 13)
+        small.textColor = tint.withAlphaComponent(0.55)
         addSubview(label)
         addSubview(image)
+        addSubview(small)
     }
     required init?(coder: NSCoder) { nil }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = bounds
+        // The letter makes room for the sign above it.
+        label.frame = (sign ?? "").isEmpty ? bounds : CGRect(x: 0, y: bounds.height * 0.24, width: bounds.width, height: bounds.height * 0.76)
+        small.frame = CGRect(x: 0, y: 4, width: bounds.width, height: 16)
         image.frame = bounds
         layer.cornerRadius = min(8, bounds.height / 4)
     }
     override func accessibilityActivate() -> Bool { activate?(); return true }
 
-    func reset() { symbol = ""; size = 0; label.text = nil; image.image = nil }
+    func reset() { symbol = ""; size = 0; label.text = nil; image.image = nil; sign = nil }
 
     func set(text: String, size: CGFloat) {
         if label.text != text { label.text = text }
@@ -289,6 +315,40 @@ private final class KeyCap: UIView {
         guard symbol != self.symbol else { return }
         self.symbol = symbol
         image.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))
+    }
+}
+
+/// The line that follows a finger writing a word. It fades out behind the finger.
+private final class SwipeTrail: UIView {
+    private let line = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        line.fillColor = nil
+        line.lineWidth = 5
+        line.lineCap = .round
+        line.lineJoin = .round
+        line.opacity = 0
+        layer.addSublayer(line)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ points: [CGPoint]?, colour: UIColor) {
+        guard let points, points.count > 1 else {
+            // The layer fades by itself when it is not told otherwise.
+            if line.opacity > 0 { CATransaction.begin(); CATransaction.setDisableActions(false); CATransaction.setAnimationDuration(0.2); line.opacity = 0; CATransaction.commit() }
+            return
+        }
+        let path = UIBezierPath(), recent = points.suffix(40)
+        path.move(to: recent.first!)
+        for point in recent.dropFirst() { path.addLine(to: point) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        line.path = path.cgPath
+        line.strokeColor = colour.withAlphaComponent(0.45).cgColor
+        line.opacity = 1
+        CATransaction.commit()
     }
 }
 

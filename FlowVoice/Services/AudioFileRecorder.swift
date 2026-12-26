@@ -11,6 +11,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     @Published private(set) var fileURL: URL?
 
     private var recorder: AVAudioRecorder?
+    private var quietMode = false
     private var meterTimer: Timer?
     private var startedAt: Date?
     private var accumulated: TimeInterval = 0
@@ -41,6 +42,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
 
     func start(quietMode: Bool, sessionPrepared: Bool = false) throws -> URL {
         guard !isRecording else { throw CocoaError(.fileWriteUnknown) }
+        self.quietMode = quietMode
         if !sessionPrepared { try configureSession(quietMode: quietMode) }
         let url = Self.makeRecordingURL()
         let settings: [String: Any] = [
@@ -119,7 +121,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
             .playAndRecord,
-            mode: quietMode ? .measurement : .default,
+            mode: .default,
             options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers]
         )
         if quietMode, session.isInputGainSettable {
@@ -146,7 +148,7 @@ final class AudioFileRecorder: NSObject, ObservableObject {
     private func tick() {
         recorder?.updateMeters()
         let power = recorder?.averagePower(forChannel: 0) ?? -160
-        let normalized = max(0, min(1, (power + 50) / 50))
+        let normalized = max(0, min(1, (power + (quietMode ? 70 : 50)) / 50))
         level = normalized
         if let startedAt, !isPaused {
             elapsed = accumulated + Date().timeIntervalSince(startedAt)

@@ -108,6 +108,10 @@ final class KeyboardIdleView: UIView {
     /// The person's own words, and shortcuts from iOS Settings.
     private var mine: Set<String> = []
     private var shortcuts: [String: String] = [:]
+    /// The same words as the person writes them, for swiping.
+    private var own: [String] = []
+    /// The word just swiped, and the others it could have been.
+    private var swiped: (text: String, others: [String])?
     /// Words the person has put back after a correction.
     private var kept: Set<String> = []
     private var corrected: (typed: String, text: String)?
@@ -156,6 +160,7 @@ final class KeyboardIdleView: UIView {
         if traits.firstPage != self.traits.firstPage || traits.type != self.traits.type { pad.show(traits.firstPage) }
         self.traits = traits
         self.globe = globe
+        updateSwipes()
         applySetup()
     }
 
@@ -164,7 +169,11 @@ final class KeyboardIdleView: UIView {
         closeEmoji()
         pad.show(traits.firstPage)
         corrected = nil
+        swiped = nil
         addedSpace = false
+        updateSwipes()
+        // Read the words before the first swipe needs them.
+        if pad.swipes { DispatchQueue.global(qos: .userInitiated).async { _ = SwipeDecoder.shared } }
         if hapticsOn { impact.prepare() }
         refreshFromDocument()
     }
@@ -178,6 +187,12 @@ final class KeyboardIdleView: UIView {
     func learn(words: [String], shortcuts: [String: String]) {
         mine = Set(words.flatMap { $0.split(whereSeparator: \.isWhitespace) }.map { $0.lowercased() })
         self.shortcuts = shortcuts
+        own = Array(Set(words.filter { shortcuts[$0.lowercased()] == nil && $0.count > 1 && !$0.contains(where: \.isWhitespace) })).sorted()
+    }
+
+    /// Addresses are not words, and the emoji search takes letters one at a time.
+    private func updateSwipes() {
+        pad.swipes = Self.option("swipe") && ![.emailAddress, .URL].contains(traits.type) && !isSearchingEmoji && !UIAccessibility.isVoiceOverRunning
     }
 
     override func layoutSubviews() {
@@ -304,6 +319,7 @@ final class KeyboardIdleView: UIView {
         if isSearchingEmoji, let panel = emojiPanel {
             switch effect {
             case .insert(let text): panel.type(text); pad.suggestCapital(false); return
+            case .swipe: return
             case .space: panel.type(" "); return
             case .enter, .emoji: setEmojiSearch(false); return
             case .trackpad, .move: return
@@ -317,12 +333,14 @@ final class KeyboardIdleView: UIView {
         case .tick:
             if hapticsOn { selection.selectionChanged() }
         case .insert(let text): insert(text)
+        case .swipe(let points, let shift, let letter): swipe(points, shift, letter)
         case .space: insertSpace()
         case .enter:
             finishWord()
             addedSpace = false
             document?()?.insertText("\n")
             corrected = nil
+            swiped = nil
             refreshFromDocument()
         case .delete: beginDelete()
         case .deleteEnded: endDelete()
@@ -330,6 +348,7 @@ final class KeyboardIdleView: UIView {
             let proxy = document?()
             cursor = on ? TrackpadCursorModel(before: proxy?.documentContextBeforeInput ?? "", after: proxy?.documentContextAfterInput ?? "", wrapWidth: 36) : nil
             corrected = nil
+            swiped = nil
             addedSpace = false
             if !on { refreshFromDocument() }
         case .move(let steps, let lines):
@@ -353,6 +372,7 @@ final class KeyboardIdleView: UIView {
             guard let self else { return }
             self.handle(.press)
             self.corrected = nil
+            self.swiped = nil
             self.addedSpace = false
             self.document?()?.insertText(emoji)
         }
@@ -368,6 +388,7 @@ final class KeyboardIdleView: UIView {
         guard let panel = emojiPanel else { return }
         endDelete()
         emojiPanel = nil
+        updateSwipes()
         panel.close()
         panel.removeFromSuperview()
         showEmoji()
@@ -377,6 +398,7 @@ final class KeyboardIdleView: UIView {
     private func setEmojiSearch(_ on: Bool) {
         endDelete()
         emojiPanel?.setSearching(on)
+        updateSwipes()
         if on { pad.show(.letters); pad.suggestCapital(false) }
         showEmoji()
     }
@@ -399,10 +421,47 @@ final class KeyboardIdleView: UIView {
         guard let proxy = document?() else { return }
         if Self.closers.contains(text) {
             if addedSpace, before.hasSuffix(" ") { proxy.deleteBackward() } else { finishWord() }
-        } else { corrected = nil }
+        } else {
+            corrected = nil
+            // A letter after a swiped word starts the next word.
+            if text.first?.isLetter == true, justSwiped != nil { proxy.insertText(" ") }
+        }
+        swiped = nil
         addedSpace = false
         proxy.insertText(text)
         if Self.closers.contains(text) { corrected?.text += text }
+        refreshFromDocument()
+    }
+
+    /// The swiped word, while it still ends at the cursor.
+    private var justSwiped: (text: String, others: [String])? {
+        guard let swiped, before.hasSuffix(swiped.text) else { return nil }
+        return swiped
+    }
+
+    private func swipe(_ points: [CGPoint], _ shift: ShiftState, _ letter: String?) {
+        guard let proxy = document?() else { return }
+        var words = pad.swipeKeys.map { SwipeDecoder.shared.words(for: points, on: $0, mine: own) } ?? []
+        // Names the word list has in small letters, such as India.
+        words = words.map { word in
+            guard word == word.lowercased(), let name = guesses(word).first, name != word, name.lowercased() == word else { return word }
+            return name
+        }
+        if shift == .on { words = words.map { $0.prefix(1).uppercased() + $0.dropFirst() } }
+        if shift == .locked { words = words.map { $0.uppercased() } }
+        guard let word = words.first else {
+            if let letter { insert(letter) } else { refreshFromDocument() }
+            return
+        }
+        if justSwiped == nil, !addedSpace { finishWord() }
+        // The space between words is added here, so words can be swiped one after another.
+        if let last = before.last, !last.isWhitespace, !"([{“‘\"'@#/-_".contains(last) || justSwiped != nil { proxy.insertText(" ") }
+        proxy.insertText(word)
+        swiped = (word, words)
+        corrected = nil
+        addedSpace = false
+        if hapticsOn { selection.selectionChanged() }
+        UIAccessibility.post(notification: .announcement, argument: word)
         refreshFromDocument()
     }
 
@@ -419,12 +478,15 @@ final class KeyboardIdleView: UIView {
             proxy.insertText(" ")
             corrected?.text += " "
         }
+        swiped = nil
         refreshFromDocument()
     }
 
     /// Corrects the word before the cursor, if it is clearly mistyped.
     private func finishWord() {
         corrected = nil
+        // Swiped words come from the word list, so they are not corrected.
+        guard justSwiped == nil else { return }
         let context = before
         let word = KeyboardTypingHelpers.currentWord(before: context)
         guard !word.isEmpty, document?()?.selectedText?.isEmpty != false, let better = correction(word, context) else { return }
@@ -460,6 +522,7 @@ final class KeyboardIdleView: UIView {
         if !word.isEmpty, suggestion != word { replace(word, with: suggestion) }
         document?()?.insertText(" ")
         corrected = nil
+        swiped = nil
         addedSpace = true
         refreshFromDocument()
     }
@@ -490,11 +553,15 @@ final class KeyboardIdleView: UIView {
             for _ in 0..<last.text.count { proxy.deleteBackward() }
             proxy.insertText(last.typed)
             kept.insert(last.typed.lowercased())
+        } else if deletes == 1, let word = justSwiped?.text {
+            // One swipe, one delete.
+            for _ in 0..<word.count { proxy.deleteBackward() }
         } else {
             let count = deletes > 20 ? KeyboardTypingHelpers.wordDeleteCount(before: before) : 1
             for _ in 0..<count { proxy.deleteBackward() }
         }
         corrected = nil
+        swiped = nil
         if deletes > 1, hapticsOn { selection.selectionChanged() }
         refreshFromDocument()
     }
@@ -531,6 +598,10 @@ final class KeyboardIdleView: UIView {
         let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30
         suggestionBar.isHidden = !shown
         guard shown else { return }
+        if let swiped = justSwiped {
+            suggestionBar.setSlots(KeyboardTypingHelpers.paddedSuggestions(swiped.others, currentWord: swiped.text), highlighted: swiped.text)
+            return
+        }
         let range = NSRange(location: 0, length: (word as NSString).length)
         var others = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
         let better = correction(word, context)

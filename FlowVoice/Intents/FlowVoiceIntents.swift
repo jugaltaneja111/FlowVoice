@@ -169,8 +169,10 @@ private enum ShortcutSpeech {
         guard current.allowsShortcutSpeech, current.elevenLabs.region == settings.elevenLabs.region else {
             throw CaptureIssue("Speech settings changed. Check ElevenLabs and privacy settings before retrying.")
         }
+        let louder = settings.quietModeDefault ? QuietSpeech.louder(url) : nil
+        defer { if let louder { try? FileManager.default.removeItem(at: louder) } }
         let result = try await ElevenLabsClient().transcribeBatch(settings: settings.elevenLabs, apiKey: key,
-            fileURL: url, mimeType: "audio/m4a", languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
+            fileURL: louder ?? url, mimeType: louder == nil ? "audio/m4a" : "audio/wav", languageCode: LanguageCatalog.sanitizedLanguageCode(settings.languageCode),
             diarize: false, keyterms: model.router.dictionaryHints(from: model.dictionaryEntries()))
         guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CaptureIssue("No speech detected.") }
         let plan = WritingPlan(result.text, mode: style.mode ?? settings.writingMode, commands: settings.voiceCommands, englishLetters: settings.englishLetters,
