@@ -25,8 +25,14 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? T
         if(id=="Hinglish")lang="en";
         // A short glossary biases spelling only. Language detection still runs on the audio.
         string hint="";
-        if(id=="Whisper")foreach(string term in terms??[]){if(hint.Length+term.Length>240)break;hint+=(hint==""?"":", ")+term;}
-        return JsonSerializer.Deserialize<Heard>(await Inference.Run(Model.For(id),new(wav,lang,hint),false,ct))!;
+        if(id=="Whisper")hint=Hint(terms??[]);
+        return JsonSerializer.Deserialize<Heard>(await Inference.Run(Model.For(id),new(wav,lang,hint),false,ct))??throw new InvalidDataException();
+    }
+    // At most 240 characters. A long term that does not fit leaves room for shorter ones after it.
+    internal static string Hint(string[] terms){
+        string hint="";
+        foreach(string term in terms){string next=hint==""?term:hint+", "+term;if(next.Length<=240)hint=next;}
+        return hint;
     }
     internal async Task<Heard> Recognize(byte[] wav,string key,SpeechOptions opts,Action<string> status,CancellationToken ct){
         try{
@@ -95,6 +101,7 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? T
         var pieces=Pieces(hindi,PieceBytes);
         if(pieces.Count<2 || string.Concat(pieces)!=hindi || pieces.Any(p=>Encoding.UTF8.GetByteCount(p.TrimEnd())>PieceBytes) ||
            !pieces[0].TrimEnd().EndsWith('।') || string.Concat(Pieces(new string('x',5000),PieceBytes)).Length!=5000)throw new Exception("Long text pieces");
+        if(Hint([new string('a',200),new string('b',50),"GST"])!=new string('a',200)+", GST" || Hint([new string('a',120),new string('b',119)]).Length!=120)throw new Exception("Hints");
         if(!Prompt("99<|im_end|>","Natural","Hindi","").Contains("99< |im_end| >"))throw new Exception("Boundary");
         using var bytes=new MemoryStream([1,2,3]);
         var fixture=new Asset("test",3,Convert.ToHexString(SHA256.HashData(bytes.ToArray())));

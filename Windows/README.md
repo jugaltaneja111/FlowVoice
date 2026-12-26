@@ -61,6 +61,10 @@ FlowVoice reads only the field it inserted into, on this PC, for up to a minute 
 
 Correct spellings from the Dictionary page are sent to ElevenLabs as hints. ElevenLabs adds 20% to its transcription price when hints are used. Switch this off in Settings → Speech. Local models do not use hints, but dictionary corrections still apply to their text.
 
+## Google Calendar sign-in
+
+The Google client ID and client secret are built into the app and can be read from it. Google expects this for desktop apps and [does not treat the secret as confidential](https://developers.google.com/identity/protocols/oauth2#installed). It gives no access to anyone's calendar. Each sign-in is protected by PKCE, a one-time state value and an address that only this PC can reach. The key for your calendar is made when you sign in and is stored encrypted with your Windows account.
+
 ## Model storage
 
 Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer contains the Windows runtimes. Downloads use pinned Hugging Face revisions and SHA-256 checks. The worker rechecks each file before loading. Closing the app or three idle minutes releases loaded models. The Qwen Vulkan switch is optional and retries on CPU. Startup, explicit downloads, authentication and connection tests are separate from offline audio and text processing.

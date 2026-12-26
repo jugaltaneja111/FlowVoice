@@ -34,6 +34,8 @@ enum TextUtilities {
             } else if !"\"'”’)".contains(character) {
                 ended = false
             }
+            // A saved snippet held aside (KeptSnippets) starts the sentence as it was written.
+            if let scalar = character.unicodeScalars.first, (0xE000...0xF8FF).contains(scalar.value) { capitalizeNext = false }
             if capitalizeNext, character.isLetter {
                 result.append(contentsOf: String(character).uppercased())
                 capitalizeNext = false

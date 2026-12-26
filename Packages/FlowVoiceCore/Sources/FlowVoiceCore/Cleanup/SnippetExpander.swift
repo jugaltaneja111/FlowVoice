@@ -18,12 +18,8 @@ public struct SnippetExpander: Sendable {
             return SnippetExpansion(text: text, expandedIDs: [])
         }
 
-        let ordered = snippets.sorted { $0.triggerPhrase.count > $1.triggerPhrase.count }
-        var result = text
-        var expanded: [UUID] = []
         let whole = TextUtilities.normalizedPhrase(text)
-
-        for snippet in ordered {
+        for snippet in KeptSnippets.longestFirst(snippets) {
             let trigger = TextUtilities.normalizedPhrase(snippet.triggerPhrase)
             guard !trigger.isEmpty else { continue }
             if whole == trigger || whole == "insert \(trigger)" || whole == "snippet \(trigger)" {
@@ -31,16 +27,63 @@ public struct SnippetExpander: Sendable {
             }
         }
 
-        for snippet in ordered {
+        var kept = KeptSnippets()
+        let result = kept.hideTriggers(in: text, snippets: snippets)
+        return SnippetExpansion(text: kept.restore(TextUtilities.collapseWhitespace(result)), expandedIDs: kept.expandedIDs)
+    }
+}
+
+/// Holds saved text aside while the words around it are tidied, so a snippet arrives exactly as it was saved.
+/// Each piece is replaced by one private character, which no cleanup rule treats as a word.
+struct KeptSnippets {
+    private(set) var expandedIDs: [UUID] = []
+    private var pieces: [String] = []
+    private static let first: UInt32 = 0xE000, limit = 6_000
+
+    static func longestFirst(_ snippets: [VoiceSnippetDTO]) -> [VoiceSnippetDTO] {
+        snippets.sorted { $0.triggerPhrase.count > $1.triggerPhrase.count }
+    }
+
+    /// Snippets that are already written out, by an AI service or an earlier pass. Text no longer than its
+    /// trigger is left alone: it may be part of a trigger.
+    mutating func hideWritten(in text: String, snippets: [VoiceSnippetDTO]) -> String {
+        var result = text
+        for snippet in snippets.sorted(by: { $0.templateText.count > $1.templateText.count }) {
+            let written = snippet.templateText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard written.count > snippet.triggerPhrase.count, result.contains(written) else { continue }
+            _ = hide(TextUtilities.escapeRegex(written), as: written, in: &result)
+        }
+        return result
+    }
+
+    mutating func hideTriggers(in text: String, snippets: [VoiceSnippetDTO]) -> String {
+        var result = text
+        for snippet in Self.longestFirst(snippets) {
             let trigger = snippet.triggerPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trigger.isEmpty else { continue }
-            let pattern = "(?i)(?<![\\w])(?:insert\\s+|snippet\\s+)?\(TextUtilities.escapeRegex(trigger))(?![\\w])"
-            if result.range(of: pattern, options: .regularExpression) != nil {
-                result = result.replacingOccurrences(of: pattern, with: snippet.templateText, options: .regularExpression)
-                expanded.append(snippet.id)
+            if hide("(?i)(?:insert\\s+|snippet\\s+)?" + TextUtilities.escapeRegex(trigger), as: snippet.templateText, in: &result) {
+                expandedIDs.append(snippet.id)
             }
         }
+        return result
+    }
 
-        return SnippetExpansion(text: TextUtilities.collapseWhitespace(result), expandedIDs: expanded)
+    func restore(_ text: String) -> String {
+        guard !pieces.isEmpty else { return text }
+        var result = ""
+        for scalar in text.unicodeScalars {
+            let index = Int(scalar.value) - Int(Self.first)
+            if pieces.indices.contains(index) { result += pieces[index] } else { result.unicodeScalars.append(scalar) }
+        }
+        return result
+    }
+
+    private mutating func hide(_ pattern: String, as piece: String, in text: inout String) -> Bool {
+        guard pieces.count < Self.limit, let mark = Unicode.Scalar(Self.first + UInt32(pieces.count)) else { return false }
+        let changed = text.replacingOccurrences(of: "(?<![\\w])(?:" + pattern + ")(?![\\w])", with: String(Character(mark)), options: .regularExpression)
+        guard changed != text else { return false }
+        text = changed
+        pieces.append(piece)
+        return true
     }
 }

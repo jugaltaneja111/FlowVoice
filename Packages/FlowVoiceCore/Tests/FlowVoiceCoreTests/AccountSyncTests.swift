@@ -11,11 +11,11 @@ private struct Plain: SyncSealing {
 @MainActor private final class Server: SyncCloud {
     var rows: [String: CloudRow] = [:], rev: Int64 = 0
     var pause: (() async throws -> Void)?
-    var pushes = 0
+    var pushes = 0, repeats = false
     func vault() async throws -> CloudRow? { rows[SyncEngine.vaultID] }
     func pull(after: Int64) async throws -> [CloudRow] {
         try await pause?()
-        return Array(rows.values.filter { $0.rev > after }.sorted { $0.rev < $1.rev }.prefix(7))
+        return Array(rows.values.filter { repeats || $0.rev > after }.sorted { $0.rev < $1.rev }.prefix(7))
     }
     func push(_ changes: [CloudChange]) async throws -> [String: Int64] {
         try await pause?()
@@ -33,6 +33,7 @@ private struct Plain: SyncSealing {
 @MainActor private final class Device: SyncSide {
     var items: [String: SyncFields] = [:], copies: [String] = [], saved: Data?
     var allowed = "hist note snip"
+    var full = false
     let own: Set<String>
     init(_ own: Set<String>) { self.own = own }
     var kinds: String { allowed }
@@ -42,7 +43,10 @@ private struct Plain: SyncSealing {
         if fields?["text"] != "refuse" { items[id] = fields?.filter { own.contains($0.key) } }
     }
     func keepCopy(_ id: String, _ fields: SyncFields) throws { copies.append(fields["text"]!) }
-    func commit(_ changes: () throws -> Void) throws { try changes() }
+    func commit(_ changes: () throws -> Void) throws {
+        let before = items
+        do { try changes(); if full { throw CocoaError(.fileWriteOutOfSpace) } } catch { items = before; throw error }
+    }
     func save(_ state: SyncState) throws { saved = try JSONEncoder().encode(state) }
     func ready() async throws {}
     var view: String { items.sorted { $0.key < $1.key }.map { $0.key + "=" + ($0.value["text"] ?? "") }.joined(separator: "|") }
@@ -143,6 +147,28 @@ final class AccountSyncTests: XCTestCase {
 
         server.rows = [:]
         do { try await one.run(); XCTFail("Ignored reset") } catch { XCTAssertEqual(error as? SyncProblem, .reset(empty: true)) }
+    }
+
+    @MainActor func testFailedSaveAndRepeatedPage() async throws {
+        let server = Server()
+        _ = try await server.push([CloudChange(id: SyncEngine.vaultID, body: "x", deleted: false, base: 0)])
+        let first = Device(["text"]), second = Device(["text"])
+        for i in 0..<12 { first.items["note/\(i)"] = ["text": "t\(i)"] }
+        try await engine(server, first).run()
+        let sync = engine(server, second)
+        second.full = true
+        do { try await sync.run(); XCTFail("The failed save was not reported") } catch is CocoaError {}
+        XCTAssertTrue(second.items.isEmpty)
+        // The same engine must not believe it holds what was never saved, or it would delete it everywhere.
+        second.full = false
+        let pushes = server.pushes
+        try await sync.run(allowManyDeletions: true)
+        XCTAssertEqual(second.view, first.view)
+        XCTAssertEqual(server.pushes, pushes)
+
+        server.repeats = true
+        do { try await engine(server, second).run(); XCTFail("Kept reading the same page") }
+        catch let problem as SyncProblem { XCTAssertEqual(problem, .stuck) }
     }
 
     func testAccountCode() {

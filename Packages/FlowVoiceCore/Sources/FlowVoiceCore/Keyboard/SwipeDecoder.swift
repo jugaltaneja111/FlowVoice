@@ -16,7 +16,9 @@ public struct SwipeKeys: Equatable, Sendable {
             if key.frame.minY < 1 { row.append(key.frame) }
         }
         guard found.allSatisfy({ $0 != nil }), row.count > 1, let first = layout.keys.first else { return nil }
-        across = row[1].minX - row[0].minX
+        let lefts = row.map(\.minX).sorted()
+        across = lefts[1] - lefts[0]
+        guard across > 0 else { return nil }
         // Rows count as a little further apart than keys, as they are on a phone.
         down = max(1, (layout.keys.map(\.frame.minY).filter { $0 > 1 }.min() ?? first.frame.height)) / 1.25
         let scale = SIMD2(Float(across), Float(down))
@@ -35,6 +37,8 @@ public final class SwipeDecoder: Sendable {
     private let text: [UInt8]
     /// Where each word starts and ends in `text`, and how common it is.
     private let words: [(start: Int32, end: Int32, common: Float)]
+    /// The words for each first and last letter, so that a swipe looks only at words that could fit.
+    private let groups: [[Int32]]
 
     convenience init() {
         let url = Bundle.module.url(forResource: "Swipe", withExtension: "tsv")
@@ -44,13 +48,29 @@ public final class SwipeDecoder: Sendable {
         text = [UInt8](data)
         var words: [(start: Int32, end: Int32, common: Float)] = []
         words.reserveCapacity(60_000)
+        var groups = [[Int32]](repeating: [], count: 26 * 26)
         var start = 0, tab = 0, value = 0
         for (i, byte) in text.enumerated() {
             if byte == 9 { tab = i; value = 0 }
-            else if byte == 10 { words.append((Int32(start), Int32(tab), Float(value) / 100)); start = i + 1; tab = 0 }
-            else if tab > start { value = value * 10 + Int(byte) - 48 }
+            else if byte == 10 {
+                // Lines that are not a word and a number are skipped.
+                if tab > start, let (a, z) = Self.outer(text[start..<tab]) {
+                    groups[a * 26 + z].append(Int32(words.count))
+                    words.append((Int32(start), Int32(tab), Float(value) / 100))
+                }
+                start = i + 1; tab = 0
+            }
+            else if tab > start, (48...57).contains(byte), value < 1_000_000 { value = value * 10 + Int(byte) - 48 }
         }
         self.words = words
+        self.groups = groups
+    }
+
+    /// The first and last letters, counted from a. Nil if there is anything but a to z and apostrophes.
+    private static func outer(_ bytes: ArraySlice<UInt8>) -> (Int, Int)? {
+        guard bytes.allSatisfy({ (97...122).contains($0) || $0 == 39 }),
+              let a = bytes.first(where: { $0 != 39 }), let z = bytes.last(where: { $0 != 39 }) else { return nil }
+        return (Int(a) - 97, Int(z) - 97)
     }
 
     private struct Candidate {
@@ -73,7 +93,6 @@ public final class SwipeDecoder: Sendable {
 
         var found: [Candidate] = []
         func consider(_ word: Int, _ bytes: ArraySlice<UInt8>, _ common: Float) {
-            guard let a = bytes.first(where: { $0 != 39 }), let z = bytes.last(where: { $0 != 39 }), starts[Int(a) - 97], ends[Int(z) - 97] else { return }
             var letters: [SIMD2<Float>] = [], previous: UInt8 = 0, total: Float = 0
             for byte in bytes where byte != 39 && byte != previous {
                 let centre = keys.centres[Int(byte) - 97]
@@ -87,10 +106,17 @@ public final class SwipeDecoder: Sendable {
             for i in 0..<Self.samples { apart += Self.squared(ideal[i], path[i]) }
             found.append(Candidate(word: word, letters: letters, common: common, length: total, path: ideal, apart: apart / Float(Self.samples)))
         }
-        for (i, word) in words.enumerated() { consider(i, text[Int(word.start)..<Int(word.end)], word.common) }
+        for a in 0..<26 where starts[a] {
+            for z in 0..<26 where ends[z] {
+                for i in groups[a * 26 + z] {
+                    let word = words[Int(i)]
+                    consider(Int(i), text[Int(word.start)..<Int(word.end)], word.common)
+                }
+            }
+        }
         for (i, word) in mine.enumerated() {
             let bytes = Array(word.lowercased().utf8)
-            guard bytes.count > 1, bytes.count < 30, bytes.allSatisfy({ (97...122).contains($0) || $0 == 39 }), bytes.contains(where: { $0 != 39 }) else { continue }
+            guard bytes.count > 1, bytes.count < 30, let (a, z) = Self.outer(bytes[...]), starts[a], ends[z] else { continue }
             consider(-1 - i, bytes[...], 5)
         }
         if found.count > Self.kept {

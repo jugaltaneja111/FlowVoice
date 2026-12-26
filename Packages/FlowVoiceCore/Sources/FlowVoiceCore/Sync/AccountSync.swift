@@ -66,6 +66,8 @@ public enum SyncProblem: Error, Equatable {
     case reset(empty: Bool)
     case manyDeletions(Int)
     case busy
+    /// The account sent the same page again.
+    case stuck
 }
 
 @MainActor public final class SyncEngine {
@@ -107,6 +109,7 @@ public enum SyncProblem: Error, Equatable {
             while true {
                 let page = try await cloud.pull(after: after)
                 guard let last = page.last else { break }
+                guard last.rev > after else { throw SyncProblem.stuck }
                 for row in page { newest[row.id] = row }
                 after = last.rev
             }
@@ -121,7 +124,8 @@ public enum SyncProblem: Error, Equatable {
             var local = try read()
             let kinds = side.kinds
             if !incoming.isEmpty {
-                try side.commit {
+                let before = state
+                do { try side.commit {
                     for (row, fields) in incoming {
                         let mine = local[row.id]
                         let edited = Self.changed(mine, state.items[row.id])
@@ -144,6 +148,10 @@ public enum SyncProblem: Error, Equatable {
                         if let mine = local[row.id] { state.items[row.id]?.fields = Self.overlay(fields, mine) }
                         else { state.items[row.id]?.unsupported = true }
                     }
+                } } catch {
+                    // Nothing was saved on this device, so nothing was agreed.
+                    state = before
+                    throw error
                 }
             }
             if !incoming.isEmpty || state.cursor != after || state.kinds != kinds {
