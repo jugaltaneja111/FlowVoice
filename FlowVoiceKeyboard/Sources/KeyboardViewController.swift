@@ -213,6 +213,12 @@ final class KeyboardViewController: UIInputViewController {
         idleView.replaceSelection = { [weak self] original, replacement in
             guard let self, self.textDocumentProxy.selectedText == original else { return }
             self.textDocumentProxy.insertText(replacement)
+            self.idleView.offerUndo("Edited", of: replacement, replaced: original)
+        }
+        // Taking the text out again is not a correction to learn from.
+        idleView.onUndo = { [weak self] in
+            self?.watch = nil
+            self?.dictated = nil
         }
         idleView.onVoiceEdit = { [weak self] in
             self?.beginVoiceEdit()
@@ -790,6 +796,7 @@ final class KeyboardViewController: UIInputViewController {
         didInsertFinalResult = true
         lastInsertedSession = decision.sessionID
         store.saveLastInsertedSession(decision.sessionID)
+        let selected = textDocumentProxy.selectedText.flatMap { $0.isEmpty ? nil : $0 }
         textDocumentProxy.insertText(decision.text)
         startWatching(decision.text)
         store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
@@ -801,6 +808,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveSnapshot(next)
         snapshot = next
         refreshUI()
+        idleView.offerUndo("Text added", of: decision.text, replaced: selected)
         idleView.refreshFromDocument()
     }
 
