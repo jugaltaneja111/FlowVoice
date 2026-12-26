@@ -5,14 +5,14 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
   developmentLanguage: en
-  xcodeVersion: "16.0"
+  xcodeVersion: "26.0"
 settings:
   base:
     SWIFT_VERSION: "5.9"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
-    TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: "38"
-    MARKETING_VERSION: "2.6.1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CURRENT_PROJECT_VERSION: "39"
+    MARKETING_VERSION: "2.6.2"
     OTHER_LDFLAGS: "$(inherited) -weak_framework FoundationModels"
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""

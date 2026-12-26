@@ -80,7 +80,7 @@ sealed class GoogleCalendar(string client,string secret,HttpMessageHandler? hand
         res.EnsureSuccessStatusCode();return JsonDocument.Parse(text);
     }
     string access="",accessFor="";DateTime accessUntil;
-    internal async Task<List<Upcoming>> Events(string key,DateTime now,CancellationToken ct){
+    internal async Task<List<Upcoming>> Events(string key,DateTime now,CancellationToken ct,bool again=false){
         if(accessFor!=key || accessUntil<=DateTime.UtcNow){
             using var reply=await Token(new(){["refresh_token"]=key,["grant_type"]="refresh_token"},ct);
             access=reply.RootElement.GetProperty("access_token").GetString()??"";accessFor=key;
@@ -91,16 +91,24 @@ sealed class GoogleCalendar(string client,string secret,HttpMessageHandler? hand
             "&fields="+Uri.EscapeDataString("items(id,status,summary,start,end,hangoutLink,location,description,eventType,conferenceData(entryPoints(entryPointType,uri)),attendees(self,responseStatus))"));
         ask.Headers.Authorization=new("Bearer",access);
         using var http=Http();using var res=await http.SendAsync(ask,ct);
-        if(res.StatusCode==HttpStatusCode.Unauthorized){accessFor="";throw new HttpRequestException("Expired");}
+        if(res.StatusCode==HttpStatusCode.Unauthorized){
+            // Google can end an access key early. Get a new one and try once more.
+            accessFor="";
+            if(again)throw new HttpRequestException("Expired");
+            return await Events(key,now,ct,true);
+        }
         string text=await res.Content.ReadAsStringAsync(ct);
         if(res.StatusCode==HttpStatusCode.Forbidden && (text.Contains("accessNotConfigured") || text.Contains("SERVICE_DISABLED")))throw new Issue("The Google Calendar API is not turned on for FlowVoice in Google Cloud.");
         res.EnsureSuccessStatusCode();
         using var doc=JsonDocument.Parse(text);return Read(doc.RootElement,now);
     }
-    // Ends FlowVoice's access at Google as well.
-    internal async Task Forget(string key){
+    // Ends FlowVoice's access at Google as well. False when Google could not be told.
+    internal async Task<bool> Forget(string key){
         accessFor=access="";
-        try{using var http=Http();using var res=await http.PostAsync("https://oauth2.googleapis.com/revoke",new FormUrlEncodedContent(new Dictionary<string,string>{["token"]=key}));}catch{}
+        try{using var http=Http();using var res=await http.PostAsync("https://oauth2.googleapis.com/revoke",new FormUrlEncodedContent(new Dictionary<string,string>{["token"]=key}));
+            // Google answers 400 when the access had already ended.
+            return res.IsSuccessStatusCode || res.StatusCode==HttpStatusCode.BadRequest;
+        }catch{return false;}
     }
 
     static string Field(JsonElement e,string name)=>e.TryGetProperty(name,out var v) && v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
@@ -146,14 +154,14 @@ sealed class GoogleCalendar(string client,string secret,HttpMessageHandler? hand
 
 static class CalendarCheck {
     sealed class Fake:HttpMessageHandler {
-        internal readonly List<string> Seen=[];internal string Refresh="",Reply="{}";internal HttpStatusCode Status=HttpStatusCode.OK;internal string Bearer="";
+        internal readonly List<string> Seen=[];internal string Refresh="",Reply="{}";internal HttpStatusCode Status=HttpStatusCode.OK;internal string Bearer="";internal int Expired;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage ask,CancellationToken ct){
             string body=ask.Content==null?"":await ask.Content.ReadAsStringAsync(ct);Seen.Add(ask.RequestUri+"\n"+body);
             string text="{}";var status=HttpStatusCode.OK;
             if(ask.RequestUri!.AbsolutePath=="/token"){
                 text=body.Contains("grant_type=authorization_code")?"""{"access_token":"a1","refresh_token":"r1","expires_in":3599,"scope":"openid https://www.googleapis.com/auth/calendar.events.owned.readonly"}""":"""{"access_token":"a2","expires_in":3599}""";
                 if(Refresh!=""){text=Refresh;status=HttpStatusCode.BadRequest;}
-            }else if(ask.RequestUri.AbsolutePath.StartsWith("/calendar/")){text=Reply;status=Status;Bearer=ask.Headers.Authorization?.Parameter??"";}
+            }else if(ask.RequestUri.AbsolutePath.StartsWith("/calendar/")){text=Reply;status=Expired-->0?HttpStatusCode.Unauthorized:Status;Bearer=ask.Headers.Authorization?.Parameter??"";}
             return new(status){Content=new StringContent(text)};
         }
     }
@@ -198,9 +206,12 @@ static class CalendarCheck {
         int before=fake.Seen.Count;
         Need((await google.Events(key,now,stop.Token)).Count==3 && fake.Bearer=="a2","read");
         await google.Events(key,now,stop.Token);Need(fake.Seen.Count==before+3,"key reused");
-        fake.Status=HttpStatusCode.Forbidden;fake.Reply="""{"error":{"errors":[{"reason":"accessNotConfigured"}]}}""";
+        before=fake.Seen.Count;fake.Expired=1;
+        Need((await google.Events(key,now,stop.Token)).Count==3 && fake.Seen.Count==before+3,"new key after an early end");
+        fake.Expired=2;bool gaveUp=false;try{await google.Events(key,now,stop.Token);}catch(HttpRequestException){gaveUp=true;}Need(gaveUp,"one retry only");
+        fake.Expired=0;fake.Status=HttpStatusCode.Forbidden;fake.Reply="""{"error":{"errors":[{"reason":"accessNotConfigured"}]}}""";
         string said="";try{await google.Events(key,now,stop.Token);}catch(GoogleCalendar.Issue e){said=e.Message;}Need(said.Contains("not turned on"),"api off");
-        await google.Forget(key);Need(fake.Seen[^1].EndsWith("token=r1"),"forget");
+        Need(await google.Forget(key) && fake.Seen[^1].EndsWith("token=r1"),"forget");
         fake.Refresh="""{"error":"invalid_grant"}""";bool ended=false;try{await google.Events(key,now,stop.Token);}catch(GoogleCalendar.Ended){ended=true;}Need(ended,"ended");
         Need(!new GoogleCalendar("","").Configured,"not configured");
     }

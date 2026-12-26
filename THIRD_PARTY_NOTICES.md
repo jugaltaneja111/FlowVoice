@@ -55,6 +55,12 @@ FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TOR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
+## Offline speech on iPhone and iPad
+
+The app includes [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.8 by FluidInference, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+The speech model is downloaded only when it is chosen. It is [NVIDIA Nemotron 3.5 ASR 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) in the [Core ML conversion by FluidInference](https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML), under [OpenMDW 1.1](https://openmdw.ai/license/1-1/). The Windows models are listed in [Windows/README.md](Windows/README.md#model-storage).
+
 ## Speaker labels on Windows
 
 The Windows installer includes two models that tell voices apart:

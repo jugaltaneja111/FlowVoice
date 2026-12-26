@@ -15,6 +15,9 @@ sealed class Capture : IDisposable {
     readonly int partSize;
     readonly Queue<byte[]> parts=new();
     readonly List<string> transcripts=new();
+    // Sound arrives on its own thread, and FlowVoice can be closed while it does.
+    readonly object gate=new();
+    bool closed;
     MemoryStream? buffer;
     WaveFileWriter? writer;
     int size;
@@ -37,8 +40,9 @@ sealed class Capture : IDisposable {
         if(partSize<=0)throw new ArgumentOutOfRangeException(nameof(seconds));
     }
     internal void Write(byte[] bytes,int count) {
+        lock(gate){
         int offset=0;
-        while(offset<count) {
+        while(offset<count && !closed) {
             if(writer==null) {
                 buffer=new MemoryStream();
                 writer=new WaveFileWriter(buffer,format);
@@ -48,12 +52,15 @@ sealed class Capture : IDisposable {
             size+=take;offset+=take;Length+=take;
             if(size==partSize)Seal();
         }
+        }
     }
     internal void Seal() {
-        if(writer==null)return;
-        writer.Dispose();
-        parts.Enqueue(buffer!.ToArray());
-        writer=null;buffer=null;size=0;
+        lock(gate){
+            if(writer==null)return;
+            writer.Dispose();
+            parts.Enqueue(buffer!.ToArray());
+            writer=null;buffer=null;size=0;
+        }
     }
     internal async Task<string> Finish(Func<byte[],CancellationToken,Task<string>> submit,Action<int,int> progress,CancellationToken token) {
         int total=Remaining+transcripts.Count;
@@ -67,7 +74,7 @@ sealed class Capture : IDisposable {
         return string.Join("\n",transcripts).Trim();
     }
     public void Dispose(){
-        writer?.Dispose();buffer?.Dispose();parts.Clear();transcripts.Clear();
+        lock(gate){closed=true;writer?.Dispose();buffer?.Dispose();writer=null;buffer=null;parts.Clear();transcripts.Clear();}
     }
 
     internal static void Check(){
@@ -87,6 +94,8 @@ sealed class Capture : IDisposable {
         try {sample.Finish(Fake,(_,_)=>{},default).GetAwaiter().GetResult();}catch(IOException){}
         if(sample.Remaining!=2 || sample.Finish(Fake,(_,_)=>{},default).GetAwaiter().GetResult()!="1\n3\n4")
             throw new Exception("Retry duplicated a part");
+        var late=new Capture(new WaveFormat(16000,16,1),1);late.Write(new byte[100],100);late.Dispose();late.Write(new byte[70000],70000);late.Seal();late.Dispose();
+        if(late.Remaining!=0)throw new Exception("Sound kept after closing");
         if(string.Join(" ",sample.Turns.Select(t=>t.Start+t.Text))!="0.251 1.253 2.254")throw new Exception("Turn times");
     }
 }

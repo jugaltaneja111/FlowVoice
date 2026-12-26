@@ -273,6 +273,7 @@ public final class AppGroupStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let fileManager: FileManager
     private let lock = NSLock()
+    private var lastMeter: (level: Float, routeName: String)?
 
     public init(defaults: UserDefaults = AppGroupConstants.sharedDefaults, fileManager: FileManager = .default) {
         self.defaults = defaults
@@ -326,14 +327,17 @@ public final class AppGroupStore: @unchecked Sendable {
     public func publishMeter(level: Float, routeName: String) {
         lock.lock()
         defer { lock.unlock() }
+        // Called twelve times a second, so write once, and only when something changed.
+        if let last = lastMeter, last.level == level, last.routeName == routeName { return }
+        if let url = meterFileURL(),
+           let data = try? DictationIPCCodec.encode(MeterPayload(level: level, routeName: routeName, updatedAt: Date())),
+           (try? data.write(to: url, options: .atomic)) != nil {
+            lastMeter = (level, routeName)
+            return
+        }
         defaults.set(Double(level), forKey: Key.audioLevel)
         defaults.set(routeName, forKey: Key.inputRouteName)
-        if let url = meterFileURL() {
-            let payload = MeterPayload(level: level, routeName: routeName, updatedAt: Date())
-            if let data = try? DictationIPCCodec.encode(payload) {
-                try? data.write(to: url, options: .atomic)
-            }
-        }
+        lastMeter = (level, routeName)
     }
 
     public func loadMeter() -> (level: Float, routeName: String) {

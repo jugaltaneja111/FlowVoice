@@ -49,9 +49,9 @@ sealed class SyncCipher {
     internal string Name(string kind,string phrase)=>kind+"/"+System.Convert.ToHexString(
         HMACSHA256.HashData(names,Encoding.UTF8.GetBytes(kind+":"+phrase.Trim().Normalize().ToLowerInvariant())))[..32].ToLowerInvariant();
     byte[] Bound(string id)=>Encoding.UTF8.GetBytes(owner+"\n"+id);
-    internal string Seal(string id,IDictionary<string,string> fields,byte[]? fixedNonce=null){
+    internal string Seal(string id,IDictionary<string,string> fields){
         var plain=JsonSerializer.SerializeToUtf8Bytes(new SortedDictionary<string,string>(fields,StringComparer.Ordinal));
-        var nonce=fixedNonce??RandomNumberGenerator.GetBytes(12);var sealedText=new byte[plain.Length];var tag=new byte[16];
+        var nonce=RandomNumberGenerator.GetBytes(12);var sealedText=new byte[plain.Length];var tag=new byte[16];
         using var aes=new AesGcm(key,16);aes.Encrypt(nonce,plain,sealedText,tag,Bound(id));
         return System.Convert.ToBase64String([..nonce,..sealedText,..tag]);
     }
@@ -120,21 +120,24 @@ sealed class SyncEngine(ICloud cloud,ISyncSide side,SyncCipher cipher,SyncState 
         bool changedHere=false;
         for(int round=0;round<6;round++){
             if(state.Kinds!=side.Kinds)state.Cursor=0;
-            var rows=new List<CloudRow>();long after=state.Cursor;
+            // An item can change while its page is being read, so keep only its newest version.
+            var newest=new Dictionary<string,CloudRow>();long after=state.Cursor;
             while(true){
                 var page=await cloud.Pull(after,ct);
                 if(page.Length==0)break;
-                rows.AddRange(page);after=page[^1].Rev;
+                if(page[^1].Rev<=after)throw new InvalidOperationException("The account sent the same page again.");
+                foreach(var row in page)newest[row.Id]=row;
+                after=page[^1].Rev;
             }
-            // An item can change while its page is being read, so keep only its newest version.
-            var incoming=rows.GroupBy(r=>r.Id).Select(g=>g.MaxBy(r=>r.Rev)!).Where(r=>r.Id!=VaultId && !(state.Items.TryGetValue(r.Id,out var s) && s.Rev>=r.Rev && !s.Unsupported) && side.Handles(r.Id))
+            var incoming=newest.Values.OrderBy(r=>r.Rev).Where(r=>r.Id!=VaultId && !(state.Items.TryGetValue(r.Id,out var s) && s.Rev>=r.Rev && !s.Unsupported) && side.Handles(r.Id))
                 .Select(r=>(Row:r,Fields:r.Deleted?null:cipher.Open(r.Id,r.Body))).ToArray();
             if(incoming.Length>0)await side.Ready();
             ct.ThrowIfCancellationRequested();
-            if(rows.Count==0 && incoming.Length==0 && synced==side.Version && state.Kinds==side.Kinds)return changedHere;
+            if(newest.Count==0 && incoming.Length==0 && synced==side.Version && state.Kinds==side.Kinds)return changedHere;
             long version=side.Version;
             var local=side.Read(Known);
-            if(incoming.Length>0)side.Commit(()=>{
+            var (items,cursor,kinds)=(new Dictionary<string,Seen>(state.Items),state.Cursor,state.Kinds);
+            if(incoming.Length>0)try{side.Commit(()=>{
                 foreach(var (row,fields) in incoming){
                     local.TryGetValue(row.Id,out var mine);state.Items.TryGetValue(row.Id,out var seen);
                     bool edited=Changed(mine,seen);
@@ -154,7 +157,10 @@ sealed class SyncEngine(ICloud cloud,ISyncSide side,SyncCipher cipher,SyncState 
                 }
                 state.Cursor=after;state.Kinds=side.Kinds;side.Save(state);
                 version=side.Version;
-            });
+            });}catch{
+                // Nothing was saved on this PC, so nothing was agreed.
+                (state.Items,state.Cursor,state.Kinds)=(items,cursor,kinds);throw;
+            }
             else if(state.Cursor!=after || state.Kinds!=side.Kinds){state.Cursor=after;state.Kinds=side.Kinds;side.Save(state);}
 
             var changes=new List<(string Id,Dictionary<string,string>? Fields,long Base)>();
@@ -204,7 +210,8 @@ static class SyncCheck {
         internal Func<Task>? Pause;
         internal string Everything=>string.Join("\n",rows.Values.Select(r=>r.Id+r.Body));
         public Task<CloudRow?> Vault(CancellationToken ct)=>Task.FromResult(rows.Values.FirstOrDefault(r=>r.Id==SyncEngine.VaultId));
-        public async Task<CloudRow[]> Pull(long after,CancellationToken ct){if(Pause!=null)await Pause();return rows.Values.Where(r=>r.Rev>after).Take(7).ToArray();}
+        internal bool Repeat;
+        public async Task<CloudRow[]> Pull(long after,CancellationToken ct){if(Repeat)return rows.Values.Take(7).ToArray();if(Pause!=null)await Pause();return rows.Values.Where(r=>r.Rev>after).Take(7).ToArray();}
         public async Task<Dictionary<string,long?>> Push(CloudChange[] changes,CancellationToken ct){
             if(Pause!=null)await Pause();
             var result=new Dictionary<string,long?>();
@@ -219,7 +226,7 @@ static class SyncCheck {
     }
     sealed class Device(HashSet<string> own) : ISyncSide {
         internal Dictionary<string,Dictionary<string,string>> Items=[];internal List<string> Copies=[];internal string Saved="";
-        internal string Allowed="hist note snip";
+        internal string Allowed="hist note snip";internal bool Full;
         public long Version{get;set;}
         public string Kinds=>Allowed;
         public bool Handles(string id)=>Allowed.Contains(id.Split('/')[0]);
@@ -227,7 +234,10 @@ static class SyncCheck {
         public void Apply(string id,Dictionary<string,string>? f){Version++;if(f==null)Items.Remove(id);else if(Value(f)!="refuse")Items[id]=f.Where(x=>own.Contains(x.Key)).ToDictionary();}
         static string Value(Dictionary<string,string> f)=>f.GetValueOrDefault("text","");
         public void KeepCopy(string id,Dictionary<string,string> f)=>Copies.Add(f["text"]);
-        public void Commit(Action a)=>a();
+        public void Commit(Action a){
+            var before=Items.ToDictionary(x=>x.Key,x=>x.Value);string saved=Saved;
+            try{a();if(Full)throw new System.IO.IOException();}catch{Items=before;Saved=saved;throw;}
+        }
         public void Save(SyncState s)=>Saved=JsonSerializer.Serialize(s);
         public Task Ready()=>Task.CompletedTask;
     }
@@ -283,9 +293,9 @@ static class SyncCheck {
             Need(View(late)==View(devices[0]) && (devices[0].Items.Count==0 || late.Copies.Contains("mine")),"late device");
             // Losing local data must not empty the account.
             for(int k=0;k<20;k++)devices[0].Items["snip/m"+k]=new(){["text"]="m"};devices[0].Version++;await engines[0].Run(default,true);
-            string full=View(devices[0]);devices[0].Items.Clear();devices[0].Version++;bool stopped=false;
+            string whole=View(devices[0]);devices[0].Items.Clear();devices[0].Version++;bool stopped=false;
             try{await engines[0].Run(default);}catch(SyncManyDeletions){stopped=true;}
-            Need(stopped,"mass deletion");engines[0].Restore();await engines[0].Run(default);Need(View(devices[0])==full,"restore");
+            Need(stopped,"mass deletion");engines[0].Restore();await engines[0].Run(default);Need(View(devices[0])==whole,"restore");
             // Fields only one device uses survive edits elsewhere.
             devices[2].Items["note/x"]=new(){["text"]="a",["extra"]="keep"};devices[2].Version++;await engines[2].Run(default);await engines[0].Run(default);
             devices[0].Items["note/x"]["text"]="b";devices[0].Version++;await engines[0].Run(default);await engines[2].Run(default);
@@ -296,6 +306,14 @@ static class SyncCheck {
             devices[2].Items["note/r"]=new(){["text"]="refuse"};devices[2].Version++;await engines[2].Run(default);
             for(int k=0;k<2;k++)await engines[0].Run(default);await engines[2].Run(default);Need(devices[2].Items.ContainsKey("note/r"),"unsupported item deleted");
             Need(!server.Everything.Contains("mine") && !server.Everything.Contains("refuse"),"plain text uploaded");
+            // When saving fails, the next try starts from what was really saved.
+            var full=new Device(["text"]){Full=true};var retry=new SyncEngine(server,full,cipher,new(){Vault=1});bool failed=false;
+            try{await retry.Run(default);}catch(System.IO.IOException){failed=true;}
+            string kept=server.Everything;full.Full=false;await retry.Run(default,true);
+            Need(failed && View(full)==View(devices[0]) && server.Everything==kept,"failed save");
+            // An account that repeats itself must not keep sync running for ever.
+            server.Repeat=true;bool stuck=false;try{await new SyncEngine(server,full,cipher,new(){Vault=1}).Run(default);}catch(InvalidOperationException){stuck=true;}
+            server.Repeat=false;Need(stuck,"repeated page");
             bool reset=false;try{await new SyncEngine(server,late,cipher,new(){Vault=99}).Run(default);}catch(SyncReset){reset=true;}Need(reset,"reset");
         }
     }

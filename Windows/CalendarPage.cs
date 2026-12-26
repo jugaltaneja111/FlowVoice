@@ -52,11 +52,13 @@ sealed partial class Program {
         finally{calendarBusy=false;}
         if(!exiting && (first || before!=calendarIssue || !old.SequenceEqual(upcoming)))CalendarChanged();
     }
-    void DisconnectCalendar(){
+    async void DisconnectCalendar(){
         string key=store.Get(CalendarKey);if(key=="" || !Ask("Disconnect Google Calendar?","Upcoming meetings and reminders stop on this PC. Your notes stay.","Disconnect"))return;
         store.Put(CalendarKey,"");upcoming=[];reminded.Clear();due=null;calendarIssue="";calendarRead=false;
-        if(!test)_=GoogleCalendar.Default.Forget(key);
         CalendarChanged();Draw();
+        if(test || await GoogleCalendar.Default.Forget(key) || exiting || CalendarConnected)return;
+        calendarIssue="Disconnected on this PC, but Google could not be told. To end access there too, remove FlowVoice at myaccount.google.com/connections.";
+        CalendarChanged();
     }
     void CalendarChanged(){
         if(exiting || !main.IsVisible || editing || mic!=null || System.Windows.Input.Keyboard.FocusedElement is TextBox)return;

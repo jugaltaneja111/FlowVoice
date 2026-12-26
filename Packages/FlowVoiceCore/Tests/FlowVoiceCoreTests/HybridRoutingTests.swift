@@ -202,6 +202,45 @@ final class HybridRoutingTests: XCTestCase {
     }
 }
 
+/// Changes the settings while a request is starting, as another screen can.
+private final class ChangingSecrets: SecretStore, @unchecked Sendable {
+    var change: (() -> Void)?
+    var asked: [String] = []
+    func get(account: String) throws -> String? { asked.append(account); change?(); return "key" }
+    func set(_ value: String, account: String) throws {}
+    func delete(account: String) throws {}
+}
+
+extension HybridRoutingTests {
+    func testSettingsChangedDuringARequestAreNotMixed() async {
+        let secrets = ChangingSecrets()
+        var before = FlowVoiceSettings(hybridMode: .cloudOnly), after = FlowVoiceSettings(hybridMode: .onDeviceOnly)
+        before.cloudProvider = .openai
+        after.cloudProvider = .groq
+        before.openAI.baseURL = "http://127.0.0.1:9"
+        let router = HybridAIRouter(settings: before, secrets: secrets, network: StaticNetworkStatus(isOnline: true), onDeviceSpeech: MockSpeechEngine(text: ""))
+        secrets.change = { router.updateSettings(after) }
+        _ = try? await router.cleanup(CleanupRequest(rawText: "hello", tone: .casual))
+        XCTAssertGreaterThan(secrets.asked.count, 1)
+        XCTAssertEqual(Set(secrets.asked), [KeychainAccount.openAIAPIKey])
+    }
+
+    func testCancelledRequestDoesNotFallBack() async {
+        var settings = FlowVoiceSettings(hybridMode: .auto)
+        settings.openAI.baseURL = "http://127.0.0.1:9"
+        let router = HybridAIRouter(settings: settings, secrets: ChangingSecrets(), network: StaticNetworkStatus(isOnline: true), onDeviceSpeech: MockSpeechEngine(text: ""))
+        let task = Task { () -> Bool in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do { _ = try await router.cleanup(CleanupRequest(rawText: "hello", tone: .casual)); return false }
+            catch { return error is CancellationError }
+        }
+        let stopped = await task.value
+        XCTAssertTrue(stopped)
+        let result = try? await router.cleanup(CleanupRequest(rawText: "hello", tone: .casual))
+        XCTAssertEqual(result?.engine, .onDevice)
+    }
+}
+
 private struct MockSpeechEngine: OnDeviceSpeechEngine {
     var text: String
 

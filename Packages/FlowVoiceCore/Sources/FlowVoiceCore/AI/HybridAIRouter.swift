@@ -50,8 +50,10 @@ public final class HybridAIRouter: @unchecked Sendable {
         return settings
     }
 
-    public func routingDecision() -> HybridRoutingDecision {
-        let settings = currentSettings()
+    public func routingDecision() -> HybridRoutingDecision { routingDecision(currentSettings()) }
+
+    // Each request reads the settings once, so a change part way through cannot mix two sets of them.
+    private func routingDecision(_ settings: FlowVoiceSettings) -> HybridRoutingDecision {
         if settings.privacyMode || settings.hybridMode == .onDeviceOnly {
             return HybridRoutingDecision(useCloud: false, reason: "On-device / privacy mode")
         }
@@ -101,6 +103,7 @@ public final class HybridAIRouter: @unchecked Sendable {
                     diarize: request.diarize && settings.elevenLabs.speakerDiarizationInNotetaker
                 ).transcribe(request)
             } catch {
+                try Task.checkCancellation()
                 return try await OnDeviceTranscriptionProvider(speechEngine: onDeviceSpeech).transcribe(request)
             }
         }
@@ -124,15 +127,17 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func cleanup(_ request: CleanupRequest) async throws -> CleanupResult {
-        let decision = routingDecision()
-        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
-            try ensureCloudReady(decision)
-            return try await cloudCleanupProvider().cleanup(request)
+        let settings = currentSettings()
+        let decision = routingDecision(settings)
+        if decision.useCloud && settings.hybridMode == .cloudOnly {
+            try ensureCloudReady(decision, settings)
+            return try await cloudCleanupProvider(settings).cleanup(request)
         }
         if decision.useCloud {
             do {
-                return try await cloudCleanupProvider().cleanup(request)
+                return try await cloudCleanupProvider(settings).cleanup(request)
             } catch {
+                try Task.checkCancellation()
                 if AppleFoundationCleanup.isAvailable, let result = try? await appleCleanup.cleanup(request) {
                     return result
                 }
@@ -146,9 +151,9 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func activeCleanupEngineLabel() -> String {
-        let decision = routingDecision()
-        if decision.useCloud {
-            return "Cloud · \(currentSettings().cloudProvider.displayName)"
+        let settings = currentSettings()
+        if routingDecision(settings).useCloud {
+            return "Cloud · \(settings.cloudProvider.displayName)"
         }
         if AppleFoundationCleanup.isAvailable {
             return "On-device · Apple AI"
@@ -161,15 +166,17 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func analyzeMeeting(_ request: MeetingAnalysisRequest) async throws -> MeetingAnalysisResult {
-        let decision = routingDecision()
-        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
-            try ensureCloudReady(decision)
-            return try await cloudMeetingProvider().analyze(request)
+        let settings = currentSettings()
+        let decision = routingDecision(settings)
+        if decision.useCloud && settings.hybridMode == .cloudOnly {
+            try ensureCloudReady(decision, settings)
+            return try await cloudMeetingProvider(settings).analyze(request)
         }
         if decision.useCloud {
             do {
-                return try await cloudMeetingProvider().analyze(request)
+                return try await cloudMeetingProvider(settings).analyze(request)
             } catch {
+                try Task.checkCancellation()
                 return try await localMeetings.analyze(request)
             }
         }
@@ -177,15 +184,17 @@ public final class HybridAIRouter: @unchecked Sendable {
     }
 
     public func ask(_ request: AskAIRequest) async throws -> AskAIResult {
-        let decision = routingDecision()
-        if decision.useCloud && currentSettings().hybridMode == .cloudOnly {
-            try ensureCloudReady(decision)
-            return try await cloudMeetingProvider().ask(request)
+        let settings = currentSettings()
+        let decision = routingDecision(settings)
+        if decision.useCloud && settings.hybridMode == .cloudOnly {
+            try ensureCloudReady(decision, settings)
+            return try await cloudMeetingProvider(settings).ask(request)
         }
         if decision.useCloud {
             do {
-                return try await cloudMeetingProvider().ask(request)
+                return try await cloudMeetingProvider(settings).ask(request)
             } catch {
+                try Task.checkCancellation()
                 return try await localMeetings.ask(request)
             }
         }
@@ -196,11 +205,10 @@ public final class HybridAIRouter: @unchecked Sendable {
         DictionaryCorrector().hints(from: entries)
     }
 
-    private func ensureCloudReady(_ decision: HybridRoutingDecision) throws {
+    private func ensureCloudReady(_ decision: HybridRoutingDecision, _ settings: FlowVoiceSettings) throws {
         if !network.isOnline {
             throw FlowVoiceAIError.cloudOnlyUnavailable("the device is offline")
         }
-        let settings = currentSettings()
         let key = (try? secrets.get(account: settings.apiKeyAccount)) ?? ""
         if !settings.cloudReady(key: key) {
             throw FlowVoiceAIError.missingAPIKey
@@ -208,8 +216,7 @@ public final class HybridAIRouter: @unchecked Sendable {
         guard decision.useCloud, !settings.privacyMode else { throw FlowVoiceAIError.cloudOnlyUnavailable("Privacy Mode is enabled") }
     }
 
-    private func cloudClient() throws -> OpenAICompatibleClient {
-        let settings = currentSettings()
+    private func cloudClient(_ settings: FlowVoiceSettings) throws -> OpenAICompatibleClient {
         let key = try secrets.get(account: settings.apiKeyAccount) ?? ""
         guard settings.cloudReady(key: key) else {
             throw FlowVoiceAIError.missingAPIKey
@@ -217,15 +224,11 @@ public final class HybridAIRouter: @unchecked Sendable {
         return CloudProviderFactory.makeClient(settings: settings, apiKey: key, session: session)
     }
 
-    private func cloudTranscriptionProvider() throws -> CloudTranscriptionProvider {
-        CloudTranscriptionProvider(client: try cloudClient())
+    private func cloudCleanupProvider(_ settings: FlowVoiceSettings) throws -> CloudCleanupProvider {
+        CloudCleanupProvider(client: try cloudClient(settings))
     }
 
-    private func cloudCleanupProvider() throws -> CloudCleanupProvider {
-        CloudCleanupProvider(client: try cloudClient())
-    }
-
-    private func cloudMeetingProvider() throws -> CloudMeetingAnalysisProvider {
-        CloudMeetingAnalysisProvider(client: try cloudClient())
+    private func cloudMeetingProvider(_ settings: FlowVoiceSettings) throws -> CloudMeetingAnalysisProvider {
+        CloudMeetingAnalysisProvider(client: try cloudClient(settings))
     }
 }

@@ -56,6 +56,14 @@ final class SwipeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(Double(three) / Double(all.count), 0.87)
     }
 
+    func testDamagedWordListIsSkipped() {
+        let list = "\n\t500\nhello\t600\r\nno number\nCafé\t900\n'\t5\nhello2\t900\nhelp\t99999999999999999999999\nworld\t500\nhalf"
+        let decoder = SwipeDecoder(Data(list.utf8)), layout = layout(), keys = SwipeKeys(layout)!
+        XCTAssertEqual(decoder.words(for: path("world", layout), on: keys), ["world"])
+        XCTAssertTrue(decoder.words(for: path("hello", layout), on: keys).contains("hello"))
+        XCTAssertEqual(SwipeDecoder(Data()).words(for: path("hello", layout), on: keys), [])
+    }
+
     func testEnglishAndHindiWords() {
         for layout in [layout(), layout(440), layout(320), layout(820, tablet: true)] {
             let keys = SwipeKeys(layout)!

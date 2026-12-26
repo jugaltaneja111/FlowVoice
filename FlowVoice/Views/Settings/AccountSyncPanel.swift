@@ -111,7 +111,7 @@ import FlowVoiceCore
             case .manyDeletions(let count):
                 missing = count
                 message = "\(count) items are missing on this iPhone. Choose what to do before sync continues."
-            case .busy: message = "Something is still being prepared. FlowVoice will try again."
+            case .busy, .stuck: message = "Something is still being prepared. FlowVoice will try again."
             }
         } catch is OpenEditor {
             engine = nil

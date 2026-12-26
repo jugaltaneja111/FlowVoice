@@ -1,11 +1,11 @@
 # FlowVoice
 
-FlowVoice is a voice dictation and note app for iPhone and Windows. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
+FlowVoice is a voice dictation and note app for iPhone, iPad and Windows. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
 
-- **iPhone:** described below.
+- **iPhone and iPad:** described below.
 - **Windows:** a separate C# app with offline speech models, in [`Windows/`](Windows/README.md). The installer is on the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).
 
-The iPhone app is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
+The iPhone app is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or the downloadable Nemotron model, or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
 
 The iPhone app is an Xcode project. Neither app is a web app.
 
@@ -37,18 +37,20 @@ bash scripts/build-ipa.sh
 | `FlowVoice` | Main SwiftUI app: dictation pad, meetings, notes, personalization, settings, App Intents |
 | `FlowVoiceKeyboard` | Lightweight custom keyboard (`UIInputViewController`) that stays within the keyboard memory budget |
 | `FlowVoiceCore` | Shared Swift package: models, hybrid router, cloud/on-device providers, cleanup/snippet/dictionary engine, App Group IPC |
+| `OfflineSpeech` | Swift package used by the app only: runs the downloaded Nemotron model with [FluidAudio](https://github.com/FluidInference/FluidAudio) |
 
 ## Requirements
 
-- macOS with Xcode 15 or later
-- iOS 17+ iPhone (keyboard dictation and background audio are device features)
+- macOS with Xcode 26 or later. `OfflineSpeech` needs Swift 6.2
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen), which makes the Xcode project from `project.yml`
+- iPhone or iPad with iOS 17 or later (keyboard dictation and background audio are device features)
 - Apple ID for signing. A free personal team is enough for sideloading
 - Optional: ElevenLabs API key for cloud transcription, and an OpenAI or Groq key for cloud cleanup
 
 ## Open the project
 
 1. Clone this repository.
-2. Open `FlowVoice.xcodeproj` in Xcode. If you prefer to regenerate the project from `project.yml`, install [XcodeGen](https://github.com/yonaskolb/XcodeGen) and run `xcodegen generate`.
+2. Run `brew install xcodegen`, then `xcodegen generate` in the repository folder, and open `FlowVoice.xcodeproj` in Xcode. Do this first: the project file in the repository is out of date and does not include `OfflineSpeech`.
 3. Select the **FlowVoice** target → **Signing & Capabilities**.
 4. Choose your Team for both **FlowVoice** and **FlowVoiceKeyboard**.
 5. Confirm both targets include the App Group `group.com.jugaltaneja.flowvoice`. If Xcode asks you to register the group, do that for your team, or change the group ID in:
@@ -57,7 +59,7 @@ bash scripts/build-ipa.sh
    - `Packages/FlowVoiceCore/Sources/FlowVoiceCore/IPC/SharedContainer.swift`
 
    Sideloaders such as Flarestore rewrite App Groups from the signing profile. At runtime FlowVoice reads `embedded.mobileprovision` from the app and, inside the keyboard, from the containing `.app`, then uses the first group that can open a shared container. Settings → Diagnostics shows the resolved ID.
-6. Connect an iPhone and run the **FlowVoice** scheme.
+6. Connect an iPhone or iPad and run the **FlowVoice** scheme.
 
 The project intentionally avoids paid-only entitlements such as CloudKit and Push Notifications so it can be signed and sideloaded with a personal team.
 
@@ -80,7 +82,7 @@ The project intentionally avoids paid-only entitlements such as CloudKit and Pus
 - **Auto** → cloud cleanup when the device is online and a key is present; otherwise on-device
 - **Cloud Only** → cloud cleanup, and surfaces a clear error if the device is offline or the key is missing
 
-Speech-to-text is chosen separately under Settings → Speech Engine: Apple Speech or ElevenLabs. OpenAI and Groq are used for cleanup, not transcription.
+Speech-to-text is chosen separately under Settings → Speech Engine: Apple Speech, Nemotron or ElevenLabs. OpenAI and Groq are used for cleanup, not transcription.
 
 Cloud cleanup defaults:
 
@@ -122,13 +124,16 @@ On a Mac you can also run the same tests from Xcode by opening `Packages/FlowVoi
 ## Project layout
 
 ```
-FlowVoice.xcodeproj
-project.yml
+project.yml                 # The Xcode project is generated from this
 FlowVoice/                  # SwiftUI app, SwiftData models, App Intents
 FlowVoiceKeyboard/          # Custom keyboard extension
 Packages/FlowVoiceCore/     # Shared package + unit tests
-scripts/generate_xcodeproj.py
-scripts/build-ipa.sh
+Packages/OfflineSpeech/     # Downloaded speech model for iPhone and iPad
+Windows/                    # Windows app, installer script and its own README
+supabase/                   # Database migrations for account sync
+scripts/                    # IPA build, publishing, and keyboard and microphone checks
+.github/                    # Build workflows and release notes
+THIRD_PARTY_NOTICES.md      # Licences of the code, models and data used
 ```
 
 ## Notes for sideloading
