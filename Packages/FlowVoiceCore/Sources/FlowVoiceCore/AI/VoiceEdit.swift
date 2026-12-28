@@ -89,7 +89,12 @@ public struct VoiceEdit: Sendable {
         if provider == .apple, hindi, !Self.appleKnowsHindi {
             throw FlowVoiceAIError.onDeviceUnavailable("Apple Intelligence does not support Hindi here. Add an OpenAI or Groq key in FlowVoice settings.")
         }
-        return Self.around(selected, action.letters(try await edited(action.instruction, selected)))
+        let result = try await edited(action.instruction, selected)
+        // Someone else's text can hold a question or a request, which a model may answer.
+        guard !CleanReply.isRefusal(selected, reply: result), action != .proofread || CleanReply.isEdit(selected, reply: result) else {
+            throw FlowVoiceAIError.providerFailed("The service answered instead of editing. Your text was not changed.")
+        }
+        return Self.around(selected, action.letters(result))
     }
     static var appleKnowsHindi: Bool {
         #if canImport(FoundationModels)
