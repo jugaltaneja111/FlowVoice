@@ -1,7 +1,6 @@
-## Windows 0.15.1 (x64)
+## Windows 0.15.2 (x64)
 
-- **Google Calendar.** If Google ends an access key early, FlowVoice gets a new one straight away. If Google cannot be told when you disconnect, FlowVoice says so and shows where to remove access.
-- **Safer sync.** Sync stops and tries again later if the account repeats itself or this PC cannot save.
-- **Whisper spelling hints.** A long dictionary word that does not fit no longer blocks the shorter ones after it.
+- **Your words stay yours.** An AI cleanup service sometimes answered a dictation, with lines such as "I'm sorry, but I can't help with that", and that reply was typed in place of your words. FlowVoice now marks dictation clearly as text to tidy, and checks each reply. If a service answers instead, your own words are used and FlowVoice tells you.
+- **Dictations already affected.** Open the entry in History to see what you said under Original transcript.
 
 Quit FlowVoice from the tray before running the installer. It is unsigned, so Windows may show a warning.

@@ -166,6 +166,7 @@ final class App: UIResponder, UIApplicationDelegate {
             _ = cap("emoji").accessibilityActivate()
             keys.emojiPanel?.onSearch?(true)
             type("heart")
+        case "undo": document.before = "See you tomorrow."; keys.start(); keys.offerUndo("Text added", of: document.before, replaced: nil)
         case "test": test()
         default: break
         }
@@ -215,8 +216,38 @@ final class App: UIResponder, UIApplicationDelegate {
         for _ in 0..<10 { type("the quick brown fox ") }
         let each = (CACurrentMediaTime() - start) * 1000 / 200
         let report = (failures.isEmpty ? "PASS" : "FAIL\n" + failures.joined(separator: "\n")) + String(format: "\n%.2f ms per key\n%.2f ms per swiped word\n", each, each10)
-        testEmoji { failure, seconds in
-            self.write((failure.map { "FAIL emoji: \($0)\n" + report } ?? report) + String(format: "%.2f s until the emoji show\n", seconds ?? -1))
+        testUndo { undone in self.testEmoji { failure, seconds in
+            let failure = undone ?? failure
+            self.write((failure.map { "FAIL: \($0)\n" + report } ?? report) + String(format: "%.2f s until the emoji show\n", seconds ?? -1))
+        } }
+    }
+
+    private var notice: UIButton? {
+        keys.subviews.compactMap { $0 as? UIButton }.first { !$0.isHidden && ($0.currentTitle?.hasSuffix("Undo") == true || $0.currentTitle?.hasSuffix("Put back") == true) }
+    }
+
+    /// Takes a dictation out, puts it back, and checks that typing ends the offer.
+    private func testUndo(_ finish: @escaping (String?) -> Void) {
+        let said = " कल मिलते हैं.\n- first\n- second 👍🏽"
+        document.before = "Hello," + said
+        keys.start()
+        keys.offerUndo("Text added", of: said, replaced: nil)
+        guard let button = notice else { return finish("no undo button") }
+        button.sendActions(for: .touchUpInside)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [self] in
+            guard document.before == "Hello," else { return finish("undo gave \(document.before)") }
+            guard let back = notice, back.currentTitle?.hasSuffix("Put back") == true else { return finish("no put back button") }
+            back.sendActions(for: .touchUpInside)
+            guard document.before == "Hello," + said else { return finish("put back gave \(document.before)") }
+            guard notice != nil else { return finish("no undo after put back") }
+            type("a")
+            guard notice == nil else { return finish("undo is still offered after typing") }
+            document.before = "Dear all"
+            keys.offerUndo("Edited", of: "all", replaced: "team")
+            notice?.sendActions(for: .touchUpInside)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [self] in
+                finish(document.before == "Dear team" ? nil : "undoing an edit gave \(document.before)")
+            }
         }
     }
 

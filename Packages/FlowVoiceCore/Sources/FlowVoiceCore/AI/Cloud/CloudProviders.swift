@@ -22,7 +22,6 @@ public struct CloudCleanupProvider: TextCleanupProvider {
     public var name: String
     public var engine: AIEngineKind { .cloud }
     private let client: OpenAICompatibleClient
-    private let local = LocalCleanupEngine()
 
     public init(client: OpenAICompatibleClient) {
         self.client = client
@@ -34,9 +33,16 @@ public struct CloudCleanupProvider: TextCleanupProvider {
         let system = CleanupPromptBuilder.instructions(for: request, tone: tone)
         let cleaned = try await client.complete(messages: [
             ChatMessage(role: "system", content: system),
-            ChatMessage(role: "user", content: request.rawText)
+            ChatMessage(role: "user", content: CleanupPromptBuilder.userPrompt(request.rawText))
         ])
-        var post = local.deterministicPostPass(cleaned, request: request)
+        return Self.result(cleaned, for: request)
+    }
+
+    /// The person's own words, tidied on this device, when the service answered instead of tidying.
+    static func result(_ reply: String, for request: CleanupRequest) -> CleanupResult {
+        let local = LocalCleanupEngine()
+        guard let edited = DirectAppleCleanup.validatedOutput(request: request, candidate: reply) else { return local.cleanup(request) }
+        var post = local.deterministicPostPass(edited, request: request)
         post.engine = .cloud
         return post
     }

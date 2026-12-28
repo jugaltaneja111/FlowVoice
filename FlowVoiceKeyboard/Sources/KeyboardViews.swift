@@ -69,6 +69,7 @@ final class KeyboardIdleView: UIView {
     var selectedText: (() -> String?)?
     var replaceSelection: ((String, String) -> Void)?
     var onVoiceEdit: (() -> Void)?
+    var onAction: ((VoiceEdit.Action) -> Void)?
     var voiceEditService: (() -> String?)?
     var onDictate: (() -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
@@ -96,6 +97,11 @@ final class KeyboardIdleView: UIView {
     private let notice = UIButton(type: .system)
     private var noticeAction: (() -> Void)?
     private var noticeTimer: Timer?
+    /// The notice offers to undo or put back a dictation, until something else is typed.
+    private var offersUndo = false
+    private var undoTimer: Timer?
+    /// Called just before dictated text is taken out again.
+    var onUndo: (() -> Void)?
 
     // Typing
     private let checker = UITextChecker()
@@ -179,6 +185,7 @@ final class KeyboardIdleView: UIView {
     }
 
     func stop() {
+        endUndo()
         closeEmoji()
         pad.releaseAll()
         endDelete()
@@ -280,6 +287,7 @@ final class KeyboardIdleView: UIView {
         drawer.onClose = { [weak self] in self?.setMenuVisible(false) }
         drawer.selectedText = { [weak self] in self?.selectedText?() }
         drawer.onVoiceEdit = { [weak self] in self?.onVoiceEdit?() }
+        drawer.onAction = { [weak self] in self?.onAction?($0) }
         drawer.voiceEditService = { [weak self] in self?.voiceEditService?() }
         drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
         drawer.onMode = { [weak self] mode in
@@ -316,6 +324,10 @@ final class KeyboardIdleView: UIView {
     private var hapticsOn: Bool { AppGroupConstants.sharedDefaults.bool(forKey: "keyboard.haptics") }
 
     private func handle(_ effect: KeyEffect) {
+        switch effect {
+        case .press, .tick: break
+        default: endUndo()
+        }
         if isSearchingEmoji, let panel = emojiPanel {
             switch effect {
             case .insert(let text): panel.type(text); pad.suggestCapital(false); return
@@ -629,23 +641,74 @@ final class KeyboardIdleView: UIView {
         onMenuChanged?()
     }
 
-    func showNotice(_ message: String, undo: @escaping () -> Void) {
+    func showNotice(_ message: String, action: String? = "Undo", seconds: TimeInterval = 6, undo: @escaping () -> Void) {
         closeEmoji()
+        offersUndo = false
         noticeAction = undo
-        notice.setTitle(message + "  ·  Undo", for: .normal)
+        notice.setTitle(action.map { message + "  ·  " + $0 } ?? message, for: .normal)
         notice.isHidden = false
         suggestionBar.isHidden = true
         UIAccessibility.post(notification: .announcement, argument: message)
         noticeTimer?.invalidate()
-        noticeTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in self?.hideNotice() }
+        noticeTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.hideNotice() }
     }
 
     private func hideNotice() {
         noticeTimer?.invalidate()
         noticeTimer = nil
         noticeAction = nil
+        offersUndo = false
         notice.isHidden = true
         refreshSuggestions()
+    }
+
+    // MARK: Undoing a dictation
+    /// Offers to take out text that was just added. `replaced` is the selected text it took the place of.
+    func offerUndo(_ message: String, of text: String, replaced: String?) {
+        endUndo()
+        showNotice(message, seconds: 15) { [weak self] in self?.undo(text, replaced: replaced) }
+        offersUndo = true
+    }
+
+    private func undo(_ text: String, replaced: String?) {
+        onUndo?()
+        var steps = TextUndo(text)
+        undoTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] timer in
+            guard let self, let proxy = self.document?() else { return timer.invalidate() }
+            // Text selected since then would be deleted instead.
+            let step: TextUndo.Step = proxy.selectedText?.isEmpty == false ? .stopped(removed: false) : steps.next(before: self.before)
+            switch step {
+            case .wait: return
+            case .delete(let count): for _ in 0..<count { proxy.deleteBackward() }
+            case .done:
+                self.endUndo()
+                if let replaced {
+                    proxy.insertText(replaced)
+                    self.showNotice("Undone", action: nil, seconds: 3) {}
+                } else {
+                    self.showNotice("Removed", action: "Put back", seconds: 15) { [weak self] in
+                        self?.document?()?.insertText(text)
+                        self?.offerUndo("Put back", of: text, replaced: nil)
+                        self?.refreshFromDocument()
+                    }
+                    self.offersUndo = true
+                }
+                self.refreshFromDocument()
+            case .stopped(let removed):
+                self.endUndo()
+                self.showNotice(removed ? "Only part was removed" : "Text has changed, not undone", action: nil, seconds: 4) {}
+                self.refreshFromDocument()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        undoTimer = timer
+    }
+
+    private func endUndo() {
+        undoTimer?.invalidate()
+        undoTimer = nil
+        if offersUndo { hideNotice() }
     }
 
     func showEditMessage(_ message: String) {
@@ -659,7 +722,7 @@ final class KeyboardIdleView: UIView {
     }
 
     @objc private func toggleMenu() { setMenuVisible(!isMenuVisible) }
-    @objc private func dictate() { onDictate?() }
+    @objc private func dictate() { endUndo(); onDictate?() }
 }
 
 final class KeyboardSuggestionBar: UIView {

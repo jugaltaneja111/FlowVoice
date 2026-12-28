@@ -1,6 +1,8 @@
-## iPhone and iPad 2.6.2 (build 39)
+## iPhone and iPad 2.8.1 (build 42)
 
-- **Snippets stay as saved.** Cleanup no longer changes the text of a snippet. Repeated words, line breaks and amounts such as $50 arrive as you wrote them.
-- **Faster swipe typing.** FlowVoice looks only at words that fit the first and last letters.
-- **Steadier AI cleanup.** Changing a setting while text is being cleaned up no longer mixes the old and new services.
-- **Safer sync.** Sync stops and tries again later if the account repeats itself or this device cannot save.
+- **Undo a dictation.** After FlowVoice adds your text, tap **Undo** above the keys to take it out again. Tap **Put back** if you change your mind. Undo stays for 15 seconds, or until you type.
+- **Translate.** Select text, open the keyboard menu and tap **Rewrite → Translate** for English, Hindi or Hinglish. You see the result before it replaces anything.
+- **Proofread.** **Rewrite → Proofread** corrects spelling, grammar and punctuation without changing your style.
+- **What they use.** Translate and Proofread use the text service you chose in FlowVoice, or Apple Intelligence. Apple Intelligence may not support Hindi on your device.
+- **Undo an edit.** After replacing selected text from the keyboard menu, **Undo** brings the old text back.
+- **Your words stay yours.** If Apple Intelligence or a text service answers your text instead of tidying or proofreading it, FlowVoice no longer uses that answer. A dictation keeps your own words, and selected text stays as it was.

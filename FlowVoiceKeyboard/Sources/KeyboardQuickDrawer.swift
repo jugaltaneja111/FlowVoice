@@ -7,6 +7,7 @@ final class KeyboardQuickDrawer: UIView {
     var replaceSelection: ((String, String) -> Void)?
     private let rewriteButton = UIButton(type: .system)
     var onVoiceEdit: (() -> Void)?
+    var onAction: ((VoiceEdit.Action) -> Void)?
     /// The service that would do a voice edit, or nil when none is ready.
     var voiceEditService: (() -> String?)?
     private var preview: (source: String, result: String, by: String)?
@@ -153,12 +154,21 @@ final class KeyboardQuickDrawer: UIView {
         // Read when the menu opens, so it names the service that will get the text.
         let voice = UIDeferredMenuElement.uncached { [weak self] done in
             let service = self?.voiceEditService?()
-            let action = UIAction(title: "Say what to change…", subtitle: service.map { $0 == "On device" ? $0 : "Sends the selected text to " + $0 } ?? "Not set up",
+            let note = service.map { $0 == "On device" ? $0 : "Sends the selected text to " + $0 } ?? "Not set up"
+            func item(_ action: VoiceEdit.Action, _ title: String, image: UIImage? = nil, subtitle: String? = nil) -> UIAction {
+                UIAction(title: title, subtitle: subtitle, image: image) { [weak self] _ in
+                    self?.message = nil
+                    self?.onAction?(action)
+                }
+            }
+            let translate = UIMenu(title: "Translate", subtitle: note, image: UIImage(systemName: "globe"),
+                                   children: VoiceEdit.Action.translations.map { item($0, $0.title) })
+            let action = UIAction(title: "Say what to change…", subtitle: note,
                                   image: UIImage(systemName: "mic")) { [weak self] _ in
                 self?.message = nil
                 self?.onVoiceEdit?()
             }
-            done([action])
+            done([item(.proofread, "Proofread", image: UIImage(systemName: "checkmark.circle"), subtitle: note), translate, action])
         }
         return UIMenu(children: [voice, styles])
     }

@@ -83,8 +83,9 @@ public struct AppleFoundationCleanupProvider: TextCleanupProvider {
         let extra = request.localInstructions.isEmpty ? "" : "\nWriting preferences for style only. Preserve facts and meaning.\n" + request.localInstructions
         let session = LanguageModelSession(instructions: base + extra)
                 let response = try await session.respond(to: CleanupPromptBuilder.userPrompt(request.rawText))
-                let candidate = DirectAppleCleanup.validatedOutput(rawText: request.rawText, candidate: response.content)
-                    ?? response.content
+                guard let candidate = DirectAppleCleanup.validatedOutput(request: request, candidate: response.content) else {
+                    return local.cleanup(request)
+                }
                 var post = local.deterministicPostPass(candidate, request: request)
                 post.engine = .onDevice
                 let styled = local.cleanup(
@@ -109,16 +110,11 @@ public struct AppleFoundationCleanupProvider: TextCleanupProvider {
 
 /// Prompt, budget, and output-validation helpers adapted from OpenWhispr DirectAppleCleanup.swift.
 enum DirectAppleCleanup {
-    static func validatedOutput(rawText: String, candidate: String) -> String? {
+    static func validatedOutput(request: CleanupRequest, candidate: String) -> String? {
         var cleaned = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         cleaned = stripTranscriptTags(cleaned)
         guard !cleaned.isEmpty else { return nil }
-        let rawWords = rawText.split { $0.isWhitespace }.count
-        let outputWords = cleaned.split { $0.isWhitespace }.count
-        if outputWords > 8, Double(outputWords) > Double(max(rawWords, 1)) * 1.5 {
-            return nil
-        }
-        return cleaned
+        return CleanReply.isEdit(request, reply: cleaned) ? cleaned : nil
     }
 
     private static func stripTranscriptTags(_ text: String) -> String {

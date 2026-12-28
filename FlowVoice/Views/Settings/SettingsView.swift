@@ -333,7 +333,7 @@ import FlowVoiceCore
             Section {
                 Text(model.router.routingDecision().reason)
             } footer: {
-                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries, Ask AI and editing selected text by voice use a separate text provider key. A voice edit sends the selected text and your instruction. On-Device Only also turns off cloud speech.")
+                Text("Dictation and the keyboard clean text on device. Cloud rewrites, summaries, Ask AI and editing, translating or proofreading selected text use a separate text provider key. These edits send the selected text, and your instruction if you speak one. On-Device Only also turns off cloud speech.")
             }
         }.navigationTitle("AI processing")
     }

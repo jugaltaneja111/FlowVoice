@@ -16,6 +16,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastURLOpenSucceeded: Bool?
     private var usingDirectCapture = false
     private var didInsertFinalResult = false
+    private var actionID: UUID?
     private var fallbackNote: String?
     private let pathMonitor = NWPathMonitor()
     private var isOnline = true
@@ -213,10 +214,17 @@ final class KeyboardViewController: UIInputViewController {
         idleView.replaceSelection = { [weak self] original, replacement in
             guard let self, self.textDocumentProxy.selectedText == original else { return }
             self.textDocumentProxy.insertText(replacement)
+            self.idleView.offerUndo("Edited", of: replacement, replaced: original)
+        }
+        // Taking the text out again is not a correction to learn from.
+        idleView.onUndo = { [weak self] in
+            self?.watch = nil
+            self?.dictated = nil
         }
         idleView.onVoiceEdit = { [weak self] in
             self?.beginVoiceEdit()
         }
+        idleView.onAction = { [weak self] action in self?.begin(action) }
         idleView.voiceEditService = { [weak self] in
             self?.voiceEdit().provider?.label
         }
@@ -790,6 +798,7 @@ final class KeyboardViewController: UIInputViewController {
         didInsertFinalResult = true
         lastInsertedSession = decision.sessionID
         store.saveLastInsertedSession(decision.sessionID)
+        let selected = textDocumentProxy.selectedText.flatMap { $0.isEmpty ? nil : $0 }
         textDocumentProxy.insertText(decision.text)
         startWatching(decision.text)
         store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
@@ -801,6 +810,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveSnapshot(next)
         snapshot = next
         refreshUI()
+        idleView.offerUndo("Text added", of: decision.text, replaced: selected)
         idleView.refreshFromDocument()
     }
 
@@ -866,16 +876,42 @@ final class KeyboardViewController: UIInputViewController {
         return VoiceEdit(settings: settings, apiKey: key, isOnline: isOnline)
     }
 
-    private func beginVoiceEdit() {
+    /// The selected text, or nil after saying why it cannot be edited.
+    private func textToEdit() -> String? {
         settings = settingsStore.load()
-        guard let selected = textDocumentProxy.selectedText, !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return idleView.showEditMessage("Select text in the current app first.")
+        var problem: String?
+        let selected = textDocumentProxy.selectedText ?? ""
+        if selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { problem = "Select text in the current app first." }
+        else if selected.count > VoiceEdit.limit { problem = "Select up to 2,000 characters." }
+        else if !hasFullAccess { problem = "Turn on Full Access for FlowVoice in iOS Settings." }
+        else if voiceEdit().provider == nil { problem = "Needs Apple Intelligence, or an OpenAI or Groq key in FlowVoice settings." }
+        guard let problem else { return selected }
+        idleView.showEditMessage(problem)
+        return nil
+    }
+
+    /// Proofreads or translates the selected text and shows the result, to be replaced or not.
+    private func begin(_ action: VoiceEdit.Action) {
+        guard let selected = textToEdit() else { return }
+        let edit = voiceEdit(), service = edit.provider?.label ?? "", id = UUID()
+        actionID = id
+        idleView.showEditMessage("\(action.progress) · \(service)…")
+        Task {
+            var message: String?, result = ""
+            do {
+                result = try await edit.apply(action, to: selected)
+                if result == selected { message = action.unchanged }
+            } catch { message = "Nothing was changed. " + error.localizedDescription }
+            // Closed, or another one was chosen meanwhile.
+            guard actionID == id, idleView.isMenuVisible else { return }
+            actionID = nil
+            if let message { idleView.showEditMessage(message) } else { idleView.showEdit(selected, result, by: service) }
         }
-        guard selected.count <= VoiceEdit.limit else { return idleView.showEditMessage("Select up to 2,000 characters.") }
-        guard hasFullAccess else { return idleView.showEditMessage("Turn on Full Access for FlowVoice in iOS Settings.") }
-        guard voiceEdit().provider != nil else {
-            return idleView.showEditMessage("Needs Apple Intelligence, or an OpenAI or Groq key in FlowVoice settings.")
-        }
+    }
+
+    private func beginVoiceEdit() {
+        actionID = nil
+        guard let selected = textToEdit() else { return }
         snapshot = store.loadSnapshot()
         stopWatching()
         editTarget = selected
