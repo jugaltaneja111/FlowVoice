@@ -98,7 +98,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
-      # Takes several minutes.
       - if: matrix.browser == 'brave'
         run: choco install brave -y --no-progress | Select-Object -Last 3
       - shell: pwsh
@@ -106,7 +105,7 @@ jobs:
         run: |
           $path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
           if ("${{ matrix.browser }}" -eq "brave") {
-            $path = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
+            $path = "$env:ProgramFiles","${env:ProgramFiles(x86)}","$env:LOCALAPPDATA" | ForEach-Object { "$_\BraveSoftware\Brave-Browser\Application\brave.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
             if (!$path) { throw 'Brave is not installed' }
           }
           $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--front',"$pwd\calls","`"$path`"" -PassThru
