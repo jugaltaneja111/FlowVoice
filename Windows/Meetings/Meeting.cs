@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Security.Cryptography;
@@ -10,7 +11,7 @@ sealed partial class Store {
     internal bool HasMeeting(){
         using var cmd=db.CreateCommand();
         cmd.CommandText="SELECT EXISTS(SELECT 1 FROM meeting)";
-        return Convert.ToInt64(cmd.ExecuteScalar())!=0;
+        return Convert.ToInt64(cmd.ExecuteScalar())!=0 && Get(Arriving)=="";
     }
     internal void SaveBlock(byte[] block){
         using var cmd=db.CreateCommand();
@@ -18,18 +19,38 @@ sealed partial class Store {
         cmd.Parameters.AddWithValue("$p",ProtectedData.Protect(block,null,DataProtectionScope.CurrentUser));
         cmd.ExecuteNonQuery();
     }
-    internal Capture ReadMeeting(){
-        using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT pcm FROM meeting ORDER BY id";
-        using var rows=cmd.ExecuteReader();
-        var result=new Capture(new WaveFormat(16000,16,Get("meeting-channels","1")=="2"?2:1),300);
-        while(rows.Read()){
-            var pcm=ProtectedData.Unprotect((byte[])rows[0],null,DataProtectionScope.CurrentUser);
-            result.Write(pcm,pcm.Length);
-        }
-        result.Seal();
-        return result;
+    internal byte[] Block(long id){
+        using var cmd=db.CreateCommand();cmd.CommandText="SELECT pcm FROM meeting WHERE id=$i";cmd.Parameters.AddWithValue("$i",id);
+        try{if(cmd.ExecuteScalar() is byte[] kept)return ProtectedData.Unprotect(kept,null,DataProtectionScope.CurrentUser);}catch(CryptographicException){}
+        throw new InvalidOperationException("Could not open saved audio. Restart to retry.");
     }
+    internal Capture ReadMeeting(){
+        var blocks=new List<(long Id,int Stored)>();
+        using(var cmd=db.CreateCommand()){
+            cmd.CommandText="SELECT id,length(pcm) FROM meeting ORDER BY id";
+            using var rows=cmd.ExecuteReader();
+            while(rows.Read())blocks.Add((rows.GetInt64(0),rows.GetInt32(1)));
+        }
+        // Every block of a recording holds the same amount of sound, except the last. So it is enough to open one of each
+        // stored size, and the length of a two hour meeting is known at once.
+        var sound=blocks.DistinctBy(b=>b.Stored).ToDictionary(b=>b.Stored,b=>Block(b.Id).Length);
+        return new Capture(new WaveFormat(16000,16,Get("meeting-channels","1")=="2"?2:1),300,blocks.Select(b=>(b.Id,sound[b.Stored])),Block);
+    }
+    // Puts sound from elsewhere where a finished recording would be, one block at a time. Until all of it is there it does not
+    // count as a recording, so an import that stops half way is never offered for transcription.
+    const string Arriving="meeting-arriving";
+    internal void Arrive(IEnumerable<byte[]> blocks,string empty,Action settings){
+        DropArriving();
+        if(HasMeeting())throw new InvalidOperationException("Finish the last recording first.");
+        try{
+            Put(Arriving,"yes");int count=0;
+            foreach(var block in blocks){SaveBlock(block);count++;}
+            if(count==0)throw new InvalidOperationException(empty);
+            Together(()=>{settings();Put(Arriving,"");});
+        }catch{try{DropArriving();}catch{}throw;}
+    }
+    // Also run when the app starts, in case it was closed during an import.
+    internal void DropArriving(){if(Get(Arriving)!=""){ForgetMeeting();Put(Arriving,"");}}
     internal void ForgetMeeting(){
         using var cmd=db.CreateCommand();
         cmd.CommandText="DELETE FROM meeting";
@@ -164,6 +185,21 @@ sealed class Meeting : IDisposable {
         CheckRestart();
         CheckMix(false);CheckMix(true);
         using var db=new Store(true);
+        // An import that stops half way leaves nothing, and a finished one keeps its order.
+        IEnumerable<byte[]> Broken(){yield return new byte[10];throw new IOException();}
+        try{db.Arrive(Broken(),"",()=>{});throw new Exception("Broken import accepted");}catch(IOException){}
+        if(db.HasMeeting())throw new Exception("Part of an import kept");
+        byte[] Tone(int length,byte value){var b=new byte[length];Array.Fill(b,value);return b;}
+        db.Arrive([Tone(9600000,1),Tone(9600000,2),Tone(6,3)],"",()=>db.Put("meeting-title","t"));
+        using(var came=db.ReadMeeting()){
+            int part=0;
+            came.Finish((wav,_)=>{
+                if(++part==1?wav.Length!=9600044 || wav[44]!=1 || wav[^1]!=1:part==2?wav[44]!=2 || wav[^1]!=2:!wav[44..].SequenceEqual(Tone(6,3)))throw new Exception("Import order");
+                return System.Threading.Tasks.Task.FromResult("");
+            },(_,_)=>{},default).GetAwaiter().GetResult();
+            if(part!=3 || came.Length!=19200006 || db.Get("meeting-title")!="t")throw new Exception("Import length");
+        }
+        db.ForgetMeeting();
         using(var quiet=new Meeting(db,true,true)){var loud=new byte[40000];Array.Fill(loud,(byte)9);quiet.Append(loud,loud.Length);
             using var kept=db.ReadMeeting();
             kept.Finish((wav,_)=>{if(wav.Skip(44).Any(b=>b!=0))throw new Exception("Listening only");return System.Threading.Tasks.Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();

@@ -8,12 +8,13 @@ using NAudio.Wave;
 
 namespace FlowVoice;
 
-// Audio remains in this process. Seal each part as an independently decodable WAV.
+// Audio remains in this process. Each part is an independently decodable WAV, made when it is needed:
+// a dictation is held here, a meeting is read from the store one part at a time.
 sealed class Capture : IDisposable {
     internal static TimeSpan Limit(bool note)=>TimeSpan.FromMinutes(note?120:10);
     readonly WaveFormat format;
     readonly int partSize;
-    readonly Queue<byte[]> parts=new();
+    readonly Queue<Func<byte[]>> parts=new();
     readonly List<string> transcripts=new();
     // Sound arrives on its own thread, and FlowVoice can be closed while it does.
     readonly object gate=new();
@@ -39,6 +40,30 @@ sealed class Capture : IDisposable {
         partSize=checked(format.AverageBytesPerSecond*seconds);
         if(partSize<=0)throw new ArgumentOutOfRangeException(nameof(seconds));
     }
+    // A stored recording. Its blocks can be of any size, and one can lie across two parts.
+    internal Capture(WaveFormat format,int seconds,IEnumerable<(long Id,int Size)> blocks,Func<long,byte[]> read):this(format,seconds){
+        var slices=new List<(long Id,int From,int Count)>();int held=0;
+        void Close(){
+            if(held==0)return;
+            var own=slices.ToArray();int total=held;slices.Clear();held=0;
+            parts.Enqueue(()=>{
+                using var wav=new MemoryStream(total+64);
+                using(var file=new WaveFileWriter(wav,format))foreach(var s in own){
+                    // The measured length sets the times, whatever the block turns out to hold.
+                    var block=read(s.Id);int have=Math.Clamp(block.Length-s.From,0,s.Count);
+                    if(have>0)file.Write(block,s.From,have);
+                    if(have<s.Count)file.Write(new byte[s.Count-have],0,s.Count-have);
+                }
+                return wav.ToArray();
+            });
+        }
+        foreach(var (id,length) in blocks)for(int at=0;at<length;){
+            int take=Math.Min(length-at,partSize-held);
+            slices.Add((id,at,take));at+=take;held+=take;Length+=take;
+            if(held==partSize)Close();
+        }
+        Close();
+    }
     internal void Write(byte[] bytes,int count) {
         lock(gate){
         int offset=0;
@@ -58,7 +83,7 @@ sealed class Capture : IDisposable {
         lock(gate){
             if(writer==null)return;
             writer.Dispose();
-            parts.Enqueue(buffer!.ToArray());
+            var wav=buffer!.ToArray();parts.Enqueue(()=>wav);
             writer=null;buffer=null;size=0;
         }
     }
@@ -67,7 +92,7 @@ sealed class Capture : IDisposable {
         while(Remaining>0) {
             token.ThrowIfCancellationRequested();
             progress(transcripts.Count+1,total);
-            var text=await submit(parts.Peek(),token);
+            var text=await submit(parts.Peek()(),token);
             transcripts.Add(text);
             parts.Dequeue();
         }
@@ -96,6 +121,13 @@ sealed class Capture : IDisposable {
             throw new Exception("Retry duplicated a part");
         var late=new Capture(new WaveFormat(16000,16,1),1);late.Write(new byte[100],100);late.Dispose();late.Write(new byte[70000],70000);late.Seal();late.Dispose();
         if(late.Remaining!=0)throw new Exception("Sound kept after closing");
+        // Stored blocks of uneven sizes give the same parts as the same sound written at once.
+        var sound=new byte[100002];new Random(1).NextBytes(sound);
+        int[] sizes=[30000,40002,2,20000,9998];var starts=sizes.Select((_,i)=>sizes.Take(i).Sum()).ToArray();int opened=0;
+        using var stored=new Capture(new WaveFormat(16000,16,1),1,sizes.Select((n,i)=>((long)i,n)),i=>{opened++;return sound[starts[i]..(starts[i]+sizes[i])];});
+        using var whole=new Capture(new WaveFormat(16000,16,1),1);whole.Write(sound,sound.Length);whole.Seal();
+        string Parts(Capture c){var found=new List<string>();c.Finish((wav,_)=>{found.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(wav)));return Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();return string.Join(" ",found);}
+        if(stored.Length!=100002 || stored.Remaining!=4 || opened!=0 || Parts(stored)!=Parts(whole))throw new Exception("Stored parts");
         if(string.Join(" ",sample.Turns.Select(t=>t.Start+t.Text))!="0.251 1.253 2.254")throw new Exception("Turn times");
     }
 }

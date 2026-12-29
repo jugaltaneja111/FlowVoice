@@ -20,6 +20,7 @@ sealed partial class Program : Application {
         if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
         if(args.Length==2 && args[0]=="--screens")return Screens(args[1]);
         if(args.Length==3 && args[0]=="--front")return Front(args[1],args[2]);
+        if(args.Length==2 && args[0]=="--long")return LongMeeting(args[1]);
         if(args.Contains("--check")) {
             try {
                 using var logo=TrayLogo();
@@ -198,6 +199,7 @@ sealed partial class Program : Application {
         releaseTimer.Tick+=(_,_)=>{if(!held.Chord.Held(Desktop.Down))Stop(false);};
         timer.Tick+=(_,_)=>Tick();}
         foreach(var slot in new[]{dictation,voiceEditing})ApplyShortcut(slot,slot.Chord,false);timer.Start();
+        store.DropArriving();
         if(store.HasMeeting()){Recover();Open("Notetaker");}
         else if(!Route.Read(store).Available(store.Get("key")))Open("Settings");
         else if(Quiet)Render();else Open("Home");

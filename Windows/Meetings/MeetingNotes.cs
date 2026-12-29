@@ -180,18 +180,12 @@ sealed partial class Store {
     }
     // Puts a kept recording back in line for transcription. Its note is updated, not repeated.
     internal void Reopen(string key,int people){
-        var ready=new List<byte[]>();
-        using(var kept=new Recording(this,key,false)){
+        IEnumerable<byte[]> Blocks(){
+            using var kept=new Recording(this,key,false);
             var pcm=new byte[960000];int count;
-            while((count=kept.Read(pcm,0,pcm.Length))>0)ready.Add(ProtectedData.Protect(pcm.AsSpan(0,count).ToArray(),null,DataProtectionScope.CurrentUser));
+            while((count=kept.Read(pcm,0,pcm.Length))>0)yield return pcm[..count];
         }
-        if(ready.Count==0)throw new InvalidOperationException("The recording is empty.");
-        Together(()=>{
-            Put("meeting-channels","1");Put("meeting-again",key);Put("meeting-people",people>0?people.ToString():"");
-            foreach(var block in ready){
-                using var add=db.CreateCommand();add.CommandText="INSERT INTO meeting(pcm) VALUES($p)";add.Parameters.AddWithValue("$p",block);add.ExecuteNonQuery();
-            }
-        });
+        Arrive(Blocks(),"The recording is empty.",()=>{Put("meeting-channels","1");Put("meeting-again",key);Put("meeting-people",people>0?people.ToString():"");});
     }
     internal void ForgetAudio(string key){
         using var cmd=db.CreateCommand();cmd.CommandText="DELETE FROM audio WHERE k=$k";cmd.Parameters.AddWithValue("$k",key);cmd.ExecuteNonQuery();
@@ -204,27 +198,23 @@ sealed partial class Store {
         ISampleProvider source=reader;
         if(reader.WaveFormat.SampleRate!=16000)source=new WdlResamplingSampleProvider(source,16000);
         int channels=reader.WaveFormat.Channels;
-        var samples=new float[16000*30*channels];var ready=new List<byte[]>();
-        while(true){
-            ct.ThrowIfCancellationRequested();
-            int count=0,read;
-            while(count<samples.Length && (read=source.Read(samples,count,samples.Length-count))>0)count+=read;
-            if(count<channels)break;
-            var pcm=new byte[count/channels*2];
-            for(int i=0;i<pcm.Length/2;i++){
-                float sum=0;for(int c=0;c<channels;c++)sum+=samples[i*channels+c];
-                BitConverter.TryWriteBytes(pcm.AsSpan(i*2),(short)Math.Clamp(sum/channels*32767,-32768,32767));
+        var samples=new float[16000*30*channels];
+        IEnumerable<byte[]> Blocks(){
+            while(true){
+                ct.ThrowIfCancellationRequested();
+                int count=0,read;
+                while(count<samples.Length && (read=source.Read(samples,count,samples.Length-count))>0)count+=read;
+                if(count<channels)yield break;
+                var pcm=new byte[count/channels*2];
+                for(int i=0;i<pcm.Length/2;i++){
+                    float sum=0;for(int c=0;c<channels;c++)sum+=samples[i*channels+c];
+                    BitConverter.TryWriteBytes(pcm.AsSpan(i*2),(short)Math.Clamp(sum/channels*32767,-32768,32767));
+                }
+                yield return pcm;
+                progress(reader.TotalTime.TotalSeconds>0?reader.CurrentTime/reader.TotalTime:0);
             }
-            ready.Add(ProtectedData.Protect(pcm,null,DataProtectionScope.CurrentUser));
-            progress(reader.TotalTime.TotalSeconds>0?reader.CurrentTime/reader.TotalTime:0);
         }
-        if(ready.Count==0)throw new InvalidOperationException("This file has no sound.");
-        Together(()=>{
-            Put("meeting-channels","1");Put("meeting-title",Path.GetFileNameWithoutExtension(path));
-            foreach(var block in ready){
-                using var add=db.CreateCommand();add.CommandText="INSERT INTO meeting(pcm) VALUES($p)";add.Parameters.AddWithValue("$p",block);add.ExecuteNonQuery();
-            }
-        });
+        Arrive(Blocks(),"This file has no sound.",()=>{Put("meeting-channels","1");Put("meeting-title",Path.GetFileNameWithoutExtension(path));});
     }
 }
 
