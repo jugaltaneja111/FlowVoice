@@ -98,19 +98,22 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
+      # Takes several minutes.
+      - if: matrix.browser == 'brave'
+        run: choco install brave -y --no-progress | Select-Object -Last 3
       - shell: pwsh
-        timeout-minutes: 6
+        timeout-minutes: 5
         run: |
           $path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
           if ("${{ matrix.browser }}" -eq "brave") {
-            choco install brave -y --no-progress | Select-Object -Last 3
             $path = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
             if (!$path) { throw 'Brave is not installed' }
           }
           $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--front',"$pwd\calls","`"$path`"" -PassThru
-          if (!$p.WaitForExit(150000)) { $p.Kill(); throw 'The check did not finish' }
+          $done = $p.WaitForExit(120000)
           Get-Content calls\result.txt
-          if ($p.ExitCode -ne 0) { throw "Call check failed" }
+          if (!$done) { $p.Kill(); throw 'The check did not finish' }
+          if ($p.ExitCode -ne 0) { throw 'Call check failed' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

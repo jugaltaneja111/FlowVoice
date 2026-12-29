@@ -167,8 +167,8 @@ sealed class Meeting : IDisposable {
         using(var quiet=new Meeting(db,true,true)){var loud=new byte[40000];Array.Fill(loud,(byte)9);quiet.Append(loud,loud.Length);
             using var kept=db.ReadMeeting();
             kept.Finish((wav,_)=>{if(wav.Skip(44).Any(b=>b!=0))throw new Exception("Listening only");return System.Threading.Tasks.Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();
-            if(kept.Length!=64000 || db.Get("meeting-listen")!="yes")throw new Exception("Listening length");}
-        db.ForgetMeeting();if(db.Get("meeting-listen")!="")throw new Exception("Listening remembered");
+            if(kept.Length!=64000 || db.Get("meeting-listen")!="yes")throw new Exception("Listening length");
+            db.ForgetMeeting();if(db.Get("meeting-listen")!="")throw new Exception("Listening remembered");}
     }
     // The playback device is absent in checks, so set the layout directly.
     Meeting(Store journal,bool split,bool listen=false){this.journal=journal;this.split=split;this.listen=listen;journal.Put("meeting-channels",split?"2":"1");journal.Put("meeting-listen",listen?"yes":"");}

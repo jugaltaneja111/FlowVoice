@@ -31,7 +31,8 @@ sealed partial class Program {
     static int Front(string folder,string browser){
         picturing=true;Directory.CreateDirectory(folder);var log=new List<string>();Process? page=null;
         var home=Directory.CreateTempSubdirectory();
-        void Need(bool ok,string what){log.Add((ok?"Yes: ":"NO: ")+what);if(!ok)throw new Exception(what);}
+        void Say(string what){log.Add(what);File.WriteAllLines(Path.Combine(folder,"result.txt"),log);}
+        void Need(bool ok,string what){Say((ok?"Yes: ":"NO: ")+what);if(!ok)throw new Exception(what);}
         void Shot(string name){
             var area=System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
             using var picture=new System.Drawing.Bitmap(area.Width,area.Height);
@@ -48,7 +49,7 @@ sealed partial class Program {
             page=Process.Start(browser,$"--no-first-run --disable-sync --no-default-browser-check --start-maximized --user-data-dir=\"{home.FullName}\\profile\" \"{new Uri(file).AbsoluteUri}\"");
             nint call=0;
             for(int i=0;i<120 && !Desktop.Title(call=Desktop.GetForegroundWindow()).StartsWith("Meet ");i++)app.Settle(250);
-            log.Add("In front: "+Desktop.App(call)+" · "+Desktop.Title(call));
+            Say("In front: "+Desktop.App(call)+" · "+Desktop.Title(call));
             Need(Desktop.Title(call).StartsWith("Meet "),"the browser is in front");
             Need(app.main.IsVisible && !app.main.IsActive,"FlowVoice is open behind it");
             var clock=Stopwatch.StartNew();
@@ -58,7 +59,9 @@ sealed partial class Program {
             Window? ask=null;Exception? wrong=null;
             var look=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
             look.Tick+=(_,_)=>{
-                look.Stop();ask=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w!=app.main && w!=app.bar);
+                // Still open after Cancel was pressed. Close it, so that the check ends.
+                if(ask!=null){look.Stop();if(ask.IsVisible){wrong??=new Exception("Cancel did not close the question");ask.Close();}return;}
+                ask=app.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && w!=app.main && w!=app.bar);
                 try{
                     Shot("2-question");
                     Need(ask!=null,"Start note opens the question");
@@ -69,6 +72,7 @@ sealed partial class Program {
                     Need(app.prompt=="","the bar no longer offers");
                     Press(Find<Button>(ask).First(b=>b.IsCancel));
                 }catch(Exception e){wrong=e;ask?.Close();}
+                if(ask==null)look.Stop();
             };
             look.Start();Press(Find<Button>(app.bar).First(b=>b.Content as string=="Start note"));app.Settle(4500);
             if(wrong!=null)throw wrong;
@@ -78,10 +82,7 @@ sealed partial class Program {
             Need(app.prompt=="","the same call is not offered twice");
             Shot("3-after");
             app.exiting=true;app.store.Dispose();app.tray.Dispose();return 0;
-        }catch(Exception e){log.Add(e.ToString());try{Shot("failed");}catch{}return 1;}
-        finally{
-            File.WriteAllLines(Path.Combine(folder,"result.txt"),log);
-            try{page?.Kill(true);}catch{}
-        }
+        }catch(Exception e){Say(e.ToString());try{Shot("failed");}catch{}return 1;}
+        finally{try{page?.Kill(true);}catch{}}
     }
 }
