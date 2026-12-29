@@ -151,7 +151,9 @@ sealed partial class Store : IDisposable {
     // Counts changes the account may need to know about.
     internal long Version{get;private set;}
     static bool Private(string key)=>key.StartsWith("sync-",StringComparison.Ordinal) || key is "supabase-session-v1" or "workspace-owner";
+    readonly bool test;
     internal Store(bool test=false,string? fixture=null) {
+        this.test=test;
         var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice");
         if(!test) Directory.CreateDirectory(dir);
         db=new(new SqliteConnectionStringBuilder{Pooling=!test,DataSource=test?(fixture??":memory:"):Path.Combine(dir,"desktop.db")}.ToString());

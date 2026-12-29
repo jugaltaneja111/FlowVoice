@@ -12,6 +12,8 @@ namespace FlowVoice;
 // a dictation is held here, a meeting is read from the store one part at a time.
 sealed class Capture : IDisposable {
     internal static TimeSpan Limit(bool note)=>TimeSpan.FromMinutes(note?120:10);
+    // Bytes before the sound in a part.
+    internal const int Head=46;
     readonly WaveFormat format;
     readonly int partSize;
     readonly Queue<Func<byte[]>> parts=new();
@@ -41,16 +43,16 @@ sealed class Capture : IDisposable {
         if(partSize<=0)throw new ArgumentOutOfRangeException(nameof(seconds));
     }
     // A stored recording. Its blocks can be of any size, and one can lie across two parts.
-    internal Capture(WaveFormat format,int seconds,IEnumerable<(long Id,int Size)> blocks,Func<long,byte[]> read):this(format,seconds){
+    internal Capture(WaveFormat format,int seconds,IEnumerable<(long Id,int Size)> blocks,Func<IEnumerable<long>,IEnumerable<byte[]>> read):this(format,seconds){
         var slices=new List<(long Id,int From,int Count)>();int held=0;
         void Close(){
             if(held==0)return;
             var own=slices.ToArray();int total=held;slices.Clear();held=0;
             parts.Enqueue(()=>{
                 using var wav=new MemoryStream(total+64);
-                using(var file=new WaveFileWriter(wav,format))foreach(var s in own){
+                using(var file=new WaveFileWriter(wav,format))foreach(var (s,block) in own.Zip(read(own.Select(s=>s.Id)))){
                     // The measured length sets the times, whatever the block turns out to hold.
-                    var block=read(s.Id);int have=Math.Clamp(block.Length-s.From,0,s.Count);
+                    int have=Math.Clamp(block.Length-s.From,0,s.Count);
                     if(have>0)file.Write(block,s.From,have);
                     if(have<s.Count)file.Write(new byte[s.Count-have],0,s.Count-have);
                 }
@@ -92,7 +94,9 @@ sealed class Capture : IDisposable {
         while(Remaining>0) {
             token.ThrowIfCancellationRequested();
             progress(transcripts.Count+1,total);
-            var text=await submit(parts.Peek()(),token);
+            // Opening five minutes of a meeting takes a moment, so it does not hold up the screen.
+            var wav=await Task.Run(parts.Peek(),token);
+            var text=await submit(wav,token);
             transcripts.Add(text);
             parts.Dequeue();
         }
@@ -124,10 +128,10 @@ sealed class Capture : IDisposable {
         // Stored blocks of uneven sizes give the same parts as the same sound written at once.
         var sound=new byte[100002];new Random(1).NextBytes(sound);
         int[] sizes=[30000,40002,2,20000,9998];var starts=sizes.Select((_,i)=>sizes.Take(i).Sum()).ToArray();int opened=0;
-        using var stored=new Capture(new WaveFormat(16000,16,1),1,sizes.Select((n,i)=>((long)i,n)),i=>{opened++;return sound[starts[i]..(starts[i]+sizes[i])];});
+        using var stored=new Capture(new WaveFormat(16000,16,1),1,sizes.Select((n,i)=>((long)i,n)),ids=>ids.Select(i=>{opened++;return sound[starts[i]..(starts[i]+sizes[i])];}));
         using var whole=new Capture(new WaveFormat(16000,16,1),1);whole.Write(sound,sound.Length);whole.Seal();
         string Parts(Capture c){var found=new List<string>();c.Finish((wav,_)=>{found.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(wav)));return Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();return string.Join(" ",found);}
-        if(stored.Length!=100002 || stored.Remaining!=4 || opened!=0 || Parts(stored)!=Parts(whole))throw new Exception("Stored parts");
+        if(whole.parts.Peek()().Length!=32000+Head || stored.Length!=100002 || stored.Remaining!=4 || opened!=0 || Parts(stored)!=Parts(whole))throw new Exception("Stored parts");
         if(string.Join(" ",sample.Turns.Select(t=>t.Start+t.Text))!="0.251 1.253 2.254")throw new Exception("Turn times");
     }
 }

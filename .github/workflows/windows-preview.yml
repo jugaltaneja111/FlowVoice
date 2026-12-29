@@ -77,6 +77,7 @@ jobs:
         run: |
           $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--screens',"$pwd\screens" -Wait -PassThru
           if (Test-Path screens\error.txt) { Get-Content screens\error.txt }
+          if (Test-Path screens\layout.txt) { Get-Content screens\layout.txt -Encoding utf8 }
           if ($p.ExitCode -ne 0) { throw "Screens failed" }
       - uses: actions/upload-artifact@v4
         with:

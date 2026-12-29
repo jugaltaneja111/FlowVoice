@@ -20,17 +20,17 @@ sealed partial class Program {
                 var clock=Stopwatch.StartNew();
                 using(var clip=db.ReadMeeting()){
                     log.Add($"Opened {clip.Seconds/60:0} minutes in {clock.ElapsedMilliseconds} ms: {Used():0} MB");
-                    long slowest=0,sound=0;int parts=0;clock.Restart();
-                    clip.Finish((wav,_)=>{slowest=Math.Max(slowest,clock.ElapsedMilliseconds);sound+=wav.Length-44;parts++;clock.Restart();return Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();
-                    log.Add($"Read {parts} parts, the slowest in {slowest} ms. Peak: {Peak():0} MB");
+                    long slowest=0,sound=0,all=0;int parts=0;clock.Restart();
+                    clip.Finish((wav,_)=>{slowest=Math.Max(slowest,clock.ElapsedMilliseconds);all+=clock.ElapsedMilliseconds;sound+=wav.Length-Capture.Head;parts++;clock.Restart();return Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();
+                    log.Add($"Read {parts} parts in {all} ms, the slowest in {slowest} ms. Peak: {Peak():0} MB");
                     if(parts!=24 || sound!=7200L*64000)throw new Exception("Parts are missing");
                 }
                 double peak=Peak();
                 // The way it was until 0.15.3: everything at once.
                 clock.Restart();
-                using(var all=new Capture(new NAudio.Wave.WaveFormat(16000,16,2),300)){
-                    for(int i=1;i<=7200;i++)all.Write(db.Block(i),64000);
-                    all.Seal();log.Add($"All at once, as before: opened in {clock.ElapsedMilliseconds} ms, {Used():0} MB. Peak: {Peak():0} MB");
+                using(var whole=new Capture(new NAudio.Wave.WaveFormat(16000,16,2),300)){
+                    for(int i=1;i<=7200;i++)whole.Write(db.Block(i),64000);
+                    whole.Seal();log.Add($"All at once, as before: opened in {clock.ElapsedMilliseconds} ms, {Used():0} MB. Peak: {Peak():0} MB");
                 }
                 if(peak>400)throw new Exception("Too much memory");
             }

@@ -37,7 +37,7 @@ sealed partial class Program {
     void Inputs(string browser,string home,Action<string> say,Action<bool,string> need,Action<string> shot){
         string path=Path.Combine(home,"inputs.html");
         File.WriteAllText(path,"""
-            <meta charset=utf-8><title>inputs</title><textarea autofocus style="width:90%;height:300px;font-size:24px"></textarea><script>
+            <meta charset=utf-8><title>inputs</title><textarea autofocus style="width:90%;height:90vh;font-size:24px"></textarea><script>
             let esc=0,back=0;const box=document.querySelector('textarea');
             const show=()=>document.title='inputs|'+esc+'|'+back+'|'+box.value;
             for(let i=0;i<9;i++)history.pushState(i,'');
@@ -73,8 +73,8 @@ sealed partial class Program {
 
         Spoken("कल meeting at 5","");
         KeyDown(17,18,16,86);Settle(80);KeyUp(86,16,18,17);
-        for(int i=0;i<60 && (busy || !Desktop.Title(page).EndsWith("at 5"));i++)Wait(200);
-        need(Desktop.Title(page).EndsWith("|कल meeting at 5"),"the last dictation is pasted again: "+Desktop.Title(page)+" · "+notice);shot("5-pasted");
+        string told="";for(int i=0;i<60 && (busy || !Desktop.Title(page).EndsWith("at 5"));i++){Wait(200);if(notice!="")told=notice;}
+        need(Desktop.Title(page).EndsWith("|कल meeting at 5"),"the last dictation is pasted again: "+Desktop.Title(page)+" · "+told);shot("5-pasted");
         foreach(var slot in Hotkeys)if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);
     }
     // The newest dictation follows edits and deletions in History.

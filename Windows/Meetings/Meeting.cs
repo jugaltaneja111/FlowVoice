@@ -34,7 +34,12 @@ sealed partial class Store {
         // Every block of a recording holds the same amount of sound, except the last. So it is enough to open one of each
         // stored size, and the length of a two hour meeting is known at once.
         var sound=blocks.DistinctBy(b=>b.Stored).ToDictionary(b=>b.Stored,b=>Block(b.Id).Length);
-        return new Capture(new WaveFormat(16000,16,Get("meeting-channels","1")=="2"?2:1),300,blocks.Select(b=>(b.Id,sound[b.Stored])),Block);
+        return new Capture(new WaveFormat(16000,16,Get("meeting-channels","1")=="2"?2:1),300,blocks.Select(b=>(b.Id,sound[b.Stored])),Blocks);
+    }
+    // Read away from the screen, so with a connection of its own.
+    IEnumerable<byte[]> Blocks(IEnumerable<long> ids){
+        using var own=test?null:new Store();
+        foreach(long id in ids)yield return (own??this).Block(id);
     }
     // Puts sound from elsewhere where a finished recording would be, one block at a time. Until all of it is there it does not
     // count as a recording, so an import that stops half way is never offered for transcription.
@@ -194,7 +199,7 @@ sealed class Meeting : IDisposable {
         using(var came=db.ReadMeeting()){
             int part=0;
             came.Finish((wav,_)=>{
-                if(++part==1?wav.Length!=9600044 || wav[44]!=1 || wav[^1]!=1:part==2?wav[44]!=2 || wav[^1]!=2:!wav[44..].SequenceEqual(Tone(6,3)))throw new Exception("Import order");
+                if(++part==1?wav.Length!=9600000+Capture.Head || wav[Capture.Head]!=1 || wav[^1]!=1:part==2?wav[Capture.Head]!=2 || wav[^1]!=2:!wav[Capture.Head..].SequenceEqual(Tone(6,3)))throw new Exception("Import order");
                 return System.Threading.Tasks.Task.FromResult("");
             },(_,_)=>{},default).GetAwaiter().GetResult();
             if(part!=3 || came.Length!=19200006 || db.Get("meeting-title")!="t")throw new Exception("Import length");

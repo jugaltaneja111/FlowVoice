@@ -65,6 +65,7 @@ sealed partial class Program {
             app.lessons=[];app.notice="";app.offerCopy=false;app.due=new("1","Weekly review",DateTime.Now.AddMinutes(1),DateTime.Now.AddMinutes(30),"https://meet.google.com/abc",true);app.prompt="Weekly review";app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-meeting.png"));
             app.prompt="";app.due=null;app.mic=new PretendMic(true);app.quiet=true;app.clock.Restart();app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-silent.png"));
             app.quiet=false;app.micMissing=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-default-mic.png"));app.mic=null;app.Notify(Microphone.Silent);app.Picture(app.bar,Path.Combine(folder,"Bar-silent-end.png"));
+            File.WriteAllLines(Path.Combine(folder,"layout.txt"),app.layout);
             app.exiting=true;app.store.Dispose();app.tray.Dispose();
             return 0;
         }catch(Exception e){File.WriteAllText(Path.Combine(folder,"error.txt"),e.ToString());return 1;}
@@ -95,11 +96,23 @@ sealed partial class Program {
         var frame=new DispatcherFrame();var wait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ms)};
         wait.Tick+=(_,_)=>{wait.Stop();frame.Continue=false;};wait.Start();Dispatcher.PushFrame(frame);
     }
+    // Where the text of a picture is, and which text does not fit, so that a layout can also be checked in words.
+    readonly System.Collections.Generic.List<string> layout=[];
+    void Layout(FrameworkElement root,string name){
+        layout.Add("== "+name+$" {root.ActualWidth:0}x{root.ActualHeight:0}");
+        foreach(var t in Find<TextBlock>(root).Where(t=>t.IsVisible && t.ActualWidth>0)){
+            var text=new System.Windows.Documents.TextRange(t.ContentStart,t.ContentEnd).Text;if(text=="" || text[0]>='\uE000' && text[0]<='\uF8FF')continue;
+            var at=t.TransformToAncestor(root).Transform(new Point());bool cut=System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(t)!=null || at.X<-1 || at.X+t.ActualWidth>root.ActualWidth+1;
+            layout.Add($"{(cut?"CUT ":"")}{at.X:0},{at.Y:0} {t.ActualWidth:0}x{t.ActualHeight:0} {text}");
+        }
+    }
     void Picture(Window window,string file){
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         window.UpdateLayout();Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         var root=(FrameworkElement)window.Content;double w=window.ActualWidth,h=window.ActualHeight;
         if(window==main){w=root.ActualWidth;h=root.ActualHeight;}
+        string picture=Path.GetFileNameWithoutExtension(file);
+        if(picture.StartsWith("Bar-") || picture is "Light-Settings-General" or "Light-Settings-Shortcuts" or "Light-Home" or "Light-Start")Layout(root,picture);
         var shot=new DrawingVisual();
         using(var draw=shot.RenderOpen()){
             draw.DrawRectangle(window==main?window.Background:Paint("#DDE3EC"),null,new Rect(0,0,w,h));
