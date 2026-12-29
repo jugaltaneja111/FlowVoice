@@ -65,6 +65,22 @@ Correct spellings from the Dictionary page are sent to ElevenLabs as hints. Elev
 
 The Google client ID and client secret are built into the app and can be read from it. Google expects this for desktop apps and [does not treat the secret as confidential](https://developers.google.com/identity/protocols/oauth2#installed). It gives no access to anyone's calendar. Each sign-in is protected by PKCE, a one-time state value and an address that only this PC can reach. The key for your calendar is made when you sign in and is stored encrypted with your Windows account.
 
+## Code layout
+
+| Folder | Holds |
+| --- | --- |
+| `App` | Start-up, storage, shortcuts, the floating bar and the look |
+| `Pages` | One file for each page of the window |
+| `Meetings` | Recording, speakers, notes, calendar and call detection |
+| `Speech` | Speech engines and models |
+| `Text` | Cleanup, voice edits, spelling and Hindi in English letters |
+| `Typing` | Putting text into other apps. Run the browser checks after any change |
+| `Sync` | Account and sync |
+| `Testing` | Pictures of the pages, and the check with a call in a real browser |
+| `Checks` | A separate project that types into real browsers |
+
+Files used when building, such as `Setup.iss`, stay in this folder.
+
 ## Model storage
 
 Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer contains the Windows runtimes. Downloads use pinned Hugging Face revisions and SHA-256 checks. The worker rechecks each file before loading. Closing the app or three idle minutes releases loaded models. The Qwen Vulkan switch is optional and retries on CPU. Startup, explicit downloads, authentication and connection tests are separate from offline audio and text processing.

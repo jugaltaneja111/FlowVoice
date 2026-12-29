@@ -1,6 +1,6 @@
 import Foundation
 
-// Account sync. Windows/SyncEngine.cs is the same design.
+// Account sync. Windows/Sync/SyncEngine.cs is the same design.
 // Items are flat text fields. Each device remembers what it last agreed with the account, so it can
 // tell its own edits from edits made elsewhere.
 

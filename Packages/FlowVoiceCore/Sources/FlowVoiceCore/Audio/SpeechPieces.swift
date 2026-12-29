@@ -1,7 +1,7 @@
 import Foundation
 
 /// Splits 16 kHz mono speech for the downloaded model, which settles on one language as it listens
-/// and can lose words after a switch. The Windows app splits the same way (Windows/Conversation.cs).
+/// and can lose words after a switch. The Windows app splits the same way (Windows/Meetings/Conversation.cs).
 /// No audio is left out.
 public enum SpeechPieces {
     static let second = 16_000

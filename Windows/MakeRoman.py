@@ -1,4 +1,4 @@
-# Builds Roman.gz, the word list Roman.cs uses to write Hindi in English letters.
+# Builds Roman.gz, the word list Text/Roman.cs uses to write Hindi in English letters.
 # Needs: pip install cmudict wordfreq, and a folder "dk" holding hi/lexicons/*.tsv and
 # hi/romanized/hi.romanized.rejoined.aligned.cased_nopunct.tsv from the Dakshina dataset.
 import re,collections,unicodedata,glob,itertools,gzip,os
@@ -104,7 +104,7 @@ def table(words):
     for a,c in load(words).items():
         for b,n in c.items():C[nf(a)][b]+=n
     return {a:c.most_common(1)[0][0] for a,c in C.items()}
-# Words.gz lists English words by frequency, then Hindi words as people type them in English letters. Learner.cs uses it to tell names and terms from everyday words.
+# Words.gz lists English words by frequency, then Hindi words as people type them in English letters. Text/Learner.cs uses it to tell names and terms from everyday words.
 def words(hindi,N=50000):
     data='\n'.join(w for w in wordfreq.top_n_list('en',N) if re.fullmatch("[a-z']+",w))+'\n\n'+'\n'.join(sorted(set(hindi)))
     open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'Words.gz'),'wb').write(gzip.compress(data.encode(),9,mtime=0))

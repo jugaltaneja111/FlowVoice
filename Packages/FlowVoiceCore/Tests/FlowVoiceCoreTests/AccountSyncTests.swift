@@ -180,7 +180,7 @@ final class AccountSyncTests: XCTestCase {
         XCTAssertNotEqual(AccountCode.make(), AccountCode.make())
     }
 
-    // The same values as SyncCheck in Windows/SyncEngine.cs.
+    // The same values as SyncCheck in Windows/Sync/SyncEngine.cs.
     private let code = "008J4-CT4AN-K7F24-SNAXW-SQFEZ-W"
     #if canImport(CryptoKit)
     func testReadsWhatWindowsWrites() throws {

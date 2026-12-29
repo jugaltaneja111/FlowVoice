@@ -1,7 +1,7 @@
 import Foundation
 
 /// A language model sometimes answers a dictation, or refuses it, instead of tidying it.
-/// Such a reply must never take the place of what the person said. Windows/CleanReply.cs has the same rules.
+/// Such a reply must never take the place of what the person said. Windows/Text/CleanReply.cs has the same rules.
 public enum CleanReply {
     /// What a model says about itself or the task, which people rarely dictate.
     private static let talk = #"\bsorry,? (?:but )?i (?:cant|cannot|am unable)|\bi (?:cant|cannot|am unable to|wont) (?:help|assist|comply|fulfill)|\bno (?:\w+ )?(?:text|dictation|transcript|content) (?:text )?(?:was|is|has been) (?:provided|supplied|given|included)|\b(?:provide|supply|share|paste) (?:me )?(?:with )?the (?:\w+ )?(?:text|dictation|transcript)|\bas an ai\b|\byoud like me to (?:edit|revise|clean|tidy|rewrite)|\bi dont have (?:access to|the ability)"#
