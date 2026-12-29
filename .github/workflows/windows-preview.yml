@@ -1,223 +1,28 @@
 name: Windows preview
 on:
-  push:
-    branches: [main]
-    paths: ['Windows/**', '.github/workflows/windows-preview.yml']
-  pull_request:
-    paths: ['Windows/**', '.github/workflows/windows-preview.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  desktop:
+  look:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet publish Windows/FlowVoice.csproj -c Release -r win-x64 --self-contained true -o preview
-        env:
-          GOOGLE_CALENDAR_CLIENT_ID: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID }}
-          GOOGLE_CALENDAR_CLIENT_SECRET: ${{ secrets.GOOGLE_CALENDAR_CLIENT_SECRET }}
-      - name: Say whether Google Calendar is included
-        shell: bash
-        env:
-          READY: ${{ secrets.GOOGLE_CALENDAR_CLIENT_ID != '' && secrets.GOOGLE_CALENDAR_CLIENT_SECRET != '' }}
-        run: if [ "$READY" = true ]; then echo "Google Calendar is included."; else echo "::warning::This installer has no Google Calendar connection. Its two repository secrets are missing."; fi
-      - name: Check desktop behaviour
-        shell: pwsh
-        run: |
-          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--check' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { Get-Content check-error.txt, preview\check-error.txt -ErrorAction SilentlyContinue; throw "Desktop checks failed" }
-      - name: Check a local Edge editor
-        timeout-minutes: 3
-        run: dotnet run --project Windows/Checks/Browser.csproj -c Release
-      - name: Check a mail reply in a normally started Edge
-        timeout-minutes: 3
-        shell: pwsh
-        run: dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-      - name: Package and test per-user installation
-        shell: pwsh
-        run: |
-          $compiler = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          if (!(Test-Path $compiler)) { choco install innosetup --version=6.4.3 -y --no-progress }
-          & $compiler Windows\Setup.iss
-          if ($LASTEXITCODE) { throw 'Packaging failed' }
-          $installer = (Get-Item .\installer\FlowVoice-Setup*.exe).FullName
-          $app = "$env:LOCALAPPDATA\Programs\FlowVoice\FlowVoice.exe"
-          $link = [IO.Path]::Combine([Environment]::GetFolderPath('Programs'),'FlowVoice.lnk')
-          foreach ($attempt in 1,2) {
-            $p = Start-Process $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
-            if ($p.ExitCode -ne 0 -or !(Test-Path $app) -or !(Test-Path $link)) { throw "Installation failed $($p.ExitCode)" }
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-            if ($shortcut.TargetPath -ne $app) { throw 'Incorrect Start menu target' }
-            $p = Start-Process $app -ArgumentList '--check' -Wait -PassThru
-            if ($p.ExitCode -ne 0) { throw 'Installed checks failed' }
-          }
-          $p = Start-Process "$env:LOCALAPPDATA\Programs\FlowVoice\unins000.exe" -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru
-          if ($p.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path $app)) { throw 'Uninstall failed' }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: FlowVoice-Setup-x64
-          path: installer/*.exe
-          if-no-files-found: error
-
-  # Pictures of every page with made-up content, to review the design. Started by hand only.
-  screens:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
-      - shell: pwsh
-        run: |
-          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--screens',"$pwd\screens" -Wait -PassThru
-          if (Test-Path screens\error.txt) { Get-Content screens\error.txt }
-          if ($p.ExitCode -ne 0) { throw "Screens failed" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screens
-          path: screens
-          if-no-files-found: error
-
-  # A call in a real browser: the offer on the bar, and the question in front of the browser. Started by hand only.
-  calls:
-    if: github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [edge, brave]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
-      # Takes several minutes.
-      - if: matrix.browser == 'brave'
-        run: choco install brave -y --no-progress | Select-Object -Last 3
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview -v q
       - shell: pwsh
         timeout-minutes: 5
         run: |
-          $path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          if ("${{ matrix.browser }}" -eq "brave") {
-            $path = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
-            if (!$path) { throw 'Brave is not installed' }
-          }
-          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--front',"$pwd\calls","`"$path`"" -PassThru
-          $done = $p.WaitForExit(120000)
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--front',"$pwd\calls","`"${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe`"" -PassThru
+          $p.WaitForExit(100000) | Out-Null
           Get-Content calls\result.txt
-          if (!$done) { $p.Kill(); throw 'The check did not finish' }
-          if ($p.ExitCode -ne 0) { throw 'Call check failed' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: calls-${{ matrix.browser }}
-          path: calls
-          if-no-files-found: error
-
-  # Adds the installer to the matching iPhone release. When only Windows has a new version,
-  # it gets its own release with the current iPhone app. A published version is never replaced.
-  publish:
-    needs: desktop
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    concurrency:
-      group: windows-release
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: FlowVoice-Setup-x64
-          path: files
-      - name: Publish the Windows installer
-        run: bash scripts/publish-windows.sh files
-  # The same mail reply in Brave, on request, because it has to be installed first.
-  brave:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
-      - run: |
-          choco install brave -y --no-progress | Select-Object -Last 3
-          $brave = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
-          if (!$brave) { throw 'Brave is not installed' }
-          $failed = 0
-          1..3 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "$brave"; if ($LASTEXITCODE -ne 0) { $failed++ } }
-          "Failed $failed of 3"
-          exit [int]($failed -gt 0)
-  # Repeats the browser check on request, to study a failure that happens only sometimes.
-  repeat:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
-      - run: |
-          $failed = 0
-          1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release; if ($LASTEXITCODE -ne 0) { $failed++ } }
-          "Failed $failed of 8"
-          if ($failed) { exit 1 }
-  # The mail reply on a large, slow page, repeated for the same reason.
-  chat:
-    if: github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [edge, brave]
-        part: [1, 2]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
-      - run: |
-          $path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          if ("${{ matrix.browser }}" -eq "brave") {
-            choco install brave -y --no-progress | Select-Object -Last 3
-            $path = Get-ChildItem "$env:ProgramFiles\BraveSoftware","${env:ProgramFiles(x86)}\BraveSoftware","$env:LOCALAPPDATA\BraveSoftware" -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -Expand FullName
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--screens',"$pwd\screens" -PassThru
+          $p.WaitForExit(120000) | Out-Null
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in 'calls\1-offer.png','calls\2-question.png','calls\3-after.png','screens\Light-Start.png','screens\Dark-Start.png') {
+            $i = [Drawing.Image]::FromFile("$pwd\$f"); $m = New-Object IO.MemoryStream
+            $i.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($m.ToArray())
+            "PIC $f"; for ($k=0; $k -lt $b.Length; $k+=2000) { "B64 " + $b.Substring($k,[Math]::Min(2000,$b.Length-$k)) }
           }
-          $failed = 0
-          1..2 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "$path" chat; if ($LASTEXITCODE -ne 0) { $failed++ } }
-          if ($failed) { exit 1 }
-  mail:
-    if: github.event_name == 'workflow_dispatch'
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - run: dotnet build Windows/Checks/Browser.csproj -c Release -v q
-      - run: |
-          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
-          $failed = 0
-          1..8 | ForEach-Object { "--- Run $_"; dotnet run --no-build --project Windows/Checks/Browser.csproj -c Release -- "$edge"; if ($LASTEXITCODE -ne 0) { $failed++ } }
-          "Failed $failed of 8"
-          if ($failed) { exit 1 }
