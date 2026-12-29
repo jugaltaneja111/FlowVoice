@@ -34,7 +34,7 @@ sealed partial class Store {
         using var cmd=db.CreateCommand();
         cmd.CommandText="DELETE FROM meeting";
         cmd.ExecuteNonQuery();
-        Put("meeting-title","");Put("meeting-again","");Put("meeting-people","");
+        Put("meeting-title","");Put("meeting-listen","");Put("meeting-again","");Put("meeting-people","");
     }
 }
 
@@ -49,13 +49,14 @@ sealed class Meeting : IDisposable {
     int start,previousEnd;
     volatile bool closed;
     internal bool SystemSound=>output!=null;
+    internal bool Listening=>listen;
     internal string Failure {get;private set;}="";
     readonly bool split,listen;
     // When only listening, the microphone keeps the time but none of its sound is stored.
     internal Meeting(bool sound,bool split,Store journal,Action fault,bool listen=false){
         this.journal=journal;this.listen=sound && listen;this.split=sound && split;
         // Recordings made before 0.6 have no marker and are mono.
-        journal.Put("meeting-channels",this.split?"2":"1");
+        journal.Put("meeting-channels",this.split?"2":"1");journal.Put("meeting-listen",this.listen?"yes":"");
         if(!sound)return;
         output=new WasapiLoopbackCapture();
         var fmt=output.WaveFormat;
@@ -166,10 +167,11 @@ sealed class Meeting : IDisposable {
         using(var quiet=new Meeting(db,true,true)){var loud=new byte[40000];Array.Fill(loud,(byte)9);quiet.Append(loud,loud.Length);
             using var kept=db.ReadMeeting();
             kept.Finish((wav,_)=>{if(wav.Skip(44).Any(b=>b!=0))throw new Exception("Listening only");return System.Threading.Tasks.Task.FromResult("");},(_,_)=>{},default).GetAwaiter().GetResult();
-            if(kept.Length!=64000)throw new Exception("Listening length");}
+            if(kept.Length!=64000 || db.Get("meeting-listen")!="yes")throw new Exception("Listening length");}
+        db.ForgetMeeting();if(db.Get("meeting-listen")!="")throw new Exception("Listening remembered");
     }
     // The playback device is absent in checks, so set the layout directly.
-    Meeting(Store journal,bool split,bool listen=false){this.journal=journal;this.split=split;this.listen=listen;journal.Put("meeting-channels",split?"2":"1");}
+    Meeting(Store journal,bool split,bool listen=false){this.journal=journal;this.split=split;this.listen=listen;journal.Put("meeting-channels",split?"2":"1");journal.Put("meeting-listen",listen?"yes":"");}
     static void CheckMix(bool split){
         using var db=new Store(true);
         using var test=new Meeting(db,split);

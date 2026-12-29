@@ -64,13 +64,6 @@ static class Core {
             m.Value=="I" || kept.Any(k=>string.CompareOrdinal(text,m.Index,k,0,k.Length)==0 && k.Length>=m.Length)?m.Value:m.Value.ToLowerInvariant());
     }
     internal static string Tone(string text,string mode,string dictionary)=>mode is "Casual" or "Very casual"?Relax(text,mode,dictionary):text;
-    internal static string Meeting(string app,string title) {
-        app=app.ToLowerInvariant(); title=title.ToLowerInvariant();
-        if ((app is "ms-teams" or "teams") && (title.Contains("meeting join") || title.Contains("join meeting") || title.Contains("pre-join"))) return "Teams";
-        if (app=="zoom" && title.Contains("join meeting")) return "Zoom";
-        if ((app is "chrome" or "msedge" or "brave" or "firefox") && title.StartsWith("meet - ")) return "Google Meet";
-        return "";
-    }
     internal static string Format(string input,string mode,string dictionary,string snippets) {
         if(mode=="Verbatim") return input;
         var text=input.Trim();

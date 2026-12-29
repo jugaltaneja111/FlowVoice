@@ -28,12 +28,12 @@ static class Desktop {
         try { GetWindowThreadProcessId(h,out uint id); using var p=Process.GetProcessById((int)id); return p.ProcessName; }
         catch { return ""; }
     }
-    internal static string Meeting(nint h) {
-        var app=App(h);
-        if(app.ToLowerInvariant() is not ("ms-teams" or "teams" or "zoom" or "chrome" or "msedge" or "brave" or "firefox")) return "";
-        var title=new StringBuilder(256);
-        GetWindowText(h,title,title.Capacity);
-        return Core.Meeting(app,title.ToString());
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint h);
+    // Goes back to the window of another app that was in front.
+    internal static void Return(nint window){
+        if(window==0 || window==GetForegroundWindow())return;
+        GetWindowThreadProcessId(window,out uint pid);
+        if(pid!=0 && pid!=Environment.ProcessId)SetForegroundWindow(window);
     }
 
     [DllImport("user32.dll")] static extern nint GetAncestor(nint h,uint type);

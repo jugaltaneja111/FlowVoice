@@ -69,8 +69,11 @@ sealed partial class Program {
         if(!CalendarConnected)return false;
         if(utc>=calendarNext)ReadCalendar();
         if(notice!="" || prompt!="" || store.Get("calendar-reminders","yes")!="yes" || GoogleCalendar.Due(upcoming,DateTime.Now,reminded) is not {} meeting)return false;
-        reminded.Add(meeting.Id);due=meeting;prompt=meeting.Title;until=utc.AddSeconds(45);snooze=utc.AddMinutes(10);Draw();return true;
+        reminded.Add(meeting.Id);due=meeting;prompt=meeting.Title;until=utc.AddSeconds(45);Draw();return true;
     }
+    // The calendar meeting that this call belongs to, if it is on now.
+    Upcoming? Planned(Call call)=>upcoming.FirstOrDefault(m=>m.Start<=DateTime.Now.AddMinutes(15) && m.End>DateTime.Now && call.Name!="" &&
+        (m.Title.Equals(call.Name,StringComparison.OrdinalIgnoreCase) || m.Link?.Contains("meet.google.com/"+call.Name,StringComparison.OrdinalIgnoreCase)==true));
     void Join(Upcoming m){
         if(m.Link==null)return;
         try{Process.Start(new ProcessStartInfo(m.Link){UseShellExecute=true})?.Dispose();}catch{Tell("Could not open the meeting link.");}

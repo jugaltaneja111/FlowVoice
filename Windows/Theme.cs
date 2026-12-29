@@ -187,11 +187,12 @@ sealed partial class Program {
         var head=Text(title,18,ink,true);head.Margin=new Thickness(0,0,4,6);body.Children.Add(head);
         var words=Text(message,14,muted);words.Margin=new Thickness(0,0,4,18);words.LineHeight=20;body.Children.Add(words);
         if(extra!=null)body.Children.Add(extra);
-        bool owned=main.IsVisible && main.WindowState!=WindowState.Minimized;
+        // The floating bar can ask while another app is in front. Then the question opens in front of that app.
+        var owner=Windows.Cast<Window>().FirstOrDefault(x=>x.IsActive && x.IsVisible && x!=bar);bool owned=owner!=null;nint before=Desktop.GetForegroundWindow();
         var w=new Window{Title="FlowVoice",WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ResizeMode=ResizeMode.NoResize,
             SizeToContent=SizeToContent.Height,Width=470,ShowInTaskbar=!owned,Topmost=!owned,FontFamily=main.FontFamily,
             WindowStartupLocation=owned?WindowStartupLocation.CenterOwner:WindowStartupLocation.CenterScreen};
-        if(owned)w.Owner=main;
+        if(owned)w.Owner=owner;else w.ContentRendered+=(_,_)=>w.Activate();
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
         if(no!=""){var back=Btn(no,()=>w.Close());back.IsCancel=true;buttons.Children.Add(back);}
         var go=Btn(yes,()=>{answer=true;w.Close();},true);go.IsDefault=!risky;go.IsCancel=no=="";
@@ -199,7 +200,9 @@ sealed partial class Program {
         buttons.Children.Add(go);body.Children.Add(buttons);
         w.Content=new Border{Background=panelFill,BorderBrush=divider,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(18),Margin=new Thickness(20),Child=body,
             Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=24,ShadowDepth=5,Opacity=.28}};
-        w.ShowDialog();return answer;
+        w.ShowDialog();
+        if(!owned)Desktop.Return(before);
+        return answer;
     }
     void Tell(string message)=>Ask("FlowVoice",message,"OK",no:"");
 }

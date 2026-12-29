@@ -19,6 +19,7 @@ sealed partial class Program : Application {
         if(args.Length==3 && args[0]=="--local-worker")return Inference.Worker(args[1],args[2]=="gpu").GetAwaiter().GetResult();
         if(args.Length==2 && args[0]=="--meeting-fixture" && Guid.TryParse(args[1],out var fixtureId))return Meeting.SimulateExit(fixtureId);
         if(args.Length==2 && args[0]=="--screens")return Screens(args[1]);
+        if(args.Length==3 && args[0]=="--front")return Front(args[1],args[2]);
         if(args.Contains("--check")) {
             try {
                 using var logo=TrayLogo();
@@ -37,8 +38,7 @@ sealed partial class Program : Application {
                 check.Put("entry-1","sample");
                 if(check.Get(check.Entries().Single())!="sample") return 1;
                 check.Remove("entry-1");
-                if(check.Entries().Length!=0 || Core.Meeting("ms-teams","Meeting join | Microsoft Teams meeting")!="Teams"
-                    || Core.Meeting("ms-teams","Chat")!="" || Core.Meeting("chrome","Meet - abc")!="Google Meet"
+                if(check.Entries().Length!=0
                     || Core.Style("OUTLOOK","outlook=Email","Natural")!="Email"
                     || Core.Style("chrome","Inbox (3) - a@example.com - Gmail - Google Chrome","@email=Professional\n@work=Casual","Natural")!="Professional"
                     || Core.Style("msedge","(2) WhatsApp and 3 more pages - Personal - Microsoft Edge","@personal=Very casual","Natural")!="Very casual"
@@ -49,7 +49,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -82,6 +82,7 @@ sealed partial class Program : Application {
                     app.Open("Home");
                 }
                 app.hover=true;app.Draw();app.hover=false;app.Draw();
+                app.store.Put("listening","yes");if(app.ListenOnly().IsChecked!=false || NoSpeech(true)==NoSpeech(false))return 16;
                 app.note=true;app.clip=new Capture(new WaveFormat(16000,16,1),300);app.Draw();app.ClearClip();
                 app.main.Hide();
                 app.store.Dispose(); app.tray.Dispose();
@@ -108,7 +109,10 @@ sealed partial class Program : Application {
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(400)};
     static Brush Paint(string c)=>(Brush)new BrushConverter().ConvertFromString(c)!;
     string page="Home",prompt="",last="",notice="",recordStyle="";
-    DateTime until,snooze;
+    DateTime until;
+    readonly CallWatch calls=new();
+    // The question before a recording is open.
+    bool starting;
     bool hover,busy,note,cancel,exiting,stopping,offerCopy,lastWasNote;
     string phase="Transcribing…";
     nint handle,source;
@@ -229,7 +233,9 @@ sealed partial class Program : Application {
     void Tick() {
         AutoSync();
         var now=DateTime.UtcNow;
+        var call=OngoingCall(now);
         if(mic!=null) {
+            if(note)calls.Told(now);
             var elapsed=clock.Elapsed;
             UpdateMeter(elapsed);
             if(!stopping && elapsed>=Capture.Limit(note)){reachedLimit=true;Stop(false);}
@@ -237,24 +243,35 @@ sealed partial class Program : Application {
         }
         if(busy || Waiting) return;
         if(now>=until && (notice!="" || prompt!="")) {notice="";prompt="";due=null;Draw();}
-        if(CalendarTick(now))return;
-        if(now<snooze || notice!="" || prompt!="" || store.Get("detect")!="yes") return;
-        prompt=Desktop.Meeting(Desktop.GetForegroundWindow());
-        if(prompt!="") {until=now.AddSeconds(18);snooze=now.AddMinutes(10);Draw();}
+        if(starting || CalendarTick(now) || call==null)return;
+        var enough=now.AddSeconds(45);
+        // A calendar reminder on the bar already offers to take notes. Keep it there while the person joins.
+        if(due!=null && prompt!=""){calls.Told(now);if(until<enough)until=enough;return;}
+        if(notice!="" || prompt!="")return;
+        if(Planned(call) is {} planned)reminded.Add(planned.Id);
+        calls.Told(now);prompt=call.App;until=enough;Draw();
+    }
+    Call? OngoingCall(DateTime now){
+        if(store.Get("detect")!="yes")return null;
+        nint front=Desktop.GetForegroundWindow();
+        return calls.See(now,Call.Read(Desktop.App(front),Desktop.Title(front),upcoming.Where(m=>m.Link?.Contains("meet.google.com/")==true && m.Start<=DateTime.Now.AddMinutes(15)).Select(m=>m.Title)),Call.Listening);
     }
     void Notify(string t){lessons=[];notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
     void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false) {
-        if(busy || Waiting || editing || benchmarking || sampleMic!=null) return;
+        if(busy || Waiting || editing || benchmarking || sampleMic!=null || starting) return;
         if(mic!=null) {Stop(false);return;}
         StopWatching();ClosePlayer();lessons=[];prompt=notice="";due=null;offerCopy=false;
         if(!Route.Read(store).Available(store.Get("key"))) {Open(Route.Read(store).Cloud?"Settings":"Models");Notify("Set up a speech engine first");return;}
         if(meeting && store.HasMeeting()){Recover();Open("Notetaker");return;}
         bool playback=meeting && SystemAudio;
-        CheckBox? listening=playback?new CheckBox{Content="I'm only listening. Leave out my microphone",IsChecked=store.Get("listening")=="yes",Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=ink}:null;
+        CheckBox? listening=playback?ListenOnly():null;
         string named=meeting?CalendarName():"";
-        if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;
-        if(listening!=null)store.Put("listening",listening.IsChecked==true?"yes":"no");
+        // The bar stops offering while the question is open, and this call is not offered again.
+        if(meeting){calls.Told(DateTime.UtcNow);Draw();}
+        starting=meeting;
+        try{if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;}
+        finally{starting=false;}
         note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
         source=Desktop.GetForegroundWindow();
         target=null;
@@ -290,6 +307,9 @@ sealed partial class Program : Application {
             if(main.IsActive && page is "Home" or "Notetaker" or "Scratchpad") Render();
         } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
     }
+    // Never remembered. A choice left on from an earlier call would leave the person's own words out of the next one.
+    CheckBox ListenOnly()=>new(){Content="I'm only listening. Leave out my microphone",IsChecked=false,Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=ink};
+    static string NoSpeech(bool listened)=>listened?"No speech in the PC audio. Your microphone was left out.":"No speech detected";
     void Stop(bool discard) {
         if(discard && note && !Ask("Discard this meeting?","The recording and its recovery audio will be deleted.","Discard",risky:true,no:"Keep"))return;
         releaseTimer.Stop();
@@ -359,7 +379,7 @@ sealed partial class Program : Application {
             pending.Token.ThrowIfCancellationRequested();
             if(exiting)return;
             if(raw.Length==0 && !note)ClearClip();
-            if(raw.Length==0){if(note)Recover();notice="No speech detected";return;}
+            if(raw.Length==0){if(note)Recover();notice=NoSpeech(note && store.Get("meeting-listen")=="yes");return;}
             if(editCapture){
                 ClearClip();
                 notice=await ApplyEdit(raw,field!,selected!,pending.Token);

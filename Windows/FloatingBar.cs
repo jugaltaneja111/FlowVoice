@@ -62,7 +62,7 @@ sealed partial class Program {
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,0,1,0)};
                 wave.Children.Add(peaks[i]);
             }
-            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
+            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.Listening==true?"PC only":meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));
         } else if(busy){
             Label(phase);
