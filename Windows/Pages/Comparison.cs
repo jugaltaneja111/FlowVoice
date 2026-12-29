@@ -149,7 +149,7 @@ static class Comparison {
 
 sealed partial class Program {
     int phraseIndex;
-    WaveInEvent? sampleMic;
+    IWaveIn? sampleMic;
     CancellationTokenSource? comparing;
     string comparisonMessage="";
     List<Comparison.Row> comparison=new();
@@ -214,13 +214,13 @@ sealed partial class Program {
     void RecordSample() {
         if(busy || mic!=null || Waiting || benchmarking || comparing!=null || sampleMic!=null)return;
         int index=phraseIndex;
-        var buffer=new MemoryStream();WaveFileWriter? writer=null;WaveInEvent? device=null;
+        var buffer=new MemoryStream();WaveFileWriter? writer=null;IWaveIn? device=null;bool heard=false;
         try {
-            device=new WaveInEvent{WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=100};
+            device=OpenMic().Device;
             writer=new WaveFileWriter(buffer,device.WaveFormat);
             var input=device;var file=writer;
             input.DataAvailable+=(_,e)=>{
-                file.Write(e.Buffer,0,e.BytesRecorded);
+                file.Write(e.Buffer,0,e.BytesRecorded);heard|=Microphone.Sound(e.Buffer,e.BytesRecorded);
                 if(file.Length>=32000*20)input.StopRecording();
             };
             input.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{
@@ -229,6 +229,7 @@ sealed partial class Program {
                 file.Dispose();input.Dispose();sampleMic=null;
                 if(exiting)return;
                 if(e.Exception!=null || length<8000)comparisonMessage="No usable audio. Try again.";
+                else if(!heard)comparisonMessage=Microphone.Silent+".";
                 else {
                     store.Put(SampleKey(index),Convert.ToBase64String(buffer.ToArray()));comparisonMessage="";
                     if(phraseIndex<Comparison.All.Length-1)phraseIndex++;

@@ -50,7 +50,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();Microphone.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -83,7 +83,7 @@ sealed partial class Program : Application {
                     app.Open("Home");
                 }
                 app.hover=true;app.Draw();app.hover=false;app.Draw();
-                app.store.Put("listening","yes");if(app.ListenOnly().IsChecked!=false || NoSpeech(true)==NoSpeech(false))return 16;
+                app.store.Put("listening","yes");if(app.ListenOnly().IsChecked!=false || NoSpeech(true,true)==NoSpeech(false,true) || NoSpeech(false,true)==NoSpeech(false,false))return 16;app.CheckLast();
                 app.note=true;app.clip=new Capture(new WaveFormat(16000,16,1),300);app.Draw();app.ClearClip();
                 app.main.Hide();
                 app.store.Dispose(); app.tray.Dispose();
@@ -100,7 +100,7 @@ sealed partial class Program : Application {
 
     readonly Store store;
     readonly bool test;
-    Program(bool test=false){this.test=test;store=new Store(test);if(!test)CloudText.Refresh(store);held=dictation;playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
+    Program(bool test=false){this.test=test;store=new Store(test);if(!test)CloudText.Refresh(store);input=new(()=>Dispatcher.BeginInvoke(DispatcherPriority.Send,SidePressed),()=>Dispatcher.BeginInvoke(DispatcherPriority.Send,EscapePressed));releaseTimer.Tick+=(_,_)=>{if(!holding())Stop(false);};playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
     readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=940,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
@@ -118,7 +118,13 @@ sealed partial class Program : Application {
     string phase="Transcribing…";
     nint handle,source;
     Task<Desktop.Editor?>? target;
-    WaveInEvent? mic;
+    IWaveIn? mic;
+    // Set as soon as the microphone gives any sound during a recording.
+    volatile bool micHeard=true;
+    bool micMissing,quiet;
+    // Stands in for a microphone in checks, where there is none.
+    Func<IWaveIn>? pretend;
+    (IWaveIn Device,bool Missing) OpenMic()=>pretend!=null?(pretend(),false):Microphone.Open(store.Get("mic"));
     Capture? clip;
     Meeting? meeting;
     bool SystemAudio=>store.Get("system-audio","yes")=="yes";
@@ -194,11 +200,9 @@ sealed partial class Program : Application {
         Desktop.KeepInactive(handle);
         if(!hooksReady){hooksReady=true;HwndSource.FromHwnd(handle)!.AddHook(Hook);
         holdMode=store.Get("hotkey-mode","hold")=="hold";
-        foreach(var slot in new[]{dictation,voiceEditing})slot.Chord=Chord.Read(store.Get(slot.Name),slot.Standard);
-        
-        releaseTimer.Tick+=(_,_)=>{if(!held.Chord.Held(Desktop.Down))Stop(false);};
+        foreach(var slot in Hotkeys)slot.Chord=Chord.Read(store.Get(slot.Name),slot.Standard);
         timer.Tick+=(_,_)=>Tick();}
-        foreach(var slot in new[]{dictation,voiceEditing})ApplyShortcut(slot,slot.Chord,false);timer.Start();
+        foreach(var slot in Hotkeys)ApplyShortcut(slot,slot.Chord,false);input.Side(SideButton);timer.Start();
         store.DropArriving();
         if(store.HasMeeting()){Recover();Open("Notetaker");}
         else if(!Route.Read(store).Available(store.Get("key")))Open("Settings");
@@ -206,7 +210,7 @@ sealed partial class Program : Application {
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
-        if(msg==0x312 && w!=0 && (w==activeId || w==voiceEditing.Id)){bool edit=w==voiceEditing.Id;handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(edit?new Action(EditPressed):ShortcutPressed);}
+        if(msg==0x312 && w!=0 && Hotkeys.FirstOrDefault(s=>s.Id==w) is {} slot){handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(slot==voiceEditing?new Action(EditPressed):slot==pasting?PasteLast:ShortcutPressed);}
         return 0;
     }
     static System.Drawing.Icon TrayLogo() {
@@ -217,17 +221,34 @@ sealed partial class Program : Application {
     void Quit() {
         if((clip!=null || busy) && !Ask("Quit FlowVoice?",note?"Your saved meeting audio is kept, so you can finish it next time.":"The unfinished audio or transcription will be lost.","Quit",risky:!note))return;
         exiting=true;calendarStop?.Cancel();StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
-        foreach(var slot in new[]{dictation,voiceEditing})if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
+        input.Dispose();foreach(var slot in Hotkeys)if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";view.ScrollToTop();if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
     async void InsertAgain(){
         if(exiting || busy || mic!=null || Waiting || !offerCopy || lastWasNote || last.Length==0)return;
         if(source!=Desktop.GetForegroundWindow()){Notify("Return to the original window");return;}
+        await InsertLast();
+    }
+    // The newest dictation made on this PC, as it reads in History now. With history off it is remembered until FlowVoice closes.
+    string lastSpoken="";
+    const string LastKey="last-dictation";
+    void Spoken(string text,string id){lastSpoken=text;store.Put(LastKey,id);}
+    string LastDictation=>store.Get(LastKey) is {Length:>0} id?store.Get(id):lastSpoken;
+    async void PasteLast(){
+        if(exiting || busy || mic!=null || Waiting || editing || starting || sampleMic!=null)return;
+        string text=LastDictation;
+        if(text==""){Notify("No dictation to paste yet");return;}
+        StopWatching();lessons=[];last=text;lastWasNote=false;offerCopy=true;source=Desktop.GetForegroundWindow();
+        await InsertLast();
+    }
+    async Task InsertLast(){
         busy=true;phase="Inserting…";Draw();
         string result;Desktop.Editor? field=null;
         try {field=await Desktop.InitialTarget(source);result=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",CancellationToken.None);}
         finally {busy=false;}
-        if(!exiting)Notify(result);
+        if(exiting)return;
+        // An offer to take notes stays on the bar when there is nothing to say.
+        if(result is "Paste sent" or "Typing sent" && prompt!="")Draw();else{prompt="";due=null;Notify(result);}
         if(result is "Paste sent" or "Typing sent")Watch(source,field,last);
     }
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {Tell("The clipboard is busy. Try again.");}}
@@ -239,6 +260,9 @@ sealed partial class Program : Application {
         if(mic!=null) {
             if(note)calls.Told(now);
             var elapsed=clock.Elapsed;
+            // A person starts to speak at once when dictating. In a call they may listen for a while first.
+            bool silent=!micHeard && meeting?.Listening!=true && elapsed.TotalSeconds>=(note?15:3);
+            if(silent!=quiet){quiet=silent;Draw();}
             UpdateMeter(elapsed);
             if(!stopping && elapsed>=Capture.Limit(note)){reachedLimit=true;Stop(false);}
             return;
@@ -260,7 +284,7 @@ sealed partial class Program : Application {
     }
     void Notify(string t){lessons=[];notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
-    void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false) {
+    void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false,bool side=false) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null || starting) return;
         if(mic!=null) {Stop(false);return;}
         StopWatching();ClosePlayer();lessons=[];prompt=notice="";due=null;offerCopy=false;
@@ -274,13 +298,13 @@ sealed partial class Program : Application {
         starting=meeting;
         try{if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;}
         finally{starting=false;}
-        note=meeting;scratchCapture=scratch;editCapture=edit;held=edit?voiceEditing:dictation;
+        note=meeting;scratchCapture=scratch;editCapture=edit;var slot=edit?voiceEditing:dictation;holding=side?()=>input.Held:()=>slot.Chord.Held(Desktop.Down);
         source=Desktop.GetForegroundWindow();
         target=null;
         recordStyle=Core.Style(Desktop.App(source),Desktop.Title(source),store.Get("Style"),store.Get("mode","Natural"));
-        cancel=stopping=reachedLimit=false;level=0;
+        cancel=stopping=reachedLimit=micHeard=quiet=false;level=0;
         try {
-            mic=new WaveInEvent{WaveFormat=new WaveFormat(16000,16,1),BufferMilliseconds=100};
+            (mic,micMissing)=OpenMic();
             clip=new Capture(mic.WaveFormat,note?300:610);
             var current=mic;
             if(note){
@@ -296,37 +320,47 @@ sealed partial class Program : Application {
                 if(session==null)clip?.Write(e.Buffer,e.BytesRecorded);
                 else if(!session.Append(e.Buffer,e.BytesRecorded))
                     Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Stop(false);}));
+                if(!micHeard && Microphone.Sound(e.Buffer,e.BytesRecorded))micHeard=true;
                 int max=0;
                 for(int i=0;i+1<e.BytesRecorded;i+=2) max=Math.Max(max,Math.Abs((int)BitConverter.ToInt16(e.Buffer,i)));
                 level=max/1200;
             };
             mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Complete(e.Exception);}));
-            if(fromHold && !held.Chord.Held(Desktop.Down)){Reset();Notify("Hold "+held+" while speaking");return;}
+            if(fromHold && !holding()){Reset();Notify("Hold "+(side?"the mouse button":slot.ToString())+" while speaking");return;}
             clock.Restart();mic.StartRecording();
             if(fromHold)releaseTimer.Start();
-            if(!note)target=Desktop.InitialTarget(source);
+            // Not in a meeting, where Esc belongs to the other apps for an hour or more.
+            if(!note){input.Escape(true);target=Desktop.InitialTarget(source);}
             Draw();
             if(main.IsActive && page is "Home" or "Notetaker" or "Scratchpad") Render();
         } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
     }
+    // One press starts a dictation that lasts while the button is held. A meeting is never ended this way.
+    void SidePressed(){
+        if(busy || capturing || exiting || releaseTimer.IsEnabled || mic!=null && note)return;
+        if(mic!=null){Stop(false);return;}
+        Toggle(false,true,side:true);
+    }
+    void EscapePressed(){if(mic!=null && !note)Stop(true);}
     // Never remembered. A choice left on from an earlier call would leave the person's own words out of the next one.
     CheckBox ListenOnly()=>new(){Content="I'm only listening. Leave out my microphone",IsChecked=false,Margin=new Thickness(0,0,4,18),FontSize=14,Foreground=ink};
-    static string NoSpeech(bool listened)=>listened?"No speech in the PC audio. Your microphone was left out.":"No speech detected";
+    static string NoSpeech(bool listened,bool heard)=>listened?"No speech in the PC audio. Your microphone was left out.":heard?"No speech detected":Microphone.Silent;
     void Stop(bool discard) {
         if(discard && note && !Ask("Discard this meeting?","The recording and its recovery audio will be deleted.","Discard",risky:true,no:"Keep"))return;
         releaseTimer.Stop();
         if(stopping || mic==null) return;
+        input.Escape(false);
         cancel=discard;stopping=true;mic.StopRecording();
     }
     void ClearClip(){clip?.Dispose();clip=null;}
-    void Reset() {releaseTimer.Stop();clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
+    void Reset() {releaseTimer.Stop();input.Escape(false);clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
     void Discard(){
         if(!Waiting || !Ask("Discard this recording?","It has not been transcribed or saved.","Discard",risky:true,no:"Keep"))return;
         if(note)store.ForgetMeeting();ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker" or "Scratchpad")Render();
     }
     void Complete(Exception? issue) {
         if(exiting || mic==null || clip==null) return;
-        releaseTimer.Stop();clock.Stop();mic.Dispose();mic=null;
+        releaseTimer.Stop();input.Escape(false);clock.Stop();mic.Dispose();mic=null;
         if(meeting!=null){
             var session=meeting;meeting=null;session.Dispose();
             if(cancel)store.ForgetMeeting();
@@ -341,6 +375,8 @@ sealed partial class Program : Application {
         if(cancel || clip.Length==0 || (!note && clip.Length<8000)) {
             ClearClip();Notify(cancel?"Cancelled":"No usable audio");if(page is "Home" or "Notetaker" or "Scratchpad")Render();return;
         }
+        // Nothing was said, so nothing is sent. Speech engines can invent words for silence.
+        if(!note && !micHeard){ClearClip();Notify(Microphone.Silent);if(page is "Home" or "Scratchpad")Render();return;}
         clip.Seal();
         if(issue!=null || !stopping || reachedLimit){
             notice=reachedLimit?"Time limit reached":"Recording interrupted";
@@ -381,7 +417,7 @@ sealed partial class Program : Application {
             pending.Token.ThrowIfCancellationRequested();
             if(exiting)return;
             if(raw.Length==0 && !note)ClearClip();
-            if(raw.Length==0){if(note)Recover();notice=NoSpeech(note && store.Get("meeting-listen")=="yes");return;}
+            if(raw.Length==0){if(note)Recover();notice=NoSpeech(note && store.Get("meeting-listen")=="yes",!note || micHeard);return;}
             if(editCapture){
                 ClearClip();
                 notice=await ApplyEdit(raw,field!,selected!,pending.Token);
@@ -399,8 +435,9 @@ sealed partial class Program : Application {
             if(scratchCapture)store.SaveText(last,raw,recordStyle,true);
             else if(store.Get("save","yes")=="yes"){
                 if(note){meetingKey=await SaveNote(clip.Turns,clip.Voices,seconds);last=store.Get(meetingKey);}
-                else store.SaveText(last,raw,recordStyle,false,seconds:seconds);
+                else Spoken(last,store.SaveText(last,raw,recordStyle,false,seconds:seconds));
             }
+            else if(!note)Spoken(last,"");
             if(note && store.Get("save","yes")=="yes")store.ForgetMeeting();
             if(note && store.Get("save","yes")!="yes" && Ask("Meeting transcribed","History is off. Remove the recovery audio now, or keep it for the next launch?","Remove",risky:true,no:"Keep"))store.ForgetMeeting();
             ClearClip();offerCopy=true;

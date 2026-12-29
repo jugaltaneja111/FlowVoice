@@ -17,7 +17,7 @@ sealed partial class Program {
             var app=new Program(true);app.Sample();app.Shell();
             app.main.ShowActivated=false;app.main.ShowInTaskbar=false;app.main.WindowStartupLocation=WindowStartupLocation.Manual;
             app.main.Left=app.main.Top=0;
-            app.dictation.Id=1;app.voiceEditing.Id=3;
+            app.dictation.Id=1;app.voiceEditing.Id=3;app.pasting.Id=5;
             app.main.Show();
             string said0=app.store.Get(app.store.Entries().First());
             foreach(string look in new[]{"Light","Dark"}){
@@ -63,6 +63,8 @@ sealed partial class Program {
             app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-idle.png"));app.hover=true;app.Draw();app.Hint("Dictate",app.hotkey);app.Picture(app.bar,Path.Combine(folder,"Bar-hover.png"));
             app.hover=false;app.Notify("Learned Nemotron");app.offerCopy=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-notice.png"));
             app.lessons=[];app.notice="";app.offerCopy=false;app.due=new("1","Weekly review",DateTime.Now.AddMinutes(1),DateTime.Now.AddMinutes(30),"https://meet.google.com/abc",true);app.prompt="Weekly review";app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-meeting.png"));
+            app.prompt="";app.due=null;app.mic=new PretendMic(true);app.quiet=true;app.clock.Restart();app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-silent.png"));
+            app.quiet=false;app.micMissing=true;app.Draw();app.Picture(app.bar,Path.Combine(folder,"Bar-default-mic.png"));app.mic=null;app.Notify(Microphone.Silent);app.Picture(app.bar,Path.Combine(folder,"Bar-silent-end.png"));
             app.exiting=true;app.store.Dispose();app.tray.Dispose();
             return 0;
         }catch(Exception e){File.WriteAllText(Path.Combine(folder,"error.txt"),e.ToString());return 1;}

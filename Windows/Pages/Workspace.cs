@@ -95,11 +95,14 @@ sealed partial class Program {
     }
     void Settings() {
         if(settingsTab=="Shortcuts"){
-            var keys=Section("Dictation","Saved automatically. You can also click the floating mic to start and finish.");
+            var keys=Section("Dictation","Saved automatically. You can also click the floating mic to start and finish. Press Esc while dictating to cancel. In a meeting, Esc stays with your other apps.");
             ShortcutEditor(keys,dictation);
             var way=Segments(["Hold to talk","Press to toggle"],holdMode?"Hold to talk":"Press to toggle",name=>{
                 holdMode=name=="Hold to talk";store.Put("hotkey-mode",holdMode?"hold":"toggle");Render();});
             way.IsEnabled=mic==null && !busy;Line(keys,"How it works","",way);
+            var side=Segments(["Off","Back","Forward"],SideButton switch{1=>"Back",2=>"Forward",_=>"Off"},name=>{store.Put("mouse-button",name=="Off"?"":name);input.Side(SideButton);Render();});
+            side.IsEnabled=mic==null && !busy;Line(keys,"Mouse side button","Hold it to talk. While this is on, that button no longer goes back or forward in your apps.",side);
+            ShortcutEditor(Section("Paste last dictation","Types your latest dictation again, where the cursor is."),pasting);
             string provider=VoiceEdit.Provider(store);
             var edits=Section("Edit selected text by voice",provider==""?"Not ready. Install Qwen in Models, or choose a service with a key under Settings → Speech → Dictation cleanup.":
                 provider=="Qwen"?"Uses Qwen on this PC, for passages of up to about 350 English words.":"Sends the selected text and your instruction to "+CloudText.Name(store,provider)+", your cleanup service. Provider charges may apply.");

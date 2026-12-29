@@ -12,6 +12,7 @@ using System.Windows.Threading;
 
 namespace FlowVoice;
 // Opens a page titled like a Meet call in a real browser, with FlowVoice open behind it, and presses Start note on the bar.
+// Then uses the side button, Esc and the paste shortcut over a second page that counts what reaches it.
 sealed partial class Program {
     [StructLayout(LayoutKind.Sequential)] struct Spot {public int X,Y;}
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
@@ -27,6 +28,61 @@ sealed partial class Program {
     static void Press(FrameworkElement on){
         var at=on.PointToScreen(new Point(on.ActualWidth/2,on.ActualHeight/2));
         SetCursorPos((int)at.X,(int)at.Y);mouse_event(2,0,0,0,0);mouse_event(4,0,0,0,0);
+    }
+    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,nint extra);
+    static void KeyDown(params byte[] keys){foreach(byte k in keys)keybd_event(k,0,0,0);}
+    static void KeyUp(params byte[] keys){foreach(byte k in keys)keybd_event(k,0,2,0);}
+    // The bar is kept up to date while waiting, as when the app runs.
+    void Wait(int ms){for(var clock=Stopwatch.StartNew();clock.ElapsedMilliseconds<ms;){Tick();Settle(100);}}
+    void Inputs(string browser,string home,Action<string> say,Action<bool,string> need,Action<string> shot){
+        string path=Path.Combine(home,"inputs.html");
+        File.WriteAllText(path,"""
+            <meta charset=utf-8><title>inputs</title><textarea autofocus style="width:90%;height:300px;font-size:24px"></textarea><script>
+            let esc=0,back=0;const box=document.querySelector('textarea');
+            const show=()=>document.title='inputs|'+esc+'|'+back+'|'+box.value;
+            for(let i=0;i<9;i++)history.pushState(i,'');
+            addEventListener('popstate',()=>{back++;show();});addEventListener('keydown',e=>{if(e.key==='Escape'){esc++;show();}});box.addEventListener('input',show);show();
+            </script>
+            """);
+        using var opened=Process.Start(browser,$"--no-first-run --user-data-dir=\"{home}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"");
+        nint page=0;for(int i=0;i<80 && !Desktop.Title(page=Desktop.GetForegroundWindow()).StartsWith("inputs|");i++)Settle(250);
+        need(Desktop.Title(page).StartsWith("inputs|"),"the second page is in front");
+        string Seen(){var parts=Desktop.Title(page).Split('|');return parts.Length>2?parts[1]+"|"+parts[2]:Desktop.Title(page);}
+        var spot=System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;SetCursorPos(spot.Left+spot.Width/2,spot.Top+spot.Height/2);
+        mouse_event(2,0,0,0,0);mouse_event(4,0,0,0,0);Wait(500);
+        void Side(bool down)=>mouse_event(down?0x80u:0x100u,0,0,1,0);
+        Side(true);Side(false);Wait(1200);need(Seen()=="0|1","switched off, the side button goes back in the browser: "+Seen());
+
+        pretend=()=>new PretendMic(true);store.Put("mouse-button","Back");input.Side(SideButton);Wait(300);
+        Side(true);Wait(1500);need(mic!=null && !quiet,"holding the side button records");
+        Wait(2500);need(quiet,"three seconds without sound bring the warning");shot("4-silent");
+        Side(false);Wait(900);need(mic==null && notice==Microphone.Silent,"letting go ends it, and silence is not transcribed: "+notice);
+        need(Seen()=="0|1","the browser did not go back: "+Seen());
+        store.Put("mouse-button","");input.Side(SideButton);Wait(300);
+        Side(true);Side(false);Wait(1200);need(Seen()=="0|2","switched off again, it goes back: "+Seen());
+
+        pretend=()=>new PretendMic(false);Toggle(false);Wait(3600);need(mic!=null && !quiet,"with sound there is no warning");
+        KeyDown(27);KeyUp(27);Wait(900);need(mic==null && notice=="Cancelled","Esc cancels a dictation: "+notice);
+        need(Seen()=="0|2","the page did not get that Esc: "+Seen());
+        KeyDown(27);KeyUp(27);Wait(700);need(Seen()=="1|2","the next Esc goes to the page: "+Seen());
+
+        need(ApplyShortcut(dictation,dictation.Chord,false) && ApplyShortcut(pasting,pasting.Chord,false),"the shortcuts are free");
+        KeyDown(17,16,68);Wait(900);need(mic!=null,"holding the shortcut records");
+        KeyDown(27);KeyUp(27);Wait(700);need(mic==null && notice=="Cancelled","Esc cancels while the shortcut is held");KeyUp(68,16,17);Wait(900);
+        need(Desktop.GetForegroundWindow()==page && Seen()=="1|2","nothing else opened, such as Task Manager: "+Desktop.Title(Desktop.GetForegroundWindow()));
+
+        Spoken("कल meeting at 5","");
+        KeyDown(17,18,16,86);Settle(80);KeyUp(86,16,18,17);
+        for(int i=0;i<60 && (busy || !Desktop.Title(page).EndsWith("at 5"));i++)Wait(200);
+        need(Desktop.Title(page).EndsWith("|कल meeting at 5"),"the last dictation is pasted again: "+Desktop.Title(page)+" · "+notice);shot("5-pasted");
+        foreach(var slot in Hotkeys)if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);
+    }
+    // The newest dictation follows edits and deletions in History.
+    void CheckLast(){
+        void Need(bool ok){if(!ok)throw new Exception("Last dictation");}
+        Spoken("unsaved","");Need(LastDictation=="unsaved");
+        string id=store.SaveText("first",null,"Natural",false);Spoken("first",id);store.Put(id,"edited");Need(LastDictation=="edited");
+        store.Remove(id);Need(LastDictation=="");Spoken("","");
     }
     static int Front(string folder,string browser){
         picturing=true;Directory.CreateDirectory(folder);var log=new List<string>();Process? page=null;
@@ -81,7 +137,8 @@ sealed partial class Program {
             clock.Restart();while(app.prompt=="" && clock.ElapsedMilliseconds<10000){app.Tick();app.Settle(400);}
             Need(app.prompt=="","the same call is not offered twice");
             Shot("3-after");
-            app.exiting=true;app.store.Dispose();app.tray.Dispose();return 0;
+            app.store.Put("detect","no");app.Inputs(browser,home.FullName,Say,Need,Shot);
+            app.exiting=true;app.input.Dispose();app.store.Dispose();app.tray.Dispose();return 0;
         }catch(Exception e){Say(e.ToString());try{Shot("failed");}catch{}return 1;}
         finally{try{page?.Kill(true);}catch{}}
     }

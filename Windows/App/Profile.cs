@@ -108,6 +108,11 @@ sealed partial class Program {
         start.Click+=(_,_)=>{try{StartsWithWindows=start.IsChecked==true;}catch{start.IsChecked=StartsWithWindows;Tell("Windows did not allow this change.");}};
         var pill=Switch(app,"Always show the floating bar","When off, it appears only while you dictate or when there is something to tell you.",store.Get("bar","yes")=="yes");
         pill.Click+=(_,_)=>{store.Put("bar",pill.IsChecked==true?"yes":"no");Draw();};
+        var sound=Section("Microphone","Used for dictation, meetings and voice comparison on this PC. If it is not connected, FlowVoice uses the Windows default.");
+        string chosen=store.Get("mic");var names=Microphone.Names();bool there=chosen=="" || names.Contains(chosen);
+        string away=chosen+" (not connected)";
+        var pick=Line(sound,"Microphone","",Menu([Microphone.Standard,..names,..there?new string[0]:[away]],chosen==""?Microphone.Standard:there?chosen:away));pick.MaxWidth=330;
+        pick.SelectionChanged+=(_,_)=>{if(pick.SelectedItem is string now && now!=away)store.Put("mic",now==Microphone.Standard?"":now);};
         var look=Section("Appearance","System follows your Windows setting.");
         Line(look,"Theme","",Segments(["System","Light","Dark"],theme,name=>{store.Put("appearance",name);Render();}));
     }

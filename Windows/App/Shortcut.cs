@@ -40,7 +40,12 @@ sealed partial class Program {
         public override string ToString()=>Id!=0?Chord.ToString():"Shortcut unavailable";
     }
     readonly Hotkey dictation=new("shortcut","Dictation",1,Chord.Default),voiceEditing=new("shortcut-edit","Edit by voice",3,new Chord(7,0x44));
-    Hotkey held;
+    readonly Hotkey pasting=new("shortcut-paste","Paste last dictation",5,new Chord(7,0x56));
+    Hotkey[] Hotkeys=>[dictation,voiceEditing,pasting];
+    // Whether what started a hold-to-talk recording is still held.
+    Func<bool> holding=()=>false;
+    readonly InputWatch input;
+    int SideButton=>store.Get("mouse-button") switch{"Back"=>1,"Forward"=>2,_=>0};
     int activeId=>dictation.Id;
     bool capturing;
     string hotkey=>dictation.ToString();

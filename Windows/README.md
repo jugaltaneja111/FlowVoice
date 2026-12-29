@@ -42,6 +42,16 @@ Select text in an editable field, hold Ctrl+Alt+Shift+D, say what to change and 
 
 The edit uses the cleanup service chosen in Settings → Speech. OpenAI and Groq receive the selected text, up to 8,000 characters, and your instruction. With Local or Qwen cleanup it uses Qwen on this PC, so Qwen must be installed, and passages are limited to about 350 English words. Nothing is changed if the selection moves or the edit fails. Terminals are not supported.
 
+## Microphone, shortcuts and the mouse
+
+Settings → General chooses the microphone for dictation, meetings and voice comparison. If it is not connected, FlowVoice uses the Windows default and the bar says so. The bar also warns when no sound arrives: after 3 seconds of a dictation, or 15 seconds of a meeting. A dictation without any sound is not transcribed.
+
+- Esc cancels a dictation, a Scratchpad note or a voice edit while it records. In a meeting, Esc stays with your other apps.
+- Ctrl+Alt+Shift+V types the latest dictation from this PC again, as it now reads in History. With history off, it is remembered until FlowVoice closes.
+- Settings → Shortcuts can turn on the back or forward button of the mouse. Hold it to talk. While it is on, that button does not go back or forward in other apps.
+
+These choices stay on this PC. FlowVoice follows Esc only while you dictate, and mouse buttons only when a side button is on. Neither works while a window that runs as administrator is in front.
+
 ## Styles by type of app
 
 Style lets you pick a writing style for personal messages, work messages and email. FlowVoice recognises the desktop apps, and the same services in a browser by the page title. The title is checked on this PC and not saved. A rule for a single app wins over its group. Casual drops the final full stop. Very casual also starts sentences in lower case. These two are Windows only.

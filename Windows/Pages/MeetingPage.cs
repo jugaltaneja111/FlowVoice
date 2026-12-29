@@ -90,7 +90,7 @@ sealed partial class Program {
         var pick=new Microsoft.Win32.OpenFileDialog{Title="Import a recording",Filter="Audio and video|*.m4a;*.mp3;*.wav;*.aac;*.wma;*.mp4;*.mov;*.flac|All files|*.*"};
         if(pick.ShowDialog(main)!=true)return;
         if(!Ask("Transcribe this recording?",Path.GetFileName(pick.FileName)+"\n\n"+MeetingTerms(false)+" Make sure everyone agreed to be recorded.","Transcribe"))return;
-        StopWatching();ClosePlayer();busy=true;note=true;scratchCapture=editCapture=false;pending=new();phase="Reading the file…";notice="";Draw();Render();
+        StopWatching();ClosePlayer();busy=true;note=micHeard=true;scratchCapture=editCapture=false;pending=new();phase="Reading the file…";notice="";Draw();Render();
         string issue="";var token=pending.Token;int shown=-1;
         try{
             await Task.Run(()=>{using var db=new Store();db.ImportMeeting(pick.FileName,part=>{
@@ -123,7 +123,7 @@ sealed partial class Program {
         if(go)Again(key,people);
     }
     async void Again(string key,int people){
-        StopWatching();ClosePlayer();busy=true;note=true;scratchCapture=editCapture=false;phase="Reading the recording…";notice="";Draw();Render();
+        StopWatching();ClosePlayer();busy=true;note=micHeard=true;scratchCapture=editCapture=false;phase="Reading the recording…";notice="";Draw();Render();
         string issue="";
         try{await Task.Run(()=>{using var db=new Store();db.Reopen(key,people);});}
         catch{issue="Could not read the recording. Check free space";}

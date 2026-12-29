@@ -45,15 +45,15 @@ sealed partial class Program {
         counter=null;tip=null;
         var line=Row();
         bool idle=mic==null && !busy && !Waiting && prompt=="" && notice=="" && !hover;
-        void Label(string label){
-            var t=Text(label,13,Brushes.White,true);t.MaxWidth=330;line.Children.Add(t);
+        void Label(string label,string color="#FFFFFF"){
+            var t=Text(label,13,Paint(color),true);t.MaxWidth=330;line.Children.Add(t);
         }
         void Pill(string label,Action action){
             var b=Btn(label,action,true);b.Background=glow;b.Padding=new Thickness(11,6,11,6);
             b.FontSize=13;b.Margin=new Thickness(3);b.Focusable=false;line.Children.Add(b);
         }
         if(mic!=null){
-            line.Children.Add(Tool("\uE711","Cancel recording",()=>Stop(true)));
+            line.Children.Add(Tool("\uE711",note?"Cancel recording":"Cancel recording (Esc)",()=>Stop(true)));
             line.Children.Add(new Border{Width=7,Height=7,Background=Paint("#FF7B91"),CornerRadius=new CornerRadius(4),Margin=new Thickness(5,0,0,0)});
             counter=Text("",13,Brushes.White,true);counter.FontFamily=new FontFamily("Consolas");line.Children.Add(counter);
             var wave=Row();wave.Height=23;wave.Margin=new Thickness(2,0,10,0);wave.VerticalAlignment=VerticalAlignment.Center;
@@ -62,7 +62,9 @@ sealed partial class Program {
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,0,1,0)};
                 wave.Children.Add(peaks[i]);
             }
-            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.Listening==true?"PC only":meeting?.SystemSound==true?"Mic + PC":"Mic");UpdateMeter(clock.Elapsed);
+            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.Listening==true?"PC only":meeting?.SystemSound==true?"Mic + PC":"Mic");
+            if(quiet)Label("No sound from your microphone yet","#FFCF89");else if(micMissing && meeting?.Listening!=true)Label("Using the Windows default microphone","#FFCF89");
+            UpdateMeter(clock.Elapsed);
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));
         } else if(busy){
             Label(phase);

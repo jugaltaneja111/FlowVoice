@@ -84,7 +84,25 @@ jobs:
           path: screens
           if-no-files-found: error
 
-  # A call in a real browser: the offer on the bar, and the question in front of the browser. Started by hand only.
+  # The memory a two hour meeting needs. Started by hand only.
+  memory:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
+      - shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--long',"$pwd\memory.txt" -Wait -PassThru
+          Get-Content memory.txt
+          if ($p.ExitCode -ne 0) { throw 'Memory check failed' }
+
+  # A call in a real browser: the offer on the bar, and the question in front of the browser.
+  # Then the mouse button, Esc and the paste shortcut. Started by hand only.
   calls:
     if: github.event_name == 'workflow_dispatch'
     strategy:
@@ -109,7 +127,7 @@ jobs:
             if (!$path) { throw 'Brave is not installed' }
           }
           $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--front',"$pwd\calls","`"$path`"" -PassThru
-          $done = $p.WaitForExit(120000)
+          $done = $p.WaitForExit(200000)
           Get-Content calls\result.txt
           if (!$done) { $p.Kill(); throw 'The check did not finish' }
           if ($p.ExitCode -ne 0) { throw 'Call check failed' }
