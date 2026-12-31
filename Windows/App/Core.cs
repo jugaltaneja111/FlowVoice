@@ -150,7 +150,7 @@ sealed partial class Store : IDisposable {
     readonly SqliteConnection db;
     // Counts changes the account may need to know about.
     internal long Version{get;private set;}
-    static bool Private(string key)=>key.StartsWith("sync-",StringComparison.Ordinal) || key is "supabase-session-v1" or "workspace-owner";
+    static bool Private(string key)=>key.StartsWith("sync-",StringComparison.Ordinal) || key is "supabase-session-v1" or "workspace-owner" or "muted-speakers";
     readonly bool test;
     internal Store(bool test=false,string? fixture=null) {
         this.test=test;

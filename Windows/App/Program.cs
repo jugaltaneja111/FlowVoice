@@ -50,7 +50,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();Microphone.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();Microphone.Check();SelfCorrection.Check();TapLock.Check();Hush.Check();SpokenEnter.Check();
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -99,8 +99,9 @@ sealed partial class Program : Application {
     }
 
     readonly Store store;
+    readonly Hush hush;
     readonly bool test;
-    Program(bool test=false){this.test=test;store=new Store(test);if(!test)CloudText.Refresh(store);input=new(()=>Dispatcher.BeginInvoke(DispatcherPriority.Send,SidePressed),()=>Dispatcher.BeginInvoke(DispatcherPriority.Send,EscapePressed));releaseTimer.Tick+=(_,_)=>{if(!holding())Stop(false);};playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
+    Program(bool test=false){this.test=test;store=new Store(test);if(!test)CloudText.Refresh(store);input=new(()=>{uint at=(uint)Environment.TickCount;Dispatcher.BeginInvoke(DispatcherPriority.Send,()=>SidePressed(at));},()=>Dispatcher.BeginInvoke(DispatcherPriority.Send,EscapePressed));releaseTimer.Tick+=(_,_)=>Holding();hush=new(Hush.Windows,()=>store.Get("muted-speakers"),x=>store.Put("muted-speakers",x));playing.Tick+=(_,_)=>{follow?.Invoke();if(player?.Playing!=true)playing.Stop();};}
     readonly Window main=new(){Title="FlowVoice",Width=1120,Height=780,MinWidth=940,MinHeight=580,WindowStartupLocation=WindowStartupLocation.CenterScreen};
     readonly Window bar=new(){WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,
         ShowActivated=false,Topmost=true,ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight};
@@ -124,6 +125,8 @@ sealed partial class Program : Application {
     bool micMissing,quiet;
     // Stands in for a microphone in checks, where there is none.
     Func<IWaveIn>? pretend;
+    // And for what a speech engine would hear.
+    string? pretendSaid;
     (IWaveIn Device,bool Missing) OpenMic()=>pretend!=null?(pretend(),false):Microphone.Open(store.Get("mic"));
     Capture? clip;
     Meeting? meeting;
@@ -191,7 +194,7 @@ sealed partial class Program : Application {
         bar.SizeChanged+=(_,_)=>{var r=SystemParameters.WorkArea;bar.Left=r.Left+(r.Width-bar.ActualWidth)/2;bar.Top=r.Bottom-bar.ActualHeight-5;};
         bar.MouseEnter+=(_,_)=>{if(!hover){hover=true;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
         bar.MouseLeave+=async (_,_)=>{await Task.Delay(190);if(hover && !bar.IsMouseOver){hover=false;if(!busy && !Waiting && mic==null && notice=="" && prompt=="")Draw();}};
-        RestoreLogin();OpenWorkspace();LoadProfile();
+        hush.Recover();RestoreLogin();OpenWorkspace();LoadProfile();
     }
     void OpenWorkspace(){
         if(exiting)return;
@@ -210,7 +213,7 @@ sealed partial class Program : Application {
     }
     nint Hook(nint h,int msg,nint w,nint l,ref bool handled) {
         if(msg==0x21){handled=true;return 3;}
-        if(msg==0x312 && w!=0 && Hotkeys.FirstOrDefault(s=>s.Id==w) is {} slot){handled=true;if(!capturing && !busy && (mic==null || !stopping))Dispatcher.BeginInvoke(slot==voiceEditing?new Action(EditPressed):slot==pasting?PasteLast:ShortcutPressed);}
+        if(msg==0x312 && w!=0 && Hotkeys.FirstOrDefault(s=>s.Id==w) is {} slot){handled=true;if(!capturing && !busy && (mic==null || !stopping)){uint at=Desktop.GetMessageTime();Dispatcher.BeginInvoke(slot==voiceEditing?()=>EditPressed(at):slot==pasting?PasteLast:()=>ShortcutPressed(at));}}
         return 0;
     }
     static System.Drawing.Icon TrayLogo() {
@@ -218,9 +221,12 @@ sealed partial class Program : Application {
         using var sourceIcon=new System.Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize);
         return (System.Drawing.Icon)sourceIcon.Clone();
     }
+    protected override void OnExit(ExitEventArgs e){hush.End();base.OnExit(e);}
+    // Windows is signing out or shutting down.
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e){hush.End();base.OnSessionEnding(e);}
     void Quit() {
         if((clip!=null || busy) && !Ask("Quit FlowVoice?",note?"Your saved meeting audio is kept, so you can finish it next time.":"The unfinished audio or transcription will be lost.","Quit",risky:!note))return;
-        exiting=true;calendarStop?.Cancel();StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
+        exiting=true;hush.End();calendarStop?.Cancel();StopWatching();ClosePlayer();summaryStop?.Cancel();downloads?.Cancel();Inference.Stop();releaseTimer.Stop();timer.Stop();pending?.Cancel();comparing?.Cancel();cancel=true;mic?.Dispose();sampleMic?.Dispose();meeting?.Dispose();clip?.Dispose();
         input.Dispose();foreach(var slot in Hotkeys)if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);tray.Dispose();store.Dispose();Shutdown();
     }
     void Open(string name) {if(page!=name){query="";view.ScrollToTop();if(name=="Settings")settingsTab="Speech";}page=name;Render();if(!main.IsVisible)main.Show();if(main.WindowState==WindowState.Minimized)main.WindowState=restoreState;if(!main.IsActive && main.ShowActivated)main.Activate();}
@@ -284,7 +290,7 @@ sealed partial class Program : Application {
     }
     void Notify(string t){lessons=[];notice=t;until=DateTime.UtcNow.AddSeconds(6);Draw();}
     bool scratchCapture;
-    void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false,bool side=false) {
+    void Toggle(bool meeting,bool fromHold=false,bool scratch=false,bool edit=false,bool side=false,uint pressed=0) {
         if(busy || Waiting || editing || benchmarking || sampleMic!=null || starting) return;
         if(mic!=null) {Stop(false);return;}
         StopWatching();ClosePlayer();lessons=[];prompt=notice="";due=null;offerCopy=false;
@@ -298,7 +304,7 @@ sealed partial class Program : Application {
         starting=meeting;
         try{if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;}
         finally{starting=false;}
-        note=meeting;scratchCapture=scratch;editCapture=edit;var slot=edit?voiceEditing:dictation;holding=side?()=>input.Held:()=>slot.Chord.Held(Desktop.Down);
+        note=meeting;scratchCapture=scratch;editCapture=edit;locked=tapped=false;var slot=edit?voiceEditing:dictation;heldBy=side?null:slot;string held=side?"the mouse button":slot.ToString();holding=side?()=>input.Held:()=>slot.Chord.Held(Desktop.Down);
         source=Desktop.GetForegroundWindow();
         target=null;
         recordStyle=Core.Style(Desktop.App(source),Desktop.Title(source),store.Get("Style"),store.Get("mode","Natural"));
@@ -326,20 +332,22 @@ sealed partial class Program : Application {
                 level=max/1200;
             };
             mic.RecordingStopped+=(_,e)=>Dispatcher.BeginInvoke(new Action(()=>{if(mic==current)Complete(e.Exception);}));
-            if(fromHold && !holding()){Reset();Notify("Hold "+(side?"the mouse button":slot.ToString())+" while speaking");return;}
+            holdHint="Hold "+held+" while speaking"+(DoubleTap?", or press it twice to keep going":"");
+            if(fromHold && !DoubleTap && !holding()){Reset();Notify(holdHint);return;}
             clock.Restart();mic.StartRecording();
-            if(fromHold)releaseTimer.Start();
+            if(fromHold){taps=new(DoubleTap,pressed,(uint)Environment.TickCount);releaseTimer.Start();}
             // Not in a meeting, where Esc belongs to the other apps for an hour or more.
-            if(!note){input.Escape(true);target=Desktop.InitialTarget(source);}
+            if(!note){input.Escape(true);target=Desktop.InitialTarget(source);if(store.Get("quiet","yes")=="yes" && !Call.Ongoing())hush.Begin();}
             Draw();
             if(main.IsActive && page is "Home" or "Notetaker" or "Scratchpad") Render();
         } catch { Reset();Notify(note?"Check audio devices and storage or choose mic only":"Microphone unavailable"); }
     }
     // One press starts a dictation that lasts while the button is held. A meeting is never ended this way.
-    void SidePressed(){
-        if(busy || capturing || exiting || releaseTimer.IsEnabled || mic!=null && note)return;
+    void SidePressed(uint at){
+        if(releaseTimer.IsEnabled){PressedAgain(null,at);return;}
+        if(busy || capturing || exiting || mic!=null && note)return;
         if(mic!=null){Stop(false);return;}
-        Toggle(false,true,side:true);
+        Toggle(false,true,side:true,pressed:at);
     }
     void EscapePressed(){if(mic!=null && !note)Stop(true);}
     // Never remembered. A choice left on from an earlier call would leave the person's own words out of the next one.
@@ -353,14 +361,14 @@ sealed partial class Program : Application {
         cancel=discard;stopping=true;mic.StopRecording();
     }
     void ClearClip(){clip?.Dispose();clip=null;}
-    void Reset() {releaseTimer.Stop();input.Escape(false);clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
+    void Reset() {releaseTimer.Stop();input.Escape(false);hush.End();clock.Stop();mic?.Dispose();mic=null;meeting?.Dispose();meeting=null;ClearClip();}
     void Discard(){
         if(!Waiting || !Ask("Discard this recording?","It has not been transcribed or saved.","Discard",risky:true,no:"Keep"))return;
         if(note)store.ForgetMeeting();ClearClip();Notify("Discarded");if(page is "Home" or "Notetaker" or "Scratchpad")Render();
     }
     void Complete(Exception? issue) {
         if(exiting || mic==null || clip==null) return;
-        releaseTimer.Stop();input.Escape(false);clock.Stop();mic.Dispose();mic=null;
+        releaseTimer.Stop();input.Escape(false);clock.Stop();mic.Dispose();mic=null;hush.End();
         if(meeting!=null){
             var session=meeting;meeting=null;session.Dispose();
             if(cancel)store.ForgetMeeting();
@@ -373,7 +381,7 @@ sealed partial class Program : Application {
             }else if(session.Failure!=""){ClearClip();Notify(session.Failure);Render();return;}
         }
         if(cancel || clip.Length==0 || (!note && clip.Length<8000)) {
-            ClearClip();Notify(cancel?"Cancelled":"No usable audio");if(page is "Home" or "Notetaker" or "Scratchpad")Render();return;
+            ClearClip();Notify(tapped?holdHint:cancel?"Cancelled":"No usable audio");if(page is "Home" or "Notetaker" or "Scratchpad")Render();return;
         }
         // Nothing was said, so nothing is sent. Speech engines can invent words for silence.
         if(!note && !micHeard){ClearClip();Notify(Microphone.Silent);if(page is "Home" or "Scratchpad")Render();return;}
@@ -389,7 +397,7 @@ sealed partial class Program : Application {
         var apiKey=store.Get("key");
         var route=Route.Read(store);
         if(!route.Available(apiKey)){Open("Models");return;}
-        string usedBackup="",summarise="";
+        string usedBackup="",summarise="";bool quick=false;
         busy=true;phase="Transcribing…";pending=new();Draw();
         if(page is "Home" or "Notetaker" or "Scratchpad") Render();
         try {
@@ -407,6 +415,7 @@ sealed partial class Program : Application {
             Action<string> backup=id=>{usedBackup=id;phase="Transcribing · "+id;Draw();};
             double seconds=clip.Seconds;
             string raw=await clip.Finish(async (part,ct)=>{
+                if(!note && pretendSaid!=null)return pretendSaid;
                 if(!note)return (await route.Recognize(part,apiKey,speech,backup,ct)).Text;
                 var (turns,voices)=await Conversation.Transcribe(part,side=>route.Recognize(side,apiKey,speech,backup,ct),
                     store.Get("speakers","yes")=="yes" && Voices.Ready?side=>Voices.Find(side,ct):null);
@@ -425,10 +434,13 @@ sealed partial class Program : Application {
             }
             lastWasNote=note;
             bool fallback=false;string meetingKey="";
+            var (words,enter)=note || scratchCapture || recordStyle=="Verbatim" || store.Get("say-enter")!="yes"?(raw,false):SpokenEnter.Read(raw);
+            // There is no text to check first, so nothing is pressed.
+            if(enter && words==""){ClearClip();notice="Say your text first, then “press enter”";return;}
             if(note)last=Writing.Format(store,raw,recordStyle);
             else {
                 phase="Polishing…";Draw();
-                (last,fallback)=await Writing.Clean(store,raw,recordStyle,pending.Token);
+                (last,fallback)=await Writing.Clean(store,words,recordStyle,pending.Token);
                 pending.Token.ThrowIfCancellationRequested();
                 if(exiting)return;
             }
@@ -452,18 +464,24 @@ sealed partial class Program : Application {
                 phase="Inserting…";Draw();
                 // The field may have appeared, or been clicked, while speaking.
                 field=(target==null?null:await target)??Desktop.Target(source);
+                string? before=enter && field!=null?Desktop.Read(source,Desktop.Target(source)??field):null;
                 notice=await Desktop.Insert(source,field,last,store.Get("paste","yes")=="yes",pending.Token);
-                if(notice is "Paste sent" or "Typing sent")Watch(source,field,last);
+                bool arrived=notice is "Paste sent" or "Typing sent";
+                if(enter && arrived){bool sent=await Desktop.PressEnter(source,field!,last,before,pending.Token);notice+=sent?" · Enter pressed":" · Enter not pressed, check the text first";quick=sent;arrived=!sent;}
+                else quick=arrived;
+                if(arrived)Watch(source,field,last);
             }
 
+            if(!note && Writing.Stood!="")notice+=" · tidied by "+Writing.Stood.Split('/')[^1];
             if(usedBackup!="")notice+=" · "+usedBackup;
+            if(fallback)quick=false;
             if(fallback)notice+=" · "+(Writing.Issue!=""?Writing.Issue:"AI unavailable, used local formatting");
         } catch(OperationCanceledException){notice="Cancelled or timed out";}
         catch(InvalidOperationException ex){notice=ex.Message;}
         catch {notice="Could not finish. Check network and storage.";}
         finally {
             busy=false;pending.Dispose();pending=null;
-            if(!exiting){if(Waiting)Draw();else Notify(notice);if(offerCopy)until=DateTime.UtcNow.AddSeconds(notice is "Paste sent" or "Typing sent"?3:15);if(page is "Home" or "Notetaker" or "Meeting" or "Scratchpad") Render();}
+            if(!exiting){if(Waiting)Draw();else Notify(notice);if(offerCopy)until=DateTime.UtcNow.AddSeconds(quick && !notice.Contains(" · ")?3:quick?5:15);if(page is "Home" or "Notetaker" or "Meeting" or "Scratchpad") Render();}
         }
         if(summarise!="" && !exiting)Summarize(summarise);
     }

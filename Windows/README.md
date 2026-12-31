@@ -50,7 +50,20 @@ Settings → General chooses the microphone for dictation, meetings and voice co
 - Ctrl+Alt+Shift+V types the latest dictation from this PC again, as it now reads in History. With history off, it is remembered until FlowVoice closes.
 - Settings → Shortcuts can turn on the back or forward button of the mouse. Hold it to talk. While it is on, that button does not go back or forward in other apps.
 
+- With Hold to talk, pressing the shortcut or the mouse button twice quickly keeps the recording going with your hands free. The bar says which key finishes it. A single short press is not taken as a dictation. Switch this off in Settings → Shortcuts.
+- Settings → General can mute what the PC plays while you dictate. It is on at first. FlowVoice switches the default output off and back on, so sound that was already off stays off, and if you change it meanwhile, your choice stands. It leaves the sound alone while Teams, Zoom, WhatsApp, a browser or another call app uses the microphone, and during meeting recordings. If FlowVoice or the PC stops in between, the sound comes back when FlowVoice next starts.
+
 These choices stay on this PC. FlowVoice follows Esc only while you dictate, and mouse buttons only when a side button is on. Neither works while a window that runs as administrator is in front.
+
+## Correcting yourself, and saying "press enter"
+
+Settings → Speech → Tidy my self-corrections is on at first. "Thursday, no, Wednesday" becomes "Wednesday", and "कल, नहीं, परसों आना" becomes "परसों आना". Rules on this PC change the text only when a day, date, number, code or name clearly stands in for the one before it in the same sentence, or when a sentence starts again after words such as "no wait". Everything else stays as you said it. OpenAI, Groq, a custom service or Qwen can also settle less plain ones. "Scratch that", said on its own, removes the sentence before it. Verbatim and meeting notes are never changed, and History keeps the original.
+
+Say "press enter" to send is off at first. When a dictation ends with "press enter", "enter dabao" or "प्रेस एंटर", the words are left out and Enter is pressed once. FlowVoice presses it only when it could read the field before, sees your text in it now, and the field still has the focus. It never does so in a terminal, in Verbatim, or in fields that other apps cannot read, such as Google Docs. "Then press enter" is taken as text.
+
+## When an AI model reaches its limit
+
+Groq counts each model separately, so a second one can take over a dictation at once. For gpt-oss-120b this is gpt-oss-20b, and the other way round for the rest. Choose another, or None, in Settings → Speech. OpenAI and custom services have no backup until you pick one, because prices differ. The text always goes to the same service. FlowVoice remembers how long a model has to rest and does not ask it again before then. If both are at their limit, the rules on this PC tidy the text. Offline only blocks both models. Meeting summaries and voice edits wait for the limit instead, as before.
 
 ## Styles by type of app
 
@@ -102,7 +115,7 @@ Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer co
 
 On Windows 11 x64 with the .NET 10 SDK, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
 
-Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking, then release any part of the shortcut to finish. Settings → Shortcuts also offers press-to-toggle. The floating mic stays click-to-toggle. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Web editors and multiline text use temporary clipboard paste by default, with restoration for plain text. Disable it in Settings for Unicode typing only. If focus cannot be verified or a rich clipboard must be preserved, use Copy in the floating bar. No Enter key is sent. A sent input event does not guarantee the editor accepted it. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
+Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking, then release any part of the shortcut to finish. Settings → Shortcuts also offers press-to-toggle. The floating mic stays click-to-toggle. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Web editors and multiline text use temporary clipboard paste by default, with restoration for plain text. Disable it in Settings for Unicode typing only. If focus cannot be verified or a rich clipboard must be preserved, use Copy in the floating bar. No Enter key is sent, unless you switch on Say "press enter" to send. A sent input event does not guarantee the editor accepted it. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
 
 Enable local meeting suggestions in Settings. Try a Teams Meeting join window. Detection samples foreground app and selected window titles locally. No calendar, screenshot capture or automated recording. Notetaker captures the microphone plus default Windows playback unless disabled in Settings. The two are kept separate and labelled Me and Others. Everyone on the call appears under Others. Speech that your microphone picks up from the speakers is dropped where the words match, so headphones give cleaner notes. Each side with sound is transcribed, so ElevenLabs charges for both. Ask participants before starting. The 10-minute cooldown limits repeat prompts.
 

@@ -12,7 +12,8 @@ using System.Windows.Threading;
 
 namespace FlowVoice;
 // Opens a page titled like a Meet call in a real browser, with FlowVoice open behind it, and presses Start note on the bar.
-// Then uses the side button, Esc and the paste shortcut over a second page that counts what reaches it.
+// Then uses the side button, Esc, double taps and the paste shortcut over a second page that counts what reaches it,
+// and says "press enter" in a third one that sends on Enter.
 sealed partial class Program {
     [StructLayout(LayoutKind.Sequential)] struct Spot {public int X,Y;}
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
@@ -75,7 +76,58 @@ sealed partial class Program {
         KeyDown(17,18,16,86);Settle(80);KeyUp(86,16,18,17);
         string told="";for(int i=0;i<60 && (busy || !Desktop.Title(page).EndsWith("at 5"));i++){Wait(200);if(notice!="")told=notice;}
         need(Desktop.Title(page).EndsWith("|कल meeting at 5"),"the last dictation is pasted again: "+Desktop.Title(page)+" · "+told);shot("5-pasted");
+        // One short press only gives a hint. Two keep the recording going until the next press.
+        void Tap(){KeyDown(17,16,68);Settle(90);KeyUp(68,16,17);}
+        Wait(500);Tap();Wait(1300);need(mic==null && notice.StartsWith("Hold ") && notice.Contains("twice"),"one short press is not a dictation: "+notice);
+        Tap();Settle(120);Tap();Wait(1500);need(mic!=null && locked,"a double tap keeps recording with the keys up");shot("6-locked");
+        KeyDown(27);KeyUp(27);Wait(700);need(mic==null && notice=="Cancelled","Esc cancels it as well: "+notice);
+        Tap();Settle(120);KeyDown(17,16);KeyDown(68);Wait(1200);KeyUp(68,16,17);Wait(900);need(mic!=null && locked,"the second press may be held a while");
+        pretendSaid="";KeyDown(17,16,68);Wait(300);KeyUp(68,16,17);for(int i=0;i<30 && (mic!=null || busy);i++)Wait(200);need(mic==null && notice.StartsWith("No speech"),"one more press finishes it: "+notice);
+        store.Put("double-tap","no");Tap();Wait(900);need(mic==null && !locked,"switched off, a short press ends at once: "+notice);store.Put("double-tap","yes");
+        store.Put("mouse-button","Back");input.Side(SideButton);Wait(300);
+        Side(true);Settle(90);Side(false);Settle(120);Side(true);Settle(90);Side(false);Wait(900);need(mic!=null && locked,"the mouse button can be tapped twice too");
+        Side(true);Side(false);for(int i=0;i<30 && (mic!=null || busy);i++)Wait(200);need(mic==null,"and pressed once to finish");
+        store.Put("mouse-button","");input.Side(SideButton);Wait(300);
+        Enters(browser,home,say,need,shot);
         foreach(var slot in Hotkeys)if(slot.Id!=0)Desktop.UnregisterHotKey(handle,slot.Id);
+    }
+    // Whole dictations into a chat that sends on Enter, with made-up speech.
+    void Enters(string browser,string home,Action<string> say,Action<bool,string> need,Action<string> shot){
+        string path=Path.Combine(home,"chat.html");
+        File.WriteAllText(path,"""
+            <meta charset=utf-8><title>chat</title><div id=log style="height:40vh"></div>
+            <div id=box contenteditable role=textbox aria-label="Message" aria-multiline=true style="font-size:24px;min-height:60px;border:1px solid"></div><input id=other aria-label="Search"><script>
+            let sent=0,last='',mode='';const box=document.querySelector('#box'),other=document.querySelector('#other');
+            const show=()=>document.title='chat|'+mode+'|'+sent+'|'+last+'|'+box.innerText.trim();
+            box.addEventListener('keydown',e=>{if(e.key==='Enter' && !e.shiftKey){e.preventDefault();sent++;last=box.innerText.trim();box.innerHTML='';show();}});
+            other.addEventListener('keydown',e=>{if(e.key==='Enter'){sent+=100;show();}});
+            // F8 refuses new text, F9 moves to another field as soon as text arrives, F7 is normal again.
+            addEventListener('keydown',e=>{const next={F7:'normal',F8:'refuse',F9:'move'}[e.key];if(next){e.preventDefault();mode=next;box.innerHTML='';box.focus();show();}});
+            box.addEventListener('beforeinput',e=>{if(mode==='refuse')e.preventDefault();});
+            box.addEventListener('input',()=>{show();if(mode==='move')other.focus();});
+            box.focus();mode='normal';show();
+            </script>
+            """);
+        using var opened=Process.Start(browser,$"--no-first-run --user-data-dir=\"{home}\\profile\" --app=\"{new Uri(path).AbsoluteUri}\"");
+        nint page=0;for(int i=0;i<80 && !Desktop.Title(page=Desktop.GetForegroundWindow()).StartsWith("chat|");i++)Settle(250);
+        need(Desktop.Title(page).StartsWith("chat|"),"the chat is in front");Wait(1500);
+        string Page(){string t=Desktop.Title(page);return t[(t.IndexOf('|')+1)..];}
+        pretend=()=>new PretendMic(false);store.Put("save","no");store.Put("cleanup","Local");
+        void Say(string words){
+            pretendSaid=words;KeyDown(17,16,68);Wait(900);KeyUp(68,16,17);
+            for(int i=0;i<100 && (mic!=null || busy || i<3);i++)Wait(200);
+            Wait(700);say("Said: "+words+" · bar: "+notice+" · page: "+Page());
+        }
+        void Mode(byte key){KeyDown(key);KeyUp(key);Wait(500);}
+        Say("Off by default press enter");need(Page()=="normal|0||Off by default press enter" && notice=="Paste sent","switched off, the words are typed");
+        Mode(0x76);store.Put("say-enter","yes");
+        Say("Meet on Thursday, no, Wednesday. Press enter.");need(Page()=="normal|1|Meet on Wednesday.|" && notice.EndsWith("Enter pressed"),"the correction is tidied and the message is sent once");shot("7-sent");
+        Say("Meet on Wednesday. Press enter.");need(Page()=="normal|2|Meet on Wednesday.|","the same words again are sent again");
+        Say("Then press enter");need(Page()=="normal|2|Meet on Wednesday.|Then press enter","an instruction is only typed");
+        Mode(0x77);Say("Not taken press enter");need(Page().StartsWith("refuse|2|") && !notice.Contains("Enter pressed"),"nothing is sent when the text does not arrive");
+        Mode(0x78);Say("Moved away press enter");need(Page()=="move|2|Meet on Wednesday.|Moved away" && notice.Contains("Enter not pressed"),"nothing is sent when another field has the focus");
+        Mode(0x76);Say("Press enter");need(Page()=="normal|2|Meet on Wednesday.|" && notice.StartsWith("Say your text first"),"the words alone press nothing");
+        store.Put("say-enter","no");pretendSaid=null;
     }
     // The newest dictation follows edits and deletions in History.
     void CheckLast(){

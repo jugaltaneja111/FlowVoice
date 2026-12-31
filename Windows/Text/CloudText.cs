@@ -11,7 +11,10 @@ using System.Threading.Tasks;
 
 namespace FlowVoice;
 // A reason that can be shown to the person as it is.
-sealed class CloudProblem(string message):InvalidOperationException(message);
+sealed class CloudProblem(string message,bool full=false,TimeSpan rest=default):InvalidOperationException(message){
+    // The model has reached a limit, or is too busy, so another model of the same service may still answer. Rest is how long it stays that way.
+    internal bool Full=>full;internal TimeSpan Rest=>rest;
+}
 
 // Text requests to OpenAI, Groq or a service the person adds, for dictation cleanup, voice edits and meeting summaries.
 static class CloudText {
@@ -108,6 +111,34 @@ static class CloudText {
             >=500=>provider+" is having trouble. Try again soon",
             _=>provider+" could not process this. Error "+status};
     }
+    // The model that steps in when the chosen one has reached its limit. It is always one of the same service, so the text goes nowhere new.
+    // Groq counts each model on its own, and its models cost about the same. For the others the person decides.
+    internal static string Backup(Store s,string provider)=>s.Get(provider+"Backup") switch{"None"=>"",{Length:>0} m=>provider=="Custom"?m:Current(m),_=>Usual(provider,Model(s,provider))};
+    internal static string Usual(string provider,string model)=>provider=="Groq"?model==Groq[0]?Groq[1]:Groq[0]:"";
+    // Models that said how long they need to rest, so that no time is lost on asking them again. Forgotten when FlowVoice closes.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string,long> resting=new();
+    // How long the service says to wait. Groq writes 7.66s or 2m59.5s, and has a limit for the day as well.
+    internal static TimeSpan Rest(Func<string,string> header){
+        static double? Seconds(string text){
+            text=text.Trim();
+            if(double.TryParse(text,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.InvariantCulture,out double plain))return plain;
+            if(!Regex.IsMatch(text,@"^(?:\d+(?:\.\d+)?(?:ms|[dhms]))+$"))return null;
+            return Regex.Matches(text,@"(\d+(?:\.\d+)?)(ms|[dhms])").Sum(m=>double.Parse(m.Groups[1].Value,System.Globalization.CultureInfo.InvariantCulture)*m.Groups[2].Value switch{"d"=>86400,"h"=>3600,"m"=>60,"s"=>1,_=>.001});
+        }
+        double? wait=(header("x-ratelimit-remaining-requests").Trim()=="0"?Seconds(header("x-ratelimit-reset-requests")):null)??Seconds(header("retry-after"))??Seconds(header("x-ratelimit-reset-tokens"));
+        return TimeSpan.FromSeconds(Math.Clamp(wait??60,1,86400));
+    }
+    // For a dictation, where the person is waiting. Never waits for a limit to pass: it asks the backup model at once, and says which one answered.
+    internal static async Task<(string Text,string Model)> Quick(Store s,string provider,string system,string user,CancellationToken ct){
+        string name=Name(s,provider),url=Base(s,provider),key=s.Get(provider+"Key");CloudProblem? problem=null;
+        foreach(string model in new[]{Model(s,provider),Backup(s,provider)}.Where(m=>m!="").Distinct()){
+            string id=url+"\n"+key+"\n"+model;
+            if(resting.TryGetValue(id,out long until) && until>Environment.TickCount64){problem??=new(Problem(name,model,429,""),true);continue;}
+            try{string text=await Send(provider,name,url,key,model,system,user,false,ct);resting.TryRemove(id,out _);return(text,model);}
+            catch(CloudProblem e) when(e.Full){problem??=e;if(e.Rest>TimeSpan.Zero)resting[id]=Environment.TickCount64+(long)e.Rest.TotalMilliseconds;}
+        }
+        throw problem!;
+    }
     // With patience, waits when a free plan allows only so much text a minute.
     internal static Task<string> Send(Store s,string provider,string system,string user,bool patient,CancellationToken ct)=>
         Send(provider,Name(s,provider),Base(s,provider),s.Get(provider+"Key"),Model(s,provider),system,user,patient,ct);
@@ -126,7 +157,12 @@ static class CloudText {
                 string body=await response.Content.ReadAsStringAsync(ct);
                 if((int)response.StatusCode==429 && patient && attempt<6 && !body.Contains("insufficient_quota") &&
                    (response.Headers.RetryAfter?.Delta??TimeSpan.FromSeconds(20)) is var wait && wait<TimeSpan.FromSeconds(90)){await Task.Delay(wait+TimeSpan.FromSeconds(1),ct);continue;}
-                if(!response.IsSuccessStatusCode)throw new CloudProblem(Problem(provider,model,(int)response.StatusCode,body,custom));
+                if(!response.IsSuccessStatusCode){
+                    int status=(int)response.StatusCode;string why=Problem(provider,model,status,body,custom);
+                    // An account without credit has none for the other model either.
+                    if(status is 413 or 429 or 503 && !body.Contains("insufficient_quota"))throw new CloudProblem(why,true,status==429?Rest(n=>response.Headers.TryGetValues(n,out var v)?v.First():""):default);
+                    throw new CloudProblem(why);
+                }
                 using var json=JsonDocument.Parse(body);
                 var choice=json.RootElement.GetProperty("choices")[0];var message=choice.GetProperty("message");
                 if(message.TryGetProperty("refusal",out var no) && no.ValueKind!=JsonValueKind.Null)throw new CloudProblem(provider+" declined this text");
@@ -151,6 +187,56 @@ static class CloudText {
         catch(CloudProblem e){return e.Message+".";}
         catch(OperationCanceledException){return provider+" took too long to answer.";}
     }
+    // A pretend service on this PC, which notes what each model was asked.
+    static void CheckBackup(Store s){
+        void Need(bool ok,string what){if(!ok)throw new Exception("Backup model: "+what);}
+        TimeSpan Wait(params (string,string)[] headers)=>Rest(n=>headers.FirstOrDefault(h=>h.Item1==n).Item2??"");
+        Need(Wait(("retry-after","7")).TotalSeconds==7 && Wait(("x-ratelimit-reset-tokens","2m59.5s")).TotalSeconds==179.5 && Wait(("retry-after","120ms")).TotalSeconds==1 && Wait().TotalSeconds==60 && Wait(("retry-after","-5")).TotalSeconds==60 &&
+             Wait(("retry-after","2"),("x-ratelimit-remaining-requests","0"),("x-ratelimit-reset-requests","1h2m")).TotalSeconds==3720 && Wait(("retry-after","9999999")).TotalSeconds==86400,"waiting times");
+        Need(Backup(s,"Groq")==Groq[1] && Usual("Groq",Groq[2])==Groq[0] && Backup(s,"OpenAI")=="" && Backup(s,"Custom")=="","usual ones");
+        s.Put("GroqBackup","None");Need(Backup(s,"Groq")=="","switched off");s.Put("GroqBackup","");
+        int port;using(var free=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0)){free.Start();port=((IPEndPoint)free.LocalEndpoint).Port;}
+        using var server=new HttpListener();server.Prefixes.Add($"http://localhost:{port}/");server.Start();
+        var asked=new List<string>();var answers=new Dictionary<string,(int Status,string Body,string Wait)>();
+        _=Task.Run(async ()=>{
+            try{
+                while(true){
+                    var call=await server.GetContextAsync();
+                    using var json=await JsonDocument.ParseAsync(call.Request.InputStream);string model=json.RootElement.GetProperty("model").GetString()!;
+                    lock(asked)asked.Add(model);
+                    var (status,body,wait)=answers[model];
+                    call.Response.StatusCode=status;if(wait!="")call.Response.Headers["retry-after"]=wait;
+                    var bytes=System.Text.Encoding.UTF8.GetBytes(status==200?JsonSerializer.Serialize(new{choices=new[]{new{finish_reason="stop",message=new{content=body}}}}):body);
+                    call.Response.OutputStream.Write(bytes);call.Response.Close();
+                }
+            }catch(Exception e) when(e is HttpListenerException or ObjectDisposedException or InvalidOperationException){}
+        });
+        s.Put("cleanup","Custom");s.Put("offline","no");s.Put("CustomUrl",$"http://localhost:{port}/v1");s.Put("CustomModel","first");s.Put("CustomBackup","second");
+        const string limit="{\"error\":{\"message\":\"Rate limit reached\"}}";
+        (string Text,bool Fallback) Tidy()=>Task.Run(()=>Writing.Clean(s,"please send the file","Natural",default)).GetAwaiter().GetResult();
+        void Expect(string models,string text,bool fallback,string stood,string what){
+            asked.Clear();var got=Tidy();
+            Need(string.Join(",",asked)==models && got.Text==text && got.Fallback==fallback && Writing.Stood==stood,what+": "+string.Join(",",asked)+" · "+got+" · "+Writing.Stood+" · "+Writing.Issue);
+        }
+        answers["first"]=(200,"Please send the file.","");answers["second"]=(200,"Please send the file!","");
+        Expect("first","Please send the file.",false,"","not needed");
+        answers["first"]=(429,limit,"1");
+        Expect("first,second","Please send the file!",false,"second","takes over");
+        Expect("second","Please send the file!",false,"second","the first one is left alone while it rests");
+        answers["first"]=(200,"Please send the file.","");System.Threading.Thread.Sleep(1300);
+        Expect("first","Please send the file.",false,"","back to the first one");
+        answers["first"]=answers["second"]=(429,limit,"30");
+        Expect("first,second","please send the file",true,"","both at their limit");Need(Writing.Issue.Contains("limit"),"says why");
+        Expect("","please send the file",true,"","both resting");
+        s.Put("CustomModel","third");s.Put("CustomBackup","fourth");answers["third"]=(429,"{\"error\":{\"code\":\"insufficient_quota\"}}","");answers["fourth"]=(200,"Please send the file!","");
+        Expect("third","please send the file",true,"","no credit left");
+        answers["third"]=(401,"{}","");Expect("third","please send the file",true,"","a refused key");
+        answers["third"]=(503,"{}","");Expect("third,fourth","Please send the file!",false,"fourth","too busy");
+        answers["third"]=(429,limit,"30");s.Put("CustomBackup","None");Expect("third","please send the file",true,"","no backup chosen");
+        s.Put("offline","yes");Expect("","please send the file",true,"","offline only");s.Put("offline","no");
+        foreach(string name in new[]{"CustomUrl","CustomModel","CustomBackup"})s.Put(name,"");s.Put("cleanup","Local");
+        server.Stop();
+    }
     internal static void Check(Store s){
         void Need(bool ok,string what){if(!ok)throw new Exception("Cloud: "+what);}
         Need(Model(s,"Groq")=="openai/gpt-oss-120b" && Model(s,"OpenAI")=="gpt-6-luna","defaults");
@@ -169,6 +255,7 @@ static class CloudText {
         Need(!Ready(s,"Custom"),"custom not set");s.Put("CustomUrl","https://api.example.com/v1");s.Put("CustomModel","gpt-4o-mini");
         s.Put("cleanup","Custom");s.Put("offline","no");Need(VoiceEdit.Provider(s)=="Custom" && Name(s,"Custom")=="api.example.com" && Model(s,"Custom")=="gpt-4o-mini","custom without a key");
         s.Put("offline","yes");Need(VoiceEdit.Provider(s)!="Custom","custom offline");s.Put("offline","no");s.Put("CustomUrl","");s.Put("CustomModel","");
+        CheckBackup(s);
         // Cleanup and summaries are chosen separately.
         s.Put("GroqKey","test");s.Put("OpenAIKey","test");s.Put("cleanup","Groq");Need(MeetingSummary.Service(s)=="Groq","follows cleanup until chosen");
         s.Put("summary-service","OpenAI");Need(MeetingSummary.Service(s)=="OpenAI" && VoiceEdit.Provider(s)=="Groq","separate");

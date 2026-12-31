@@ -63,11 +63,12 @@ static class VoiceEdit {
 
 sealed partial class Program {
     bool editCapture;
-    void EditPressed(){
-        if(busy || capturing || exiting || releaseTimer.IsEnabled)return;
+    void EditPressed(uint at){
+        if(releaseTimer.IsEnabled){PressedAgain(voiceEditing,at);return;}
+        if(busy || capturing || exiting)return;
         if(mic!=null){Stop(false);return;}
         if(VoiceEdit.Provider(store)==""){Notify("To edit by voice, install Qwen in Models or choose a cleanup service in Settings → Speech");return;}
-        Toggle(false,holdMode,edit:true);
+        Toggle(false,holdMode,edit:true,pressed:at);
     }
     // Runs after the recording. Returns the message for the floating bar.
     async Task<string> ApplyEdit(string instruction,Desktop.Editor field,string selected,CancellationToken ct){

@@ -20,6 +20,9 @@ sealed partial class Program {
         var fillers=Switch(box,"Remove um, uh and erm","",store.Get("fillers")=="yes");
         var commands=Switch(box,"Voice commands","Say new line, new paragraph, comma or question mark",store.Get("commands")=="yes");
 
+        var corrections=Switch(box,"Tidy my self-corrections","“Thursday, no, Wednesday” becomes “Wednesday”. History keeps what you said. Off in Verbatim.",Writing.Corrects(store));
+        var enter=Switch(box,"Say “press enter” to send","At the end of a dictation. Enter is pressed only once your text shows in the same field. Not in terminals or Verbatim.",store.Get("say-enter")=="yes");
+
         PasswordBox Secret(string name)=>new(){Password=store.Get(name),Width=300};
         TextBox Short(string value){var b=Box(value);b.Width=300;return b;}
         var speech=SpeechOptions.Read(store);
@@ -52,20 +55,28 @@ sealed partial class Program {
         }
         var groq=Line(box,"Groq key","",Secret("GroqKey"));
         var gm=Pick("Groq model","Groq",CloudText.Groq);
+        // Steps in when the model above has reached its limit.
+        ComboBox Second(string service,string[] known){
+            string now=store.Get(service+"Backup") is {Length:>0} set?set:CloudText.Backup(store,service) is {Length:>0} usual?usual:"None";
+            var menu=Line(box,service=="Custom"?"Backup model":service+" backup model","Tidies your dictation when the first one reaches its limit",Menu(["None",..known],now));menu.IsEditable=true;menu.Text=now;return menu;
+        }
+        var gb=Second("Groq",CloudText.Groq);
         var open=Line(box,"OpenAI key","",Secret("OpenAIKey"));
         var om=Pick("OpenAI model","OpenAI",CloudText.OpenAI);
+        var ob=Second("OpenAI",CloudText.OpenAI);
 
         box=Section("Custom service","Any service that works like OpenAI's, such as OpenRouter, or Ollama and LM Studio on this PC. Choose Custom above to use it. Your text goes to this address.");
         var link=Line(box,"Address","For example, https://openrouter.ai/api/v1",Short(store.Get("CustomUrl")));
         var secret=Line(box,"API key","Leave blank if the service needs none",Secret("CustomKey"));
         var cm=Pick("Model","Custom",[]);cm.Width=300;
+        var cb=Second("Custom",[]);cb.Width=300;
         var found=Text("",13,muted);
         var fetch=Btn("Fetch models",async ()=>{
             found.Text="Fetching…";
             try{
                 using var soon=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30));
                 var (url,models)=await CloudText.Models(link.Text,secret.Password,soon.Token);
-                string typed=cm.Text;link.Text=url;cm.ItemsSource=models;cm.Text=typed;
+                string typed=cm.Text,spare=cb.Text;link.Text=url;cm.ItemsSource=models;cm.Text=typed;cb.ItemsSource=new[]{"None"}.Concat(models).ToArray();cb.Text=spare;
                 found.Text=models.Length+(models.Length==1?" model":" models")+" found. Choose one under Model.";cm.IsDropDownOpen=main.IsActive;
             }
             catch(CloudProblem e){found.Text=e.Message+".";}
@@ -109,7 +120,13 @@ sealed partial class Program {
             store.Put("OpenAIKey",open.Password.Trim());store.Put("OpenAIModel",om.Text.Trim());
             store.Put("GroqKey",groq.Password.Trim());store.Put("GroqModel",gm.Text.Trim());
             store.Put("instructions",preferences.Text.Trim());store.Put("fillers",fillers.IsChecked==true?"yes":"no");
-            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("cleanup",name);if(chose)store.Put("summary-service",writer);store.Put("roman",roman.IsChecked==true?"yes":"no");
+            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("corrections",corrections.IsChecked==true?"yes":"no");store.Put("say-enter",enter.IsChecked==true?"yes":"no");
+            foreach(var (service,menu,main) in new[]{("Groq",gb,gm),("OpenAI",ob,om),("Custom",cb,cm)}){
+                string spare=menu.Text.Trim();if(spare=="" || spare==main.Text.Trim())spare="None";
+                // Left as it is, the usual one keeps following the model above.
+                store.Put(service+"Backup",spare==(CloudText.Usual(service,CloudText.Current(main.Text)) is {Length:>0} usual?usual:"None")?"":spare);
+            }
+            store.Put("cleanup",name);if(chose)store.Put("summary-service",writer);store.Put("roman",roman.IsChecked==true?"yes":"no");
             return true;
         };
     }

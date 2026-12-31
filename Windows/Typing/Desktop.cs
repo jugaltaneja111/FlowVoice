@@ -221,6 +221,9 @@ static class Desktop {
             try{if(old==null)Clipboard.Clear();else Clipboard.SetText(old);break;}catch{await Task.Delay(60);}
         return string.IsNullOrWhiteSpace(text) || text.Length>20000?null:text.Replace("\r\n","\n").Replace('\r','\n');
     }
+    [DllImport("user32.dll",EntryPoint="GetMessageTime")] static extern int MessageTime();
+    // When the message being handled was sent, which is before a busy window gets to it.
+    internal static uint GetMessageTime()=>(uint)MessageTime();
     static bool KeysDown()=>new[]{16,17,18,91,92}.Any(key=>GetAsyncKeyState(key)<0);
     static bool Same(nint window,Editor original) {
         var current=Target(window);
@@ -298,6 +301,33 @@ static class Desktop {
         }
         if(seen!="same")return true;
         silent.Add(field);return false;
+    }
+    // Presses Enter once, which may send a message. So only when the field was readable before and now shows the new text,
+    // and still has the focus. Never in a terminal, where Enter runs a command. False when it was not pressed.
+    internal static async Task<bool> PressEnter(nint window,Editor original,string text,string? before,CancellationToken token){
+        try{
+            if(before==null || original.Kind!=Host.Editor)return false;
+            static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
+            string wanted=Bare(text),old=Bare(before);
+            if(wanted=="")return false;
+            bool Shown(){
+                if(!Same(window,original) || Target(window) is not {Kind:Host.Editor} here || Read(window,here) is not {} now)return false;
+                string bare=Bare(now);
+                // The same words may have been there already, so they have to be there once more than before.
+                return Count(bare,wanted)>Count(old,wanted);
+            }
+            var clock=Stopwatch.StartNew();
+            while(!Shown()){
+                if(clock.ElapsedMilliseconds>2000)return false;
+                await Task.Delay(100,token);
+            }
+            // Some pages take a moment to accept what they already show.
+            await Task.Delay(150,token);token.ThrowIfCancellationRequested();
+            if(!Shown())return false;
+            return SendInput(2,[new(){type=1,vk=13},new(){type=1,vk=13,flags=2}],40)==2;
+        }catch(OperationCanceledException){return false;}
+        catch{return false;}
+        static int Count(string all,string part){int n=0;for(int at=0;(at=all.IndexOf(part,at,StringComparison.Ordinal))>=0;at+=part.Length)n++;return n;}
     }
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {

@@ -62,7 +62,7 @@ sealed partial class Program {
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1,0,1,0)};
                 wave.Children.Add(peaks[i]);
             }
-            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(note)Label(meeting?.Listening==true?"PC only":meeting?.SystemSound==true?"Mic + PC":"Mic");
+            line.Children.Add(wave);if(editCapture)Label("Say your edit");if(locked)Label("Press "+(heldBy?.ToString()??"the button")+" to finish");if(note)Label(meeting?.Listening==true?"PC only":meeting?.SystemSound==true?"Mic + PC":"Mic");
             if(quiet)Label("No sound from your microphone yet","#FFCF89");else if(micMissing && meeting?.Listening!=true)Label("Using the Windows default microphone","#FFCF89");
             UpdateMeter(clock.Elapsed);
             line.Children.Add(Tool("\uE73E","Finish and transcribe",()=>Stop(false),true));

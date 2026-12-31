@@ -33,12 +33,15 @@ sealed record Call(string App,string Name,string Process,int Wait) {
             return root!=null && Listening(root,process);
         }catch{return false;}
     }
+    // A call in any of the usual apps, in front or not. A browser that uses the microphone counts as one.
+    internal static bool Ongoing()=>new[]{"ms-teams","teams","zoom","webex","slack","discord","skype","telegram","whatsapp","chrome","msedge","brave","firefox"}.Any(Listening);
     static bool Listening(RegistryKey root,string process){
         static bool On(RegistryKey parent,string name){
             using var app=parent.OpenSubKey(name);
             return app?.GetValue("LastUsedTimeStart") is long start && start>0 && app.GetValue("LastUsedTimeStop") is long stop && stop==0;
         }
         if(process=="ms-teams" && root.GetSubKeyNames().Any(n=>n.StartsWith("MSTeams_",StringComparison.OrdinalIgnoreCase) && On(root,n)))return true;
+        if(process=="whatsapp" && root.GetSubKeyNames().Any(n=>n.Contains("WhatsApp",StringComparison.OrdinalIgnoreCase) && On(root,n)))return true;
         using var apps=root.OpenSubKey("NonPackaged");
         return apps!=null && apps.GetSubKeyNames().Any(n=>n.EndsWith("#"+process+".exe",StringComparison.OrdinalIgnoreCase) && On(apps,n));
     }
@@ -65,8 +68,8 @@ sealed record Call(string App,string Name,string Process,int Wait) {
         try{
             using var root=Registry.CurrentUser.CreateSubKey(path);
             void App(string name,long start,long stop){using var k=root.CreateSubKey(name);k.SetValue("LastUsedTimeStart",start,RegistryValueKind.QWord);k.SetValue("LastUsedTimeStop",stop,RegistryValueKind.QWord);}
-            App(@"NonPackaged\C:#Apps#brave.exe",5,0);App(@"NonPackaged\C:#Apps#chrome.exe",5,6);App(@"NonPackaged\C:#Apps#notbrave.exe",5,6);App("MSTeams_8wekyb3d8bbwe",7,0);
-            Need(Listening(root,"brave") && !Listening(root,"chrome") && !Listening(root,"firefox") && Listening(root,"ms-teams") && !Listening(root,"zoom"),"microphone use");
+            App(@"NonPackaged\C:#Apps#brave.exe",5,0);App(@"NonPackaged\C:#Apps#chrome.exe",5,6);App(@"NonPackaged\C:#Apps#notbrave.exe",5,6);App("MSTeams_8wekyb3d8bbwe",7,0);App("5319275A.WhatsAppDesktop_cv1g1gvanyjgm",7,0);
+            Need(Listening(root,"brave") && !Listening(root,"chrome") && !Listening(root,"firefox") && Listening(root,"ms-teams") && !Listening(root,"zoom") && Listening(root,"whatsapp"),"microphone use");
         }finally{Registry.CurrentUser.DeleteSubKeyTree(path,false);}
         CallWatch.Check();
     }

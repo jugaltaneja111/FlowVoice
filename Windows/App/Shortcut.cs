@@ -29,10 +29,27 @@ sealed partial class Program {
     readonly System.Windows.Threading.DispatcherTimer releaseTimer=new(System.Windows.Threading.DispatcherPriority.Input) {
         Interval=TimeSpan.FromMilliseconds(16)
     };
-    void ShortcutPressed(){
-        if(busy || capturing || exiting || releaseTimer.IsEnabled)return;
+    void ShortcutPressed(uint at){
+        if(releaseTimer.IsEnabled){PressedAgain(dictation,at);return;}
+        if(busy || capturing || exiting)return;
         if(mic!=null){Stop(false);return;}
-        Toggle(false,holdMode);
+        Toggle(false,holdMode,pressed:at);
+    }
+    bool DoubleTap=>store.Get("double-tap","yes")=="yes";
+    TapLock taps=new(false,0,0);
+    // What started the recording that is being held. Null for the mouse button.
+    Hotkey? heldBy;
+    // The recording goes on until the next press. Tapped means that it was a single short press, which is not a dictation.
+    bool locked,tapped;string holdHint="";
+    void Holding(){
+        switch(taps.Look(holding(),(uint)Environment.TickCount)){
+            case TapLock.Step.Stop:Stop(false);break;
+            case TapLock.Step.Tap:tapped=true;Stop(true);break;
+        }
+    }
+    void PressedAgain(Hotkey? by,uint at){
+        if(mic==null || stopping || by!=heldBy || !taps.Again(at))return;
+        releaseTimer.Stop();locked=true;Draw();
     }
     sealed class Hotkey(string name,string label,int id,Chord standard){
         internal readonly string Name=name,Label=label;internal readonly int First=id;internal readonly Chord Standard=standard;

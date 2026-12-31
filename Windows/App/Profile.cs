@@ -113,6 +113,8 @@ sealed partial class Program {
         string away=chosen+" (not connected)";
         var pick=Line(sound,"Microphone","",Menu([Microphone.Standard,..names,..there?new string[0]:[away]],chosen==""?Microphone.Standard:there?chosen:away));pick.MaxWidth=330;
         pick.SelectionChanged+=(_,_)=>{if(pick.SelectedItem is string now && now!=away)store.Put("mic",now==Microphone.Standard?"":now);};
+        var mute=Switch(sound,"Mute PC sound while I dictate","Music and videos go quiet, then come back. Not during a call or a meeting recording.",store.Get("quiet","yes")=="yes");
+        mute.Click+=(_,_)=>store.Put("quiet",mute.IsChecked==true?"yes":"no");
         var look=Section("Appearance","System follows your Windows setting.");
         Line(look,"Theme","",Segments(["System","Light","Dark"],theme,name=>{store.Put("appearance",name);Render();}));
     }

@@ -100,6 +100,8 @@ sealed partial class Program {
             var way=Segments(["Hold to talk","Press to toggle"],holdMode?"Hold to talk":"Press to toggle",name=>{
                 holdMode=name=="Hold to talk";store.Put("hotkey-mode",holdMode?"hold":"toggle");Render();});
             way.IsEnabled=mic==null && !busy;Line(keys,"How it works","",way);
+            var twice=Switch(keys,"Double tap to keep recording","In Hold to talk, press the shortcut twice quickly and let go. Press it once to finish. Works for the mouse button too.",DoubleTap);
+            twice.Click+=(_,_)=>store.Put("double-tap",twice.IsChecked==true?"yes":"no");
             var side=Segments(["Off","Back","Forward"],SideButton switch{1=>"Back",2=>"Forward",_=>"Off"},name=>{store.Put("mouse-button",name=="Off"?"":name);input.Side(SideButton);Render();});
             side.IsEnabled=mic==null && !busy;Line(keys,"Mouse side button","Hold it to talk. While this is on, that button no longer goes back or forward in your apps.",side);
             ShortcutEditor(Section("Paste last dictation","Types your latest dictation again, where the cursor is."),pasting);
