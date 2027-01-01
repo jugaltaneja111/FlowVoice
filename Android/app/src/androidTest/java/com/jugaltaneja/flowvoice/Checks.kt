@@ -1,6 +1,7 @@
 package com.jugaltaneja.flowvoice
 
 import android.app.ActivityManager
+import android.content.Intent
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,6 +9,7 @@ import com.jugaltaneja.flowvoice.data.Dictation
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.data.SpokenLanguage
+import com.jugaltaneja.flowvoice.dictation.Microphone
 import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.speech.Wav
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
@@ -46,6 +48,19 @@ class Checks {
         assertTrue(app.library.history.value.any { it.id == item.id && it.text == item.text })
         app.library.deleteWord(word.id); app.library.delete(item.id)
         assertTrue(app.library.dictionary.value.none { it.id == word.id } && app.library.history.value.none { it.id == item.id })
+    }
+
+    /** Records nine seconds at a time, as the app does, for emulator.py to compare with what it played. */
+    @Test fun listen() {
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        Thread.sleep(3_000)
+        for (i in 0 until InstrumentationRegistry.getArguments().getString("times", "1").toInt()) {
+            val microphone = Microphone({}, {}, { say("silence: $it") }, {})
+            microphone.start()
+            say("LISTEN $i")
+            Thread.sleep(9_000)
+            File(app.filesDir, "mic-$i.pcm").writeBytes(microphone.stop())
+        }
     }
 
     /** Downloads each model as the app does and reads real recordings with it. The emulator is slower than most phones. */

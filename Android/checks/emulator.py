@@ -71,18 +71,26 @@ def appear(seconds=12):
         time.sleep(.5)
 def density(): return int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
 
-def speak(clip):
+def speak(clip, rate=16000, both=False, live=False):
     """Plays a recording into the emulator's microphone, with a little quiet around it."""
+    import numpy
     import grpc, emulator_controller_pb2 as e, emulator_controller_pb2_grpc as service
     from google.protobuf import empty_pb2
-    sound = bytes(9600) + open(clip, "rb").read()[44:] + bytes(16000)
-    form = e.AudioFormat(samplingRate=16000, channels=e.AudioFormat.Mono, format=e.AudioFormat.AUD_FMT_S16)
-    packets = (e.AudioPacket(format=form, audio=sound[i:i + 3200]) for i in range(0, len(sound), 3200))
+    quiet = numpy.zeros(8000); voice = numpy.concatenate([quiet, numpy.frombuffer(open(clip, "rb").read()[44:], "<i2"), quiet])
+    voice = numpy.interp(numpy.arange(int(len(voice) * rate / 16000)) * 16000 / rate, numpy.arange(len(voice)), voice).astype("<i2")
+    if both: voice = numpy.repeat(voice, 2)
+    sound, size = voice.tobytes(), rate // 50 * 2 * (1 + both)
+    form = e.AudioFormat(samplingRate=rate, channels=e.AudioFormat.Stereo if both else e.AudioFormat.Mono, format=e.AudioFormat.AUD_FMT_S16, mode=e.AudioFormat.MODE_REAL_TIME if live else e.AudioFormat.MODE_UNSPECIFIED)
+    def packets():
+        start = time.time()
+        for i, at in enumerate(range(0, len(sound), size)):
+            if live: time.sleep(max(0, start + i * .02 - time.time()))
+            yield e.AudioPacket(format=form, audio=sound[at:at + size])
     began = time.time()
     with grpc.insecure_channel("localhost:8554") as channel:
-        try: service.EmulatorControllerStub(channel).injectAudio(packets, timeout=60)
+        try: service.EmulatorControllerStub(channel).injectAudio(packets(), timeout=60)
         except grpc.RpcError as x: log("  could not speak:", x.code(), x.details())
-    time.sleep(max(0, len(sound) / 32000 - (time.time() - began)))
+    time.sleep(max(0, len(sound) / size * .02 - (time.time() - began)))
 
 def dictate(clip, name=None):
     """Taps the button, speaks into the microphone and taps the tick. True unless FlowVoice shows a message."""
@@ -124,10 +132,12 @@ at:[words,secret].map(e=>{let r=e.getBoundingClientRect();return [r.x+r.width/2,
     def log_message(self, *_): pass
 
 def instrumented():
+    adb("uninstall", APP)
     for apk in ("app-debug.apk", "app-debug-androidTest.apk"): log(adb("install", "-r", "-g", f"{apks}/{apk}", wait=180).strip()[-60:])
     sh(f"run-as {APP} mkdir -p files/clips")
     for clip in sorted(glob.glob(f"{clips}/*.wav")):
         adb("push", clip, "/data/local/tmp/clip.wav"); sh(f"cat /data/local/tmp/clip.wav | run-as {APP} sh -c 'cat > files/clips/{os.path.basename(clip)}'")
+    microphone()
     for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept")) + (("speechModels", "both offline models download and write speech"),) * (sh("getprop ro.build.version.sdk").strip() == "34"):
         sh("logcat -c")
         out = sh(f"am instrument -w -e class {APP}.Checks#{test} {APP}.test/androidx.test.runner.AndroidJUnitRunner", 900)
@@ -135,6 +145,25 @@ def instrumented():
             if not line.startswith("-----"): log("  ", line)
         if not check(what, "OK (1 test)" in out, "" if "OK (1 test)" in out else out[-900:]): log(sh("logcat -d -b crash | tail -40"))
     adb("uninstall", f"{APP}.test"); adb("uninstall", APP)
+
+def microphone():
+    """What the app's recorder gets from each way of playing a recording. For finding out why nothing is heard."""
+    import numpy
+    ways = [{}, dict(rate=44100), dict(rate=44100, both=True), dict(live=True), dict(rate=48000, both=True, live=True)]
+    sh("logcat -c"); said_it = threading.Thread(target=lambda: log(sh(f"am instrument -w -e class {APP}.Checks#listen -e times {len(ways)} {APP}.test/androidx.test.runner.AndroidJUnitRunner", 200)[-200:])); said_it.start()
+    source = numpy.frombuffer(open(english, "rb").read()[44:], "<i2").astype(float)
+    for i, way in enumerate(ways):
+        for _ in range(60):
+            if f"LISTEN {i}" in sh("logcat -d -v raw -s FlowVoiceCheck:I"): break
+            time.sleep(.4)
+        speak(english, **way)
+    said_it.join()
+    for i, way in enumerate(ways):
+        raw = subprocess.run(["adb", "exec-out", f"run-as {APP} cat files/mic-{i}.pcm"], capture_output=True, timeout=60).stdout
+        got = numpy.frombuffer(raw[:len(raw) // 2 * 2], "<i2").astype(float)
+        if len(got) < 1000: log("RESULT microphone", way, "nothing", raw[:200]); continue
+        n = len(got) + len(source); match = numpy.abs(numpy.fft.irfft(numpy.fft.rfft(got, n) * numpy.conj(numpy.fft.rfft(source, n)))).max() / (numpy.linalg.norm(got) * numpy.linalg.norm(source) + 1)
+        log(f"RESULT microphone {way}: {len(got)/16000:.1f} s, likeness {match:.2f}, loudness", [int(numpy.sqrt((x ** 2).mean())) for x in numpy.array_split(got, 18)])
 
 def setup():
     log(adb("install", "-r", f"{apks}/app-release.apk", wait=180).strip()[-60:])
@@ -161,7 +190,8 @@ def native(name, start, clip, before=()):
     for pattern in before: press(pattern, 3)
     if not appear(4):
         for node in screen():
-            if "EditText" in node.get("class", "") or node.get("text") == "Text message": tap(*middle(node)); time.sleep(2.5); break
+            if "EditText" in node.get("class", "") or "Text message" in (node.get("text") or "") + (node.get("content-desc") or ""):
+                log("  tapping", node.get("class"), node.get("text"), node.get("bounds")); tap(*middle(node)); time.sleep(2.5); break
     ok = dictate(clip, f"{name}-listening"); time.sleep(1); picture(name)
     text = typed(); score = like(text, clip)
     check(f"dictates into {name}", ok and score >= .6, f"{score:.0%} of the words: {text}")
@@ -191,7 +221,7 @@ def browser():
 
 def afterwards():
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("history")
-    check("dictations are in the history", any("TinyASR" in (n.get("text") or "") for n in screen()))
+    check("dictations are in the history", any(re.search(r"· \d+ words", n.get("text") or "") for n in screen()))
     press("^Dictionary$"); picture("dictionary")
     sh("cmd uimode night yes"); time.sleep(2); press("^Settings$"); picture("settings-dark"); sh("cmd uimode night no")
     log(sh(f"dumpsys meminfo {APP} | grep -E 'TOTAL PSS|TOTAL:' ; dumpsys meminfo {APP}:speech | grep -E 'TOTAL PSS|TOTAL:'"))
@@ -199,10 +229,10 @@ def afterwards():
     check("nothing crashed", APP not in crash, crash[-1500:] if APP in crash else "")
 
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; svc power stayon true; input keyevent 82")
-steps = [instrumented, setup,
+steps = [setup,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
-    lambda: native("Settings search", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
-    browser, afterwards]
+    lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
+    browser, afterwards, instrumented]
 for step in steps:
     try: step()
     except Exception as e: check(getattr(step, "__name__", "step"), False, repr(e))
