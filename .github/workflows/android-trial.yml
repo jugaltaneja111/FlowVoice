@@ -40,7 +40,7 @@ jobs:
       - name: Help the compiler with one long sum
         run: |
           f=Packages/FlowVoiceCore/Sources/FlowVoiceCore/Keyboard/SwipeDecoder.swift
-          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = abs(log(ratio)); score += -5.844 * gap|' $f; grep -n "let ratio" $f
+          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = Float(abs(log(Double(ratio)))); score += -5.844 * gap|' $f; grep -n "let ratio" $f
       - name: Build for phones, as it is
         working-directory: Packages/FlowVoiceCore
         run: set -o pipefail; swift build --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/arm 2>&1 | grep -v warning | tail -40
@@ -96,7 +96,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           f=Packages/FlowVoiceCore/Sources/FlowVoiceCore/Keyboard/SwipeDecoder.swift
-          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = abs(log(ratio)); score += -5.844 * gap|' $f
+          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = Float(abs(log(Double(ratio)))); score += -5.844 * gap|' $f
           cd Packages/FlowVoiceCore
           set -o pipefail
           swift build --build-tests --swift-sdk swift-$SWIFT-RELEASE_android --triple x86_64-unknown-linux-android28 --scratch-path /tmp/x86 2>&1 | grep -v warning | tail -30
@@ -113,34 +113,3 @@ jobs:
           for lib in $(find ~/.swiftpm ~/.config/swiftpm -path '*x86_64*' -name '*.so' 2>/dev/null); do $adb push "$lib" /data/local/tmp/t/ > /dev/null; done
           $adb push $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so /data/local/tmp/t/ | tail -1
           $adb shell 'cd /data/local/tmp/t && export TMPDIR=/data/local/tmp/t HOME=/data/local/tmp/t LD_LIBRARY_PATH=. && for x in *.xctest; do chmod +x $x; ./$x; done' 2>&1 | tail -80
-  speech:
-    strategy:
-      fail-fast: false
-      matrix:
-        set: [english, hindi, hinglish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build TinyASR at a fixed commit
-        run: |
-          git clone --quiet https://github.com/dkaraush/tinyasr /tmp/tinyasr
-          cd /tmp/tinyasr; git checkout --quiet 82df8aaa266baacd80f54f80459028dd24e55b31
-          cargo build --release --features c-api 2>&1 | tail -3
-          gcc -shared -o /tmp/libtinyasr.so -Wl,--whole-archive target/release/libtinyasr.a -Wl,--no-whole-archive -lm -lpthread -ldl
-          ls -l /tmp/libtinyasr.so
-      - name: FlowVoice's own conversion to English letters
-        run: |
-          cd Android/Trial; swift --version; swift build -c release --product letters --scratch-path /tmp/lb 2>&1 | tail -3
-          ln -s "$(swift build -c release --product letters --scratch-path /tmp/lb --show-bin-path)/letters" /tmp/letters
-          echo "GST कल तक भेज देना" | /tmp/letters
-      - name: Compare
-        run: |
-          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet sherpa-onnx==1.13.8 numpy soundfile
-          go="/tmp/env/bin/python -I Android/Trial/compare.py"; set="${{ matrix.set }}"
-          $go clips $set 150
-          $go run tiny-auto $set
-          $go run tiny-hi $set
-          if [ $set = english ]; then $go run tiny-en $set; fi
-          $go run nemotron $set
-          $go score $set
