@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Shows the floating microphone while a keyboard is open and types the result. It asks Android only for two things: when
@@ -36,6 +37,7 @@ class FloatingMicService : AccessibilityService() {
     private var look: Job? = null
     /** This button started the dictation, and not the one inside the app. */
     private var mine = false
+    private var opening: Job? = null
 
     override fun onServiceConnected() {
         running.value = true
@@ -57,17 +59,19 @@ class FloatingMicService : AccessibilityService() {
         look = scope.launch { for (pause in longArrayOf(wait, 400, 1_000)) { delay(pause); update() } }
     }
 
-    private fun update() {
+    private suspend fun update() {
         val view = button ?: return
         val settings = app.settings.value
         val keyboard = keyboardTop()
         view.keyboardTop = keyboard
         val busy = mine && app.dictations.state.value != DictationState.Idle
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val wanted = settings.showButton && (keyboard != null || settings.alwaysShow) && field.isPassword() != true
+        val wanted = settings.showButton && (keyboard != null || settings.alwaysShow) && !inPassword()
         if (locked && busy) app.dictations.cancel()
         view.visible = (wanted || busy || view.hasMessage) && !locked
     }
+
+    private suspend fun inPassword() = withContext(Dispatchers.Default) { field.isPassword() == true }
 
     /** Where the open keyboard begins, or null. */
     private fun keyboardTop(): Int? = runCatching {
@@ -76,8 +80,8 @@ class FloatingMicService : AccessibilityService() {
 
     private fun tap() {
         when (app.dictations.state.value) {
-            DictationState.Idle -> {
-                if (field.isPassword() == true) return
+            DictationState.Idle -> if (opening?.isActive != true) opening = scope.launch {
+                if (inPassword()) return@launch
                 mine = true
                 app.dictations.start(::end)
                 if (app.dictations.state.value is DictationState.Listening) buzz()

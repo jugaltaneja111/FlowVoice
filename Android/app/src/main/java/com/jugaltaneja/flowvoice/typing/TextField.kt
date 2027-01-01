@@ -93,7 +93,19 @@ class TextField(private val service: AccessibilityService) {
     @RequiresApi(33)
     private fun editor(): EditorInfo? = service.inputMethod?.takeIf { it.currentInputStarted }?.currentInputEditorInfo?.takeIf { it.inputType != InputType.TYPE_NULL }
 
-    private fun focused(): AccessibilityNodeInfo? = runCatching { service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable }
+    private fun focused(): AccessibilityNodeInfo? = runCatching {
+        val found = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (found?.isEditable == true) return found
+        // A browser may name only the page, or nothing. The field is then looked for, without reading any text.
+        val queue = ArrayDeque(listOfNotNull(found ?: service.rootInActiveWindow))
+        var left = 1_500
+        while (queue.isNotEmpty() && left-- > 0) {
+            val node = queue.removeFirst()
+            if (node.isFocused && node.isEditable) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
+        null
+    }.getOrNull()
 
     private fun insideWeb(node: AccessibilityNodeInfo): Boolean {
         var at: AccessibilityNodeInfo? = node

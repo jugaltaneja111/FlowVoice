@@ -67,13 +67,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: for-the-emulator, path: /tmp/apks }
-      - name: A microphone that plays recordings
+      - name: Recordings to speak
         run: |
-          sudo apt-get -qq update; sudo apt-get -qq install -y pulseaudio pulseaudio-utils > /dev/null
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=speaker; pactl load-module module-null-sink sink_name=voice
-          pactl set-default-sink speaker; pactl set-default-source voice.monitor
-          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools
           /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
       - name: Start the emulator
         run: |
@@ -82,8 +78,10 @@ jobs:
           tools=$ANDROID_HOME/cmdline-tools/latest/bin; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
           (yes || true) | $tools/sdkmanager emulator platform-tools "$image" > /dev/null
+          mkdir -p /tmp/rpc; cp "$(find $ANDROID_HOME/emulator -name emulator_controller.proto | head -1)" /tmp/rpc/
+          /tmp/env/bin/python -m grpc_tools.protoc -I /tmp/rpc --python_out=/tmp/rpc --grpc_python_out=/tmp/rpc emulator_controller.proto
           echo no | $tools/avdmanager create avd -n phone -k "$image" -d pixel_6 > /dev/null
-          QEMU_AUDIO_DRV=pa nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 -allow-host-audio > /tmp/emulator.log 2>&1 &
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 -no-audio -grpc 8554 > /tmp/emulator.log 2>&1 &
           for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
           tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
       - name: Use the app

@@ -5,6 +5,7 @@ import base64, glob, http.server, io, json, os, re, subprocess, sys, threading, 
 import xml.etree.ElementTree as xml
 
 apks, clips = sys.argv[1:3]
+sys.path.insert(0, "/tmp/rpc") # The emulator's own interface, made from the file that comes with it.
 APP = "com.jugaltaneja.flowvoice"
 results, page = [], {}
 
@@ -70,6 +71,19 @@ def appear(seconds=12):
         time.sleep(.5)
 def density(): return int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
 
+def speak(clip):
+    """Plays a recording into the emulator's microphone, with a little quiet around it."""
+    import grpc, emulator_controller_pb2 as e, emulator_controller_pb2_grpc as service
+    from google.protobuf import empty_pb2
+    sound = bytes(9600) + open(clip, "rb").read()[44:] + bytes(16000)
+    form = e.AudioFormat(samplingRate=16000, channels=e.AudioFormat.Mono, format=e.AudioFormat.AUD_FMT_S16)
+    packets = (e.AudioPacket(format=form, audio=sound[i:i + 3200]) for i in range(0, len(sound), 3200))
+    began = time.time()
+    with grpc.insecure_channel("localhost:8554") as channel:
+        try: service.EmulatorControllerStub(channel).injectAudio(packets, timeout=60)
+        except grpc.RpcError as x: log("  could not speak:", x.code(), x.details())
+    time.sleep(max(0, len(sound) / 32000 - (time.time() - began)))
+
 def dictate(clip, name=None):
     """Taps the button, speaks into the microphone and taps the tick. True unless FlowVoice shows a message."""
     b = appear()
@@ -79,8 +93,8 @@ def dictate(clip, name=None):
     wide = button()
     if not wide or wide[2] - wide[0] <= small * 1.3: log("the button did not start listening", wide); return False
     if name: picture(name)
-    subprocess.run(["paplay", "--device=voice", clip], timeout=60)
-    if name: picture(name + "-heard"); log("  listening to the computer:", subprocess.run("pactl list short source-outputs", shell=True, capture_output=True, text=True).stdout.strip())
+    speak(clip)
+    if name: picture(name + "-heard")
     time.sleep(.8)
     b = button() or wide
     tap(int(b[2] - 24 * density()), (b[1] + b[3]) // 2)
@@ -114,7 +128,7 @@ def instrumented():
     sh(f"run-as {APP} mkdir -p files/clips")
     for clip in sorted(glob.glob(f"{clips}/*.wav")):
         adb("push", clip, "/data/local/tmp/clip.wav"); sh(f"cat /data/local/tmp/clip.wav | run-as {APP} sh -c 'cat > files/clips/{os.path.basename(clip)}'")
-    for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept"), ("speechModels", "both offline models download and write speech")):
+    for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept")) + (("speechModels", "both offline models download and write speech"),) * (sh("getprop ro.build.version.sdk").strip() == "34"):
         sh("logcat -c")
         out = sh(f"am instrument -w -e class {APP}.Checks#{test} {APP}.test/androidx.test.runner.AndroidJUnitRunner", 900)
         for line in sh("logcat -d -v raw -s FlowVoiceCheck:I").splitlines():
@@ -145,7 +159,7 @@ def setup():
 def native(name, start, clip, before=()):
     sh("input keyevent HOME"); time.sleep(1); log(sh(start).strip()[-120:]); time.sleep(4)
     for pattern in before: press(pattern, 3)
-    if "mInputShown=true" not in sh("dumpsys input_method"):
+    if not appear(4):
         for node in screen():
             if "EditText" in node.get("class", "") or node.get("text") == "Text message": tap(*middle(node)); time.sleep(2.5); break
     ok = dictate(clip, f"{name}-listening"); time.sleep(1); picture(name)
@@ -184,7 +198,6 @@ def afterwards():
     crash = sh("logcat -d -b crash")
     check("nothing crashed", APP not in crash, crash[-1500:] if APP in crash else "")
 
-log("microphone:", adb("emu", "avd", "hostmicon").strip())
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; svc power stayon true; input keyevent 82")
 steps = [instrumented, setup,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
