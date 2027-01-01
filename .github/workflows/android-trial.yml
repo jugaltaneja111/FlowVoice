@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        set: [english, hindi, hinglish]
+        set: [hindi, hinglish]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -34,5 +34,5 @@ jobs:
           go="/tmp/env/bin/python -I Android/Trial/compare.py"; set="${{ matrix.set }}"
           $go clips $set 150
           $go run tiny-auto $set; curl -s https://huggingface.co/api/models/TelegramMessenger/TinyASR | python3 -c "import json,sys; print('RESULT revision', json.load(sys.stdin)['sha'])"
-          $go run nemotron $set; $go run nemotron-known $set
+          $go run tiny-auto-padded $set
           $go score $set

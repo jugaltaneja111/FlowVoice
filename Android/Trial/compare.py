@@ -66,7 +66,7 @@ def nemotron(known=False):
         return once(audio, "hi-IN") if re.search(r"[\u0600-\u06ff]", text) else text
     return run, time.time() - began
 
-def tiny(mode):
+def tiny(mode, padded=False):
     lib = ctypes.CDLL("/tmp/libtinyasr.so")
     for name, kind in (("tinyasr_load_file", ctypes.c_void_p), ("tinyasr_file_new", ctypes.c_void_p), ("tinyasr_file_next", ctypes.c_char_p), ("tinylid_load", ctypes.c_void_p)):
         getattr(lib, name).restype = kind
@@ -95,6 +95,7 @@ def tiny(mode):
         got = lib.tinylid_detect(lid, audio.ctypes.data_as(ctypes.c_void_p), ctypes.c_size_t(len(audio)), b"en,hi", out, ctypes.c_size_t(32), ctypes.byref(p))
         return (out.value.decode() if got == 1 else "none", p.value)
     def run(audio, truth):
+        if padded: audio = np.concatenate([np.zeros(8000, "float32"), audio, np.zeros(8000, "float32")])
         audio = np.ascontiguousarray(audio, dtype="float32")
         code = mode if mode in ("hi", "en") else truth
         if lid:
@@ -114,7 +115,7 @@ def tiny(mode):
 
 def run(engine, name):
     said = json.load(open(f"{root}/{name}/said.json"))
-    call, load = nemotron(engine == "nemotron-known") if engine.startswith("nemotron") else tiny(engine.split("-")[1])
+    call, load = nemotron(engine == "nemotron-known") if engine.startswith("nemotron") else tiny(engine.split("-")[1], engine.endswith("padded"))
     base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     heard, sound, spent = [], 0, 0
     truth = {"english": "en", "hindi": "hi", "hinglish": "hi"}[name]
