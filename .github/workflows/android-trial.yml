@@ -51,7 +51,7 @@ jobs:
           strip=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
           for kind in static dynamic; do
             extra=""; [ $kind = static ] && extra=--static-swift-stdlib
-            swift build -c release $extra --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/size-$kind 2>&1 | tail -15
+            swift build --product Bridge -c release $extra --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/size-$kind 2>&1 | tail -15 | cut -c1-300 || echo "RESULT $kind did not build"
             so=$(find /tmp/size-$kind -name 'libBridge.so' | head -1)
             [ -n "$so" ] || continue
             cp "$so" /tmp/$kind.so; $strip /tmp/$kind.so
