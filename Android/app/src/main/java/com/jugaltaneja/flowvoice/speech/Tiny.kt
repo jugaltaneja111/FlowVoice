@@ -38,9 +38,14 @@ class Tiny(private val files: Map<String, File>) : Recognizer {
         private val done = StringBuilder()
         private val pauses = Pauses()
         private var last = "hi"
+        private var missed = false
 
         override fun feed(pcm: ByteArray) { phrase.write(pcm); if (pauses.ended(pcm)) next() }
-        override fun finish(): String { next(); return done.toString().trim() }
+        override fun finish(): String {
+            next()
+            if (done.isEmpty() && missed) throw Problem("TinyASR heard you but could not write it")
+            return done.toString().trim()
+        }
         override fun close() = Unit
 
         private fun next() {
@@ -49,6 +54,15 @@ class Tiny(private val files: Map<String, File>) : Recognizer {
             if (pcm.isEmpty()) return
             val language = fixed.ifEmpty { detect(pcm) ?: return }
             last = language
+            if (write(pcm, language)) return
+            // Now and then it skips a phrase that has speech in it. Quiet on both sides usually brings the words back.
+            val quiet = FloatArray(Wav.RATE / 2)
+            if (pcm.size > 2 * Wav.RATE && !write(quiet + pcm + quiet, language) && detect(pcm) != null) missed = true
+        }
+
+        /** False when there were no words. */
+        private fun write(pcm: FloatArray, language: String): Boolean {
+            val before = done.length
             val file = TinyNative.open(model(language), language, words)
             try {
                 TinyNative.push(file, pcm)
@@ -62,6 +76,7 @@ class Tiny(private val files: Map<String, File>) : Recognizer {
                     }
                 }
             } finally { TinyNative.close(file) }
+            return done.length > before
         }
 
         /** Null when nobody spoke. The Hindi model also writes English, and the English one cannot write Hindi, so English has to be clear. */
