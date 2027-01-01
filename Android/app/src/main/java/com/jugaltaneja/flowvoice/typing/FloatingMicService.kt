@@ -51,20 +51,22 @@ class FloatingMicService : AccessibilityService() {
     override fun onInterrupt() = Unit
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); button?.place(); refresh(150) }
 
+    /** Looks again a little later, because web pages tell Android what kind of field was tapped only after a moment. */
     private fun refresh(wait: Long) {
         look?.cancel()
-        look = scope.launch {
-            delay(wait)
-            val view = button ?: return@launch
-            val settings = app.settings.value
-            val keyboard = keyboardTop()
-            view.keyboardTop = keyboard
-            val busy = mine && app.dictations.state.value != DictationState.Idle
-            val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-            val wanted = settings.showButton && !locked && (keyboard != null || settings.alwaysShow) && field.isPassword() != true
-            if (locked && busy) app.dictations.cancel()
-            view.visible = (wanted || busy || view.hasMessage) && !locked
-        }
+        look = scope.launch { for (pause in longArrayOf(wait, 400, 1_000)) { delay(pause); update() } }
+    }
+
+    private fun update() {
+        val view = button ?: return
+        val settings = app.settings.value
+        val keyboard = keyboardTop()
+        view.keyboardTop = keyboard
+        val busy = mine && app.dictations.state.value != DictationState.Idle
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val wanted = settings.showButton && (keyboard != null || settings.alwaysShow) && field.isPassword() != true
+        if (locked && busy) app.dictations.cancel()
+        view.visible = (wanted || busy || view.hasMessage) && !locked
     }
 
     /** Where the open keyboard begins, or null. */

@@ -64,9 +64,9 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(edges.page()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Heading("Speech")
         Card {
-            EngineRow(app, Engine.Tiny, "Small and quick. Works offline. Picks English or Hindi for each dictation.")
+            EngineRow(app, Engine.Tiny, "Recommended. Small, quick and offline. In Hinglish it keeps English words in English letters.")
             HorizontalDivider()
-            EngineRow(app, Engine.Nemotron, "Works offline. Needs a phone with 6 GB of memory or more.")
+            EngineRow(app, Engine.Nemotron, "Also offline, but larger and slower. Needs a phone with 6 GB of memory or more.")
             HorizontalDivider()
             EngineRow(app, Engine.ElevenLabs, "Online, with your own key. Your recording goes to ElevenLabs.")
             if (s.engine == Engine.ElevenLabs) {

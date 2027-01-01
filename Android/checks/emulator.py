@@ -60,7 +60,7 @@ def button():
     at = text.find("FlowVoice button}:")
     if at < 0: return None
     part = text[at:at + 6000]; part = part[:part.find("\n  Window #")] if "\n  Window #" in part else part
-    m = re.search(r"\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
+    m = re.search(r"\bm?[fF]rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", part)
     return tuple(map(int, m.groups())) if m else None
 def appear(seconds=12):
     end = time.time() + seconds
@@ -79,12 +79,16 @@ def dictate(clip, name=None):
     wide = button()
     if not wide or wide[2] - wide[0] <= small * 1.3: log("the button did not start listening", wide); return False
     if name: picture(name)
-    subprocess.run(["paplay", "--device=voice", clip], timeout=60); time.sleep(.8)
+    said_something = False
+    subprocess.run(["paplay", "--device=voice", clip], timeout=60)
+    if name: picture(name + "-heard"); log("  listening to the computer:", subprocess.run("pactl list short source-outputs", shell=True, capture_output=True, text=True).stdout.strip())
+    time.sleep(.8)
     b = button() or wide
     tap(int(b[2] - 24 * density()), (b[1] + b[3]) // 2)
-    for _ in range(60):
+    for i in range(60):
         time.sleep(1); b = button()
-        if not b or b[2] - b[0] <= small * 1.1: time.sleep(1); return True
+        if not b or b[2] - b[0] <= small * 1.1: time.sleep(1); return not said_something
+        if i > 2 and b[2] - b[0] > small * 1.6 and not said_something: said_something = True; picture("message")
     return False
 
 said = json.load(open(f"{clips}/said.json"))
@@ -120,7 +124,7 @@ def instrumented():
     adb("uninstall", f"{APP}.test"); adb("uninstall", APP)
 
 def setup():
-    log(adb("install", "-r", f"{apks}/app.apk", wait=180).strip()[-60:])
+    log(adb("install", "-r", f"{apks}/app-release.apk", wait=180).strip()[-60:])
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("first-start")
     press("^Allow$"); ok = press("(?i)while using the app|only this time|^allow$")
     check("the microphone permission is asked for", ok and "granted=true" in sh(f"dumpsys package {APP} | grep RECORD_AUDIO"))
@@ -144,7 +148,7 @@ def native(name, start, clip, before=()):
     for pattern in before: press(pattern, 3)
     if "mInputShown=true" not in sh("dumpsys input_method"):
         for node in screen():
-            if "EditText" in node.get("class", ""): tap(*middle(node)); time.sleep(2); break
+            if "EditText" in node.get("class", "") or node.get("text") == "Text message": tap(*middle(node)); time.sleep(2.5); break
     ok = dictate(clip, f"{name}-listening"); time.sleep(1); picture(name)
     text = typed(); score = like(text, clip)
     check(f"dictates into {name}", ok and score >= .6, f"{score:.0%} of the words: {text}")
@@ -152,7 +156,7 @@ def native(name, start, clip, before=()):
 def browser():
     threading.Thread(target=http.server.ThreadingHTTPServer(("", 8123), Page).serve_forever, daemon=True).start()
     sh("am set-debug-app --persistent com.android.chrome; echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line")
-    sh("am start -a android.intent.action.VIEW -d http://10.0.2.2:8123/ com.android.chrome"); time.sleep(8)
+    sh("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS"); sh("am start -a android.intent.action.VIEW -d http://10.0.2.2:8123/ com.android.chrome"); time.sleep(8)
     for pattern in ("(?i)use without an account|no thanks|accept|got it|continue", "(?i)no thanks|got it|not now"):
         if page: break
         press(pattern, 2)
@@ -160,6 +164,7 @@ def browser():
         if page: break
         time.sleep(1)
     if not check("the test page opens in Chrome", page): picture("chrome"); return
+    press("(?i)^no thanks$", 1)
     def into(which):
         node = [n for n in screen() if "EditText" in n.get("class", "") and (n.get("password") == "true") == (which == "secret") and "8123" not in (n.get("text") or "")]
         if node: tap(*middle(node[0])); time.sleep(2.5)
@@ -169,7 +174,7 @@ def browser():
     ok = dictate(hindi); time.sleep(1.5); both = page.get("words", "")
     check("adds Hindi after it, with a space", ok and both.startswith(first) and like(both[len(first):], hindi) >= .5 and both[len(first):len(first) + 1].isspace(), both)
     on = into("secret"); time.sleep(1); picture("password")
-    check("no button in a password field", on and button() is None and not page.get("secret"), (page.get("on"), button()))
+    check("no button in a password field", on and "FlowVoice button}:" not in sh("dumpsys window windows") and not page.get("secret"), (page.get("on"), button()))
 
 def afterwards():
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("history")
@@ -180,10 +185,11 @@ def afterwards():
     crash = sh("logcat -d -b crash")
     check("nothing crashed", APP not in crash, crash[-1500:] if APP in crash else "")
 
+log("microphone:", adb("emu", "avd", "hostmicon").strip())
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; svc power stayon true; input keyevent 82")
 steps = [instrumented, setup,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
-    lambda: native("Contacts", "am start -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact", hindi, ("(?i)^(cancel|skip|not now|device)$", "(?i)^first name$")),
+    lambda: native("Settings search", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
     browser, afterwards]
 for step in steps:
     try: step()
