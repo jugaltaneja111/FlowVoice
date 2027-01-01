@@ -1,0 +1,35 @@
+# FlowVoice for Android
+
+Dictation in any app: a floating microphone appears over whichever keyboard is open, and FlowVoice types what was said, tidied. Version 0.1 has dictation, cleanup, a dictionary and history. Sign-in, sync and meeting notes are not in it yet. It needs Android 11 or later on a 64-bit phone.
+
+## Speech and cleanup
+
+| Engine | Where | Download |
+| --- | --- | --- |
+| TinyASR | On the phone | about 71 MB |
+| Nemotron 3.5 | On the phone | about 680 MB, and about 1 GB of memory while it listens |
+| ElevenLabs Scribe | ElevenLabs, with your own key | none |
+
+Recordings leave the phone only for ElevenLabs, and only when it is chosen. Cleanup uses rules on the phone. OpenAI or Groq can be chosen in Settings with your own key, and then get the text, never the recording.
+
+## The accessibility permission
+
+Android lets an app type into other apps only with this permission. FlowVoice uses it to see when a keyboard is open, to check that the field is not a password field, to read the text just before the cursor for spacing, and to type. Nothing from the screen is saved or sent. The app says so before it opens Android's settings.
+
+## Code
+
+- `app/src/main/java/.../text` is the iPhone app's cleanup, written again in Kotlin. The shared Swift code builds for Android, but it would add about 22 MB to the app. `Cases` writes down what the Swift code answers, and the checks compare every answer, so a change on one side alone makes them fail.
+- `speech` holds the engines. The offline ones run in their own process, which ends after three quiet minutes to give the memory back.
+- `typing` holds the floating button and the text field it types into. `dictation` records and runs a dictation. `data` holds settings, keys, history and the dictionary. `ui` holds the screens.
+- `get-tinyasr.sh` builds TinyASR from a fixed commit. `checks` uses the app in an emulator.
+
+## Build
+
+`.github/workflows/android.yml` builds the APK, checks it in emulators and attaches it to the run. It publishes nothing. To build on a computer with the Android SDK, NDK and Rust:
+
+```
+ANDROID_NDK_HOME=... ./get-tinyasr.sh arm64-v8a
+./gradlew :app:assembleRelease
+```
+
+Without a signing key the build is signed with a throwaway test key, which differs from computer to computer, so Android asks to remove the old version before it installs the next one. For a lasting key set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` in the build environment. Never add the key to the repository.

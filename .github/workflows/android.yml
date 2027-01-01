@@ -26,6 +26,7 @@ jobs:
           swift build -c release --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -3
           "$(swift build -c release --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
           wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
+          echo "ANSWERS $(gzip -9c Android/app/src/androidTest/assets/answers.jsonl | base64 -w0)"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: Build TinyASR
@@ -54,3 +55,37 @@ jobs:
         with: { name: FlowVoice-Android-test, path: /tmp/phone/*.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: for-the-emulator, path: /tmp/emulator/*.apk, if-no-files-found: error, retention-days: 1 }
+  # Real dictations in an emulator: Android 11 (the oldest supported), 14 and 16.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: for-the-emulator, path: /tmp/apks }
+      - name: A microphone that plays recordings
+        run: |
+          sudo apt-get -qq update; sudo apt-get -qq install -y pulseaudio pulseaudio-utils > /dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=speaker; pactl load-module module-null-sink sink_name=voice
+          pactl set-default-sink speaker; pactl set-default-source voice.monitor
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow
+          /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) | $tools/sdkmanager emulator platform-tools "$image" > /dev/null
+          echo no | $tools/avdmanager create avd -n phone -k "$image" -d pixel_6 > /dev/null
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 -allow-host-audio > /tmp/emulator.log 2>&1 &
+          for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+      - name: Use the app
+        run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings
