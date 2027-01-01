@@ -1,0 +1,39 @@
+name: Android quick check
+# For a moment only: the emulator checks with the APKs of an earlier run.
+on:
+  push:
+    branches: [claude/android-app]
+    paths: [.github/workflows/android-quick.yml, Android/checks/**]
+permissions: { contents: read, actions: read }
+jobs:
+  # Real dictations in an emulator: Android 11 (the oldest supported), 14 and 16.
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: for-the-emulator, path: /tmp/apks, run-id: 53194251295, github-token: "${{ github.token }}" }
+      - name: Recordings to speak
+        run: |
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools
+          /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) | $tools/sdkmanager emulator platform-tools "$image" > /dev/null
+          mkdir -p /tmp/rpc; cp "$(find $ANDROID_HOME/emulator -name emulator_controller.proto | head -1)" /tmp/rpc/
+          /tmp/env/bin/python -m grpc_tools.protoc -I /tmp/rpc --python_out=/tmp/rpc --grpc_python_out=/tmp/rpc emulator_controller.proto
+          echo no | $tools/avdmanager create avd -n phone -k "$image" -d pixel_6 > /dev/null
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 -no-audio -grpc 8554 > /tmp/emulator.log 2>&1 &
+          for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+      - name: Use the app
+        run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings
