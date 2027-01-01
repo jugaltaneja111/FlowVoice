@@ -47,7 +47,7 @@ def clips(name, count):
     json.dump(said, open(f"{root}/{name}/said.json", "w"))
     print(name, len(said), "clips")
 
-def nemotron():
+def nemotron(known=False):
     import sherpa_onnx
     repo = "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11/resolve/cba1c96ca5ef0e8393b50584ae153a79145dc492/"
     os.makedirs("/tmp/model", exist_ok=True)
@@ -60,7 +60,8 @@ def nemotron():
         s.accept_waveform(16000, np.concatenate([np.zeros(8000, "float32"), audio, np.zeros(32000, "float32")])); s.input_finished()
         while engine.is_ready(s): engine.decode_stream(s)
         return engine.get_result(s)
-    def run(audio, _):
+    def run(audio, truth):
+        if known: return once(audio, {"en": "en-US", "hi": "hi-IN"}[truth])
         text = once(audio, "auto")
         return once(audio, "hi-IN") if re.search(r"[\u0600-\u06ff]", text) else text
     return run, time.time() - began
@@ -113,7 +114,7 @@ def tiny(mode):
 
 def run(engine, name):
     said = json.load(open(f"{root}/{name}/said.json"))
-    call, load = nemotron() if engine == "nemotron" else tiny(engine.split("-")[1])
+    call, load = nemotron(engine == "nemotron-known") if engine.startswith("nemotron") else tiny(engine.split("-")[1])
     base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     heard, sound, spent = [], 0, 0
     truth = {"english": "en", "hindi": "hi", "hinglish": "hi"}[name]
@@ -151,6 +152,12 @@ def score(name):
                 for w in re.findall(r"[a-z]{3,}", s.lower()): total += 1; kept += w in h; after += w in l
             line += f"; of {total} English words, {100*kept/total:.0f}% came out in English letters, {100*after/total:.0f}% after FlowVoice's own conversion"
         print(line)
+    # Engines write numbers as words or digits, so also score only the sentences where nobody used one.
+    number = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|first|second|third|percent)\b|[\u0966-\u096f]|(?<![\u0900-\u097f])(?:दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|बीस|सौ|हज़ार|हजार|लाख|प्रतिशत)(?![\u0900-\u097f])", re.I)
+    plain = [i for i in range(len(said)) if not any(number.search(x[i]) for x in [said, *answers.values()])]
+    for engine, heard in answers.items():
+        rate = lambda a, b: 100 * sum(wrong(tokens(a[i]), tokens(b[i])) for i in plain) / sum(len(tokens(a[i])) for i in plain)
+        print(f"RESULT {name} {engine}, {len(plain)} sentences without numbers: wrong words {rate(said, heard):.1f} in 100; in English letters {rate(latin_said, letters(heard)):.1f}; empty answers {sum(not x.strip() for x in heard)}")
     for i in range(0, len(said), max(1, len(said) // 8)):
         print(f"\n{i} said      {said[i]}")
         for engine, heard in answers.items(): print(f"   {engine:12} {heard[i]}")
