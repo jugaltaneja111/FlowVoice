@@ -227,6 +227,7 @@ def browser():
 
 def afterwards():
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("history")
+    sh("input swipe 540 1600 540 500 400"); time.sleep(1) # Looking at the screen brings the set-up card back, which pushes the history down.
     check("dictations are in the history", any(re.search(r"· \d+ words", n.get("text") or "") for n in screen()))
     press("^Dictionary$"); picture("dictionary")
     sh("cmd uimode night yes"); time.sleep(2); press("^Settings$"); picture("settings-dark"); sh("cmd uimode night no")
