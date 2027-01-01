@@ -6,5 +6,5 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "Bridge", type: .dynamic, targets: ["Bridge"])],
     dependencies: [.package(path: "../../Packages/FlowVoiceCore")],
-    targets: [.target(name: "Bridge", dependencies: ["FlowVoiceCore"], swiftSettings: [.swiftLanguageMode(.v5)])]
+    targets: [.executableTarget(name: "letters", dependencies: ["FlowVoiceCore"]), .target(name: "Bridge", dependencies: ["FlowVoiceCore"], swiftSettings: [.swiftLanguageMode(.v5)])]
 )
