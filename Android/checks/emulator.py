@@ -95,6 +95,13 @@ def speak(clip, rate=0, both=False, live=False):
     time.sleep(max(0, len(sound) / size * .02 - (time.time() - began)))
 
 def dictate(clip, name=None):
+    """Newer emulators now and then give a recorder no sound at all, so a dictation that heard nothing is tried again."""
+    for again in range(3 if level > 34 else 1):
+        if once(clip, name): return True
+        log("  nothing was written, try", again + 1); time.sleep(3)
+    return False
+
+def once(clip, name):
     """Taps the button, speaks into the microphone and taps the tick. True unless FlowVoice shows a message."""
     b = appear()
     if not b: return False
@@ -105,7 +112,7 @@ def dictate(clip, name=None):
     if name: picture(name)
     speak(clip)
     if name: picture(name + "-heard")
-    time.sleep(.8)
+    time.sleep(4 if level > 34 else .8) # The sound can lag behind.
     b = button() or wide
     tap(int(b[2] - 24 * density()), (b[1] + b[3]) // 2)
     # While it writes, the button is as small as before, so give it the time it needs. A wide button now is a message.
