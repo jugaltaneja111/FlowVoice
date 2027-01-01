@@ -1,0 +1,56 @@
+name: Android
+# Builds and checks the Android app. It publishes nothing: the APK is a file attached to the run.
+on:
+  push:
+    branches: [claude/android-app]
+    paths: [Android/**, '!Android/Trial/**', Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+  pull_request:
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ANDROID_NDK_VERSION: 28.2.13676358
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the iPhone app's cleanup answers
+        run: |
+          mkdir -p Android/app/src/androidTest/assets
+          swift build -c release --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -3
+          "$(swift build -c release --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
+          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Build TinyASR
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          [ -d "$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          ANDROID_NDK_HOME="$ndk" Android/get-tinyasr.sh arm64-v8a x86_64
+      - name: Build the app
+        working-directory: Android
+        run: |
+          ./gradlew --no-daemon -q :app:assembleRelease :app:lintRelease
+          mkdir -p /tmp/phone /tmp/emulator
+          cp app/build/outputs/apk/release/app-release.apk /tmp/phone/FlowVoice-Android-test.apk
+          ./gradlew --no-daemon -q -Pabis=x86_64 :app:assembleRelease :app:assembleDebug :app:assembleDebugAndroidTest
+          cp app/build/outputs/apk/release/app-release.apk /tmp/emulator/app.apk
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk /tmp/emulator/
+          ls -l /tmp/phone /tmp/emulator
+      - name: What is in the APK
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/aapt2" dump badging /tmp/phone/FlowVoice-Android-test.apk | grep -E "^package|sdkVersion|targetSdk|uses-permission|native-code"
+          "$tools/apksigner" verify --print-certs /tmp/phone/FlowVoice-Android-test.apk | head -3
+          "$tools/zipalign" -c -P 16 4 /tmp/phone/FlowVoice-Android-test.apk && echo "Ready for phones with 16 KB memory pages"
+          unzip -lv /tmp/phone/FlowVoice-Android-test.apk | sort -k3 -n -r | head -12
+      - uses: actions/upload-artifact@v4
+        with: { name: FlowVoice-Android-test, path: /tmp/phone/*.apk, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: for-the-emulator, path: /tmp/emulator/*.apk, if-no-files-found: error, retention-days: 1 }

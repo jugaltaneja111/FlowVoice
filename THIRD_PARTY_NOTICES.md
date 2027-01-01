@@ -68,6 +68,12 @@ The Windows installer includes two models that tell voices apart:
 - [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0), converted by [sherpa-onnx](https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0). MIT License. Copyright (c) 2022 CNRS. The licence text is the MIT text above.
 - [CAM++ from 3D-Speaker](https://github.com/modelscope/3D-Speaker), converted by [sherpa-onnx](https://huggingface.co/csukuangfj/speaker-embedding-models). [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
+## Android
+
+The Android app includes [TinyASR](https://github.com/dkaraush/tinyasr) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 1.13.8, both under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), and [ONNX Runtime](https://github.com/microsoft/onnxruntime) under the MIT License, Copyright (c) Microsoft Corporation. Kotlin, AndroidX and Jetpack Compose are under the Apache License 2.0.
+
+Offline speech models are downloaded only when they are chosen: TinyASR's (Apache License 2.0, trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3), CC BY 3.0), [Silero VAD](https://github.com/snakers4/silero-vad) (MIT License, Copyright (c) 2020-present Silero Team) and NVIDIA Nemotron 3.5 under OpenMDW 1.1. The full texts are in the app under Settings, Licences.
+
 ## Emoji names and order
 
 The iPhone keyboard includes emoji data and English CLDR annotations from [Unicode](https://www.unicode.org).

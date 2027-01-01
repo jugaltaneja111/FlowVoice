@@ -1,0 +1,139 @@
+package com.jugaltaneja.flowvoice.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings as Android
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.data.Engine
+import com.jugaltaneja.flowvoice.data.Secrets
+import com.jugaltaneja.flowvoice.speech.ModelState
+import com.jugaltaneja.flowvoice.typing.FloatingMicService
+
+private enum class Page(val title: String, val icon: ImageVector) {
+    Dictation("Dictation", Icons.Outlined.Mic), Dictionary("Dictionary", Icons.AutoMirrored.Outlined.MenuBook), Settings("Settings", Icons.Outlined.Settings)
+}
+
+@Composable
+fun Root(app: FlowVoice) = Look {
+    var page by rememberSaveable { mutableStateOf(Page.Dictation) }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                for (p in Page.entries) NavigationBarItem(page == p, { page = p }, { Icon(p.icon, null) }, label = { Text(p.title) })
+            }
+        },
+    ) { edges ->
+        when (page) {
+            Page.Dictation -> DictationPage(app, edges) { page = Page.Settings }
+            Page.Dictionary -> DictionaryPage(app, edges)
+            Page.Settings -> SettingsPage(app, edges)
+        }
+    }
+}
+
+fun PaddingValues.page() = PaddingValues(start = 16.dp, end = 16.dp, top = calculateTopPadding() + 8.dp, bottom = calculateBottomPadding() + 24.dp)
+
+/** What is left to set up, in order. Nothing is shown once it is all done. */
+@Composable
+fun SetupCard(app: FlowVoice, openSettings: () -> Unit) {
+    val context = LocalContext.current
+    var looks by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
+    val microphone = remember(looks) { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    val settings by app.settings.flow.collectAsStateWithLifecycle()
+    val engine = settings.engine
+    val model = if (engine != null && engine != Engine.ElevenLabs) app.models.state(engine).collectAsStateWithLifecycle().value else null
+    val speech = if (engine == Engine.ElevenLabs) remember(looks) { app.secrets.get(Secrets.Name.ElevenLabs).isNotEmpty() } else model == ModelState.Ready
+    val button by FloatingMicService.isOn.collectAsStateWithLifecycle()
+    if (microphone && speech && button) return
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked = true; looks++ }
+    var explain by rememberSaveable { mutableStateOf(false) }
+
+    Card {
+        Text("Set up FlowVoice", style = MaterialTheme.typography.titleMedium)
+        Step("Allow the microphone", microphone) {
+            // After two refusals Android stops asking, and only its own settings page helps.
+            Button({ if (asked) context.startActivity(appInfo(context.packageName)) else ask.launch(Manifest.permission.RECORD_AUDIO) }) { Text(if (asked) "Open Android settings" else "Allow") }
+        }
+        Step("Choose a speech engine", speech) {
+            Note(if (model is ModelState.Downloading) "Downloading ${engine?.title}… ${(model.share * 100).toInt()}%" else "Offline on this phone, or ElevenLabs with your own key.")
+            Button(openSettings) { Text("Choose") }
+        }
+        Step("Turn on the floating microphone", button) { Button({ explain = true }) { Text("Continue") } }
+    }
+    if (explain) ButtonPermission(app) { explain = false }
+}
+
+@Composable
+private fun Step(title: String, done: Boolean, todo: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+    Icon(if (done) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked, if (done) "Done" else "To do", tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Text(title); if (!done) todo() }
+}
+
+private fun appInfo(name: String) = Intent(Android.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", name, null))
+
+/** Says what the accessibility permission is for before Android asks for it. */
+@Composable
+fun ButtonPermission(app: FlowVoice, close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("The floating microphone") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("To type into your other apps, FlowVoice needs Android's accessibility permission. Android describes it as full control of the screen, so here is all that FlowVoice does with it:")
+                Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words")
+                Text("FlowVoice does not save or send anything from your screen. You can turn this off at any time in the same place.")
+                Note("In the next screen, tap FlowVoice button (on some phones it is under Installed apps or Downloaded apps) and switch it on.")
+                Note("If Android says it is a restricted setting: open App info below, tap ⋮ at the top right, tap Allow restricted settings, then come back here.")
+            }
+        },
+        confirmButton = {
+            Button({ app.settings.change { it.copy(permissionExplained = true) }; close(); context.startActivity(Intent(Android.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Agree and open") }
+        },
+        dismissButton = {
+            Row { OutlinedButton({ context.startActivity(appInfo(context.packageName)) }) { Text("App info") }; TextButton(close, Modifier.padding(start = 4.dp)) { Text("Not now") } }
+        },
+    )
+}
