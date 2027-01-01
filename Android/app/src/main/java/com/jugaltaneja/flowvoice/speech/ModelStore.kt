@@ -133,7 +133,12 @@ class ModelStore(private val context: Context) {
             Part("joiner.int8.onnx", NEMOTRON + "joiner.int8.onnx", 9504438, "4101c7c679a0bc30483794b27a059e34e79232aa2068d78d51231a22c8b0d7ce"),
             Part("tokens.txt", NEMOTRON + "tokens.txt", 131440, "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a"),
         )
-        private const val TINY = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/@REV@/models/"
-        private val tiny = listOf<Part>()
+        private const val TINY = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/"
+        private val tiny = listOf(
+            Part("hi-mr-ur.tzf", TINY + "hi-mr-ur.tzf.gz", 31845582, "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed", packed = true),
+            Part("en-ru-uk.tzf", TINY + "en-ru-uk.tzf.gz", 33400935, "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", packed = true),
+            Part("silero_vad.onnx", TINY + "silero_vad.onnx.gz", 1936861, "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", packed = true),
+            Part("tinylid.bin", TINY + "tinylid.bin.gz", 3877996, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", packed = true),
+        )
     }
 }
