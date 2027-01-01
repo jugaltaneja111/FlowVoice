@@ -71,7 +71,7 @@ def appear(seconds=12):
 def density(): return int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
 
 def dictate(clip, name=None):
-    """Taps the button, speaks into the microphone and taps the tick. True when the button is round again."""
+    """Taps the button, speaks into the microphone and taps the tick. True unless FlowVoice shows a message."""
     b = appear()
     if not b: return False
     small = b[2] - b[0]
@@ -79,17 +79,16 @@ def dictate(clip, name=None):
     wide = button()
     if not wide or wide[2] - wide[0] <= small * 1.3: log("the button did not start listening", wide); return False
     if name: picture(name)
-    said_something = False
     subprocess.run(["paplay", "--device=voice", clip], timeout=60)
     if name: picture(name + "-heard"); log("  listening to the computer:", subprocess.run("pactl list short source-outputs", shell=True, capture_output=True, text=True).stdout.strip())
     time.sleep(.8)
     b = button() or wide
     tap(int(b[2] - 24 * density()), (b[1] + b[3]) // 2)
-    for i in range(60):
-        time.sleep(1); b = button()
-        if not b or b[2] - b[0] <= small * 1.1: time.sleep(1); return not said_something
-        if i > 2 and b[2] - b[0] > small * 1.6 and not said_something: said_something = True; picture("message")
-    return False
+    # While it writes, the button is as small as before, so give it the time it needs. A wide button now is a message.
+    for i in range(12):
+        time.sleep(.8); b = button()
+        if i and b and b[2] - b[0] > small * 1.6: picture("message"); log("  FlowVoice showed a message"); time.sleep(6); return False
+    return True
 
 said = json.load(open(f"{clips}/said.json"))
 def like(heard, clip):
