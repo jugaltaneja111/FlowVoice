@@ -5,6 +5,7 @@ on:
     branches: [claude/android-app]
     paths: [.github/**]
 permissions: { contents: read, actions: read }
+concurrency: { group: quick, cancel-in-progress: true }
 jobs:
   # Real dictations in an emulator: Android 11 (the oldest supported), 14 and 16.
   emulator:

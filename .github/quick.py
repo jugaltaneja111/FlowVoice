@@ -107,7 +107,7 @@ def told():
 def trial():
     for i in range(5):
         sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3)
-        before = told(); node = find("^Tap to dictate$", 2); x, y = middle(node) if node is not None else (540, 700)
+        before = told(); node = find("^Start dictation$", 4); x, y = middle(node) if node is not None else (540, 391)
         log("   at", x, y, node.get("class") if node is not None else None); tap(x, y); time.sleep(2)
         t = time.time(); threading.Timer(3, who).start(); speak(english); log("   spoke for", round(time.time() - t, 1)); time.sleep(3); picture(f"inside{i}"); tap(x, y); time.sleep(6)
         log(f"RESULT inside the app {i}:", len(told()), "was", len(before), [n.get("text") for n in screen() if len(n.get("text") or "") > 15][:2]); picture(f"inside{i}-after")
