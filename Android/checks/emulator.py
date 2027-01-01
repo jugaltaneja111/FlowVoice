@@ -90,7 +90,7 @@ def speak(clip, rate=0, both=False, live=False):
             yield e.AudioPacket(format=form, audio=sound[at:at + size])
     began = time.time()
     with grpc.insecure_channel("localhost:8554") as channel:
-        try: service.EmulatorControllerStub(channel).injectAudio(packets(), timeout=60)
+        try: service.EmulatorControllerStub(channel).injectAudio(packets(), timeout=len(sound) / size * .02 + 10)
         except grpc.RpcError as x: log("  could not speak:", x.code(), x.details())
     time.sleep(max(0, len(sound) / size * .02 - (time.time() - began)))
 
@@ -149,7 +149,11 @@ def instrumented():
 
 def setup():
     log(adb("install", "-r", f"{apks}/app-release.apk", wait=180).strip()[-60:])
-    sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("first-start")
+    for _ in range(6): # A new emulator is busy for a while.
+        sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(4)
+        if find("^Set up FlowVoice$", 2) is not None: break
+        press("(?i)^(wait|close app|ok|got it)$", 1)
+    picture("first-start")
     press("^Allow$"); ok = press("(?i)while using the app|only this time|^allow$")
     check("the microphone permission is asked for", ok and "granted=true" in sh(f"dumpsys package {APP} | grep RECORD_AUDIO"))
     press("^Choose$"); picture("settings")
@@ -173,6 +177,9 @@ def native(name, start, clip, before=()):
     if not appear(4):
         nodes = screen(); log("  on the screen:", [n.get("text") or n.get("content-desc") for n in nodes if n.get("text") or n.get("content-desc")][:12])
         if not nodes: sh(start); time.sleep(3)
+        if not any("EditText" in n.get("class", "") or "Text message" in (n.get("text") or "") for n in nodes) and "sms:" in start:
+            # Newer versions of Messages hide the field from the screen reader's view at first.
+            wide, high = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]); tap(int(wide * .4), int(high * .938)); time.sleep(3)
         for node in nodes:
             if "EditText" in node.get("class", "") or "Text message" in (node.get("text") or "") + (node.get("content-desc") or ""):
                 log("  tapping", node.get("class"), node.get("text"), node.get("bounds")); tap(*middle(node)); time.sleep(2.5); break
@@ -213,7 +220,7 @@ def afterwards():
     check("nothing crashed", APP not in crash, crash[-1500:] if APP in crash else "")
 
 level = int(sh("getprop ro.build.version.sdk"))
-sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; svc power stayon true; input keyevent 82")
+sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1; svc power stayon true; input keyevent 82")
 steps = [setup,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),

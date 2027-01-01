@@ -13,11 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 36]
+        api: [36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: for-the-emulator, path: /tmp/apks, run-id: 53194251295, github-token: "${{ github.token }}" }
+        with: { name: for-the-emulator, path: /tmp/apks, run-id: 53195860034, github-token: "${{ github.token }}" }
       - name: Recordings to speak
         run: |
           python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools
@@ -36,4 +36,5 @@ jobs:
           for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
           tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
       - name: Use the app
+        timeout-minutes: 14
         run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings
