@@ -1,0 +1,91 @@
+name: Android trial
+# Two questions before the Android app is built. Nothing here is published, and this file is removed afterwards.
+on:
+  push:
+    branches: [claude/android-app]
+    paths: [.github/workflows/android-trial.yml, Android/Trial/**]
+permissions:
+  contents: read
+jobs:
+  shared-swift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SWIFT: 6.4.4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Swift and its Android SDK
+        run: |
+          curl -fsSO https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz
+          tar xf swiftly-$(uname -m).tar.gz
+          ./swiftly init --assume-yes --skip-install --quiet-shell-followup
+          . "$HOME/.local/share/swiftly/env.sh"
+          swiftly install --assume-yes --use $SWIFT --post-install-file post.sh
+          if [ -f post.sh ]; then sudo bash post.sh; fi
+          swift --version
+          swift sdk install https://download.swift.org/swift-$SWIFT-release/android-sdk/swift-$SWIFT-RELEASE/swift-$SWIFT-RELEASE_android.artifactbundle.tar.gz --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770
+          swift sdk list
+          echo "$HOME/.local/share/swiftly/bin" >> "$GITHUB_PATH"
+          ls $ANDROID_HOME/ndk; env | grep -i ndk
+          find ~/.swiftpm ~/.config/swiftpm -maxdepth 5 -name '*.sh' 2>/dev/null || true
+      - name: Android NDK
+        run: |
+          package=$($ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -o 'ndk;30\.[0-9.]*' | sort -V | tail -1)
+          echo "Using $package"
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "$package" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${package#ndk;}" >> "$GITHUB_ENV"
+          for s in $(find ~/.swiftpm ~/.config/swiftpm -name 'setup-android-sdk.sh' 2>/dev/null); do ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${package#ndk;}" bash "$s"; done
+      - name: Tests on Linux
+        if: always()
+        working-directory: Packages/FlowVoiceCore
+        run: swift test 2>&1 | tail -30
+      - name: Build for phones, as it is
+        if: always()
+        working-directory: Packages/FlowVoiceCore
+        run: set -o pipefail; swift build --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/arm 2>&1 | grep -v warning | tail -40
+      - name: Size as a library inside an app
+        if: always()
+        working-directory: Android/Trial
+        run: |
+          set -o pipefail
+          strip=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip
+          for kind in static dynamic; do
+            extra=""; [ $kind = static ] && extra=--static-swift-stdlib
+            swift build -c release $extra --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/size-$kind 2>&1 | tail -15
+            so=$(find /tmp/size-$kind -name 'libBridge.so' | head -1)
+            [ -n "$so" ] || continue
+            cp "$so" /tmp/$kind.so; $strip /tmp/$kind.so
+            echo "RESULT $kind: $(stat -c %s /tmp/$kind.so) bytes, zipped $(gzip -9 -c /tmp/$kind.so | wc -c)"
+            $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/$kind.so | grep NEEDED
+          done
+          find ~/.swiftpm ~/.config/swiftpm -path '*aarch64*' -name '*.so' 2>/dev/null | xargs -r ls -lS | head -30
+      - name: Tests on an Android emulator
+        if: always()
+        timeout-minutes: 25
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          cd Packages/FlowVoiceCore
+          swift build --build-tests --swift-sdk swift-$SWIFT-RELEASE_android --triple x86_64-unknown-linux-android28 --scratch-path /tmp/x86 2>&1 | grep -v warning | tail -30
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | $tools/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" > /dev/null
+          echo no | $tools/avdmanager create avd -n t -k "system-images;android-35;default;x86_64" -d pixel_6
+          nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
+          adb=$ANDROID_HOME/platform-tools/adb
+          timeout 600 $adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          out=$(ls -d /tmp/x86/x86_64-unknown-linux-android28/debug)
+          $adb shell mkdir -p /data/local/tmp/t
+          $adb push $out/*.xctest /data/local/tmp/t/ | tail -1
+          for r in $out/*.resources; do $adb push "$r" /data/local/tmp/t/ | tail -1; done
+          for lib in $(find ~/.swiftpm ~/.config/swiftpm -path '*x86_64*' -name '*.so' 2>/dev/null); do $adb push "$lib" /data/local/tmp/t/ > /dev/null; done
+          $adb push $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so /data/local/tmp/t/ | tail -1
+          $adb shell 'cd /data/local/tmp/t && export TMPDIR=/data/local/tmp/t HOME=/data/local/tmp/t LD_LIBRARY_PATH=. && for x in *.xctest; do chmod +x $x; ./$x; done' 2>&1 | tail -80
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nemotron 3.5 on Linux with the same files and settings as the Windows app
+        run: |
+          python3 -m pip install --quiet sherpa-onnx==1.13.8 numpy soundfile
+          python3 -I Android/Trial/speech.py
