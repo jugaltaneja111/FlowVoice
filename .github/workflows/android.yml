@@ -3,7 +3,7 @@ name: Android
 on:
   push:
     branches: [claude/android-app]
-    paths: [Android/**, '!Android/Trial/**', Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
   pull_request:
     paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
   workflow_dispatch:

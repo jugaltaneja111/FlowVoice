@@ -12,6 +12,15 @@ Dictation in any app: a floating microphone appears over whichever keyboard is o
 
 Recordings leave the phone only for ElevenLabs, and only when it is chosen. Cleanup uses rules on the phone. OpenAI or Groq can be chosen in Settings with your own key, and then get the text, never the recording.
 
+The two offline engines were compared on January 2, 2027, on the same recordings of real people: 150 sentences each from FLEURS in English and Hindi, and 150 from MUCS 2021 that mix both. The numbers are wrong words in 100.
+
+| | English | Hindi | Hinglish | Hinglish, all in English letters |
+| --- | --- | --- | --- | --- |
+| TinyASR | 7.8 | 9.9 | 28.0 | 23.3 |
+| Nemotron 3.5 | 14.7 | 12.4 | 55.1 | 33.8 |
+
+TinyASR wrote 81% of the English words in the mixed sentences in English letters, and Nemotron 4%. Nemotron writes numbers as words, which counts against it: without those sentences English is 6.8 and 10.8. The MUCS recordings are tutorials from YouTube, and TinyASR learnt mostly from YouTube, so it may have heard some of them before.
+
 ## The accessibility permission
 
 Android lets an app type into other apps only with this permission. FlowVoice uses it to see when a keyboard is open, to check that the field is not a password field, to read the text just before the cursor for spacing, and to type. Nothing from the screen is saved or sent. The app says so before it opens Android's settings.
