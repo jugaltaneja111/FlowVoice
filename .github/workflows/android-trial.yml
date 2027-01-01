@@ -22,7 +22,7 @@ jobs:
           ./swiftly init --assume-yes --skip-install --quiet-shell-followup
           bin="$HOME/.local/share/swiftly/bin"; echo "$bin" >> "$GITHUB_PATH"; export PATH="$bin:$PATH"
           swiftly install --assume-yes --use $SWIFT --post-install-file post.sh
-          if [ -f post.sh ]; then sudo bash post.sh > /dev/null; fi
+          if [ -f post.sh ]; then sudo apt-get -qq update; sudo bash post.sh > /dev/null; fi
           swift --version
           swift sdk install https://download.swift.org/swift-$SWIFT-release/android-sdk/swift-$SWIFT-RELEASE/swift-$SWIFT-RELEASE_android.artifactbundle.tar.gz --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770
           swift sdk list
@@ -70,7 +70,7 @@ jobs:
           ./swiftly init --assume-yes --skip-install --quiet-shell-followup
           bin="$HOME/.local/share/swiftly/bin"; echo "$bin" >> "$GITHUB_PATH"; export PATH="$bin:$PATH"
           swiftly install --assume-yes --use $SWIFT --post-install-file post.sh
-          if [ -f post.sh ]; then sudo bash post.sh > /dev/null; fi
+          if [ -f post.sh ]; then sudo apt-get -qq update; sudo bash post.sh > /dev/null; fi
           swift --version
           swift sdk install https://download.swift.org/swift-$SWIFT-release/android-sdk/swift-$SWIFT-RELEASE/swift-$SWIFT-RELEASE_android.artifactbundle.tar.gz --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770
           swift sdk list

@@ -1,5 +1,5 @@
 # Trial only. Real recordings from FLEURS (CC BY 4.0) and joined English and Hindi clips.
-import hashlib, io, json, os, resource, time, urllib.request
+import hashlib, io, json, os, resource, tarfile, time, urllib.request
 import numpy as np, soundfile, sherpa_onnx
 
 repo = "csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11"
@@ -17,12 +17,18 @@ for name, want in parts.items():
     assert got == want
 
 def clips(config, n):
-    url = f"https://datasets-server.huggingface.co/rows?dataset=google%2Ffleurs&config={config}&split=test&offset=0&length={n}"
-    for row in json.load(urllib.request.urlopen(url))["rows"]:
-        row = row["row"]
-        audio, rate = soundfile.read(io.BytesIO(urllib.request.urlopen(row["audio"][0]["src"]).read()), dtype="float32")
-        assert rate == 16000, rate
-        yield row["raw_transcription"], audio
+    base = f"https://huggingface.co/datasets/google/fleurs/resolve/main/data/{config}/"
+    lines = urllib.request.urlopen(base + "dev.tsv").read().decode().splitlines()
+    said = {c[1]: c[2] for c in (x.split("\t") for x in lines)}
+    with tarfile.open(fileobj=urllib.request.urlopen(base + "audio/dev.tar.gz"), mode="r|gz") as tar:
+        for item in tar:
+            name = os.path.basename(item.name)
+            if name not in said: continue
+            audio, rate = soundfile.read(io.BytesIO(tar.extractfile(item).read()), dtype="float32")
+            assert rate == 16000, rate
+            yield said[name], audio
+            n -= 1
+            if n == 0: return
 
 peak = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
 start = time.time()
