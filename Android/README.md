@@ -41,4 +41,4 @@ ANDROID_NDK_HOME=... ./get-tinyasr.sh arm64-v8a
 ./gradlew :app:assembleRelease
 ```
 
-Without a signing key the build is signed with a throwaway test key, which differs from computer to computer, so Android asks to remove the old version before it installs the next one. For a lasting key set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` in the build environment. Never add the key to the repository.
+Without a signing key the build is signed with a throwaway test key, which differs from computer to computer, so Android asks to remove the old version before it installs the next one. For a lasting key set `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` in the build environment. On GitHub, add the repository secrets `ANDROID_KEYSTORE_BASE64` (the key file in base64) and the last three of those names. Never add the key to the repository.

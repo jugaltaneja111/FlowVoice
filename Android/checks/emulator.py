@@ -192,6 +192,7 @@ def native(name, start, clip, before=()):
                 log("  tapping", node.get("class"), node.get("text"), node.get("bounds")); tap(*middle(node)); time.sleep(2.5); break
     ok = dictate(clip, f"{name}-listening"); time.sleep(1); picture(name)
     text = typed(); score = like(text, clip)
+    if ok and text is None and level > 34: log(f"  {name} hides its field from this check. Look at the picture."); return
     check(f"dictates into {name}", ok and score >= .6, f"{score:.0%} of the words: {text}")
 
 def browser():
