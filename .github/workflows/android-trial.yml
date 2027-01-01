@@ -99,7 +99,7 @@ jobs:
           set -o pipefail
           swift build --build-tests --swift-sdk swift-$SWIFT-RELEASE_android --triple x86_64-unknown-linux-android28 --scratch-path /tmp/x86 2>&1 | grep -v warning | tail -30
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          yes | $tools/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" > /dev/null
+          (yes || true) | $tools/sdkmanager "emulator" "platform-tools" "system-images;android-35;default;x86_64" > /dev/null
           echo no | $tools/avdmanager create avd -n t -k "system-images;android-35;default;x86_64" -d pixel_6
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 > /tmp/emulator.log 2>&1 &
           adb=$ANDROID_HOME/platform-tools/adb
