@@ -37,10 +37,9 @@ jobs:
           ndk=$ANDROID_HOME/ndk/${package#ndk;}
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           for s in $(find $HOME -name 'setup-android-sdk.sh' 2>/dev/null); do ANDROID_NDK_HOME=$ndk bash "$s"; done
-      - name: Help the compiler with one long sum
+      - name: Bring in Android's own maths functions
         run: |
-          f=Packages/FlowVoiceCore/Sources/FlowVoiceCore/Keyboard/SwipeDecoder.swift
-          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = Float(abs(log(Double(ratio)))); score += -5.844 * gap|' $f; grep -n "let ratio" $f
+          printf '#if canImport(Android)\n@_exported import Android\n#endif\n' > Packages/FlowVoiceCore/Sources/FlowVoiceCore/Support/AndroidMath.swift
       - name: Build for phones, as it is
         working-directory: Packages/FlowVoiceCore
         run: set -o pipefail; swift build --swift-sdk swift-$SWIFT-RELEASE_android --triple aarch64-unknown-linux-android28 --scratch-path /tmp/arm 2>&1 | grep -v warning | tail -40
@@ -95,8 +94,7 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          f=Packages/FlowVoiceCore/Sources/FlowVoiceCore/Keyboard/SwipeDecoder.swift
-          sed -i 's|score += -5.844 \* abs(log((item.length + 0.7) / (length + 0.7)))|let ratio: Float = (item.length + 0.7) / (length + 0.7); let gap: Float = Float(abs(log(Double(ratio)))); score += -5.844 * gap|' $f
+          printf '#if canImport(Android)\n@_exported import Android\n#endif\n' > Packages/FlowVoiceCore/Sources/FlowVoiceCore/Support/AndroidMath.swift
           cd Packages/FlowVoiceCore
           set -o pipefail
           swift build --build-tests --swift-sdk swift-$SWIFT-RELEASE_android --triple x86_64-unknown-linux-android28 --scratch-path /tmp/x86 2>&1 | grep -v warning | tail -30
