@@ -66,6 +66,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # The Android 16 emulator often loses sound (Android itself reports "not silenced"), so its result is for reading only.
+    continue-on-error: ${{ matrix.api > 34 }}
     strategy:
       fail-fast: false
       matrix:

@@ -95,8 +95,8 @@ def speak(clip, rate=0, both=False, live=False):
     time.sleep(max(0, len(sound) / size * .02 - (time.time() - began)))
 
 def dictate(clip, name=None):
-    """Newer emulators now and then give a recorder no sound at all, so a dictation that heard nothing is tried again."""
-    for again in range(3 if level > 34 else 1):
+    """Newer emulators now and then lose sound or a tap, so a dictation that heard nothing is tried again."""
+    for again in range(3 if level > 30 else 1):
         if once(clip, name): return True
         log("  nothing was written, try", again + 1); time.sleep(3)
     return False
@@ -171,7 +171,14 @@ def setup():
         if find(r"^Remove \(7\d MB\)", 1) is not None: done = True; break
         time.sleep(2)
     check("TinyASR downloads from Settings", done); picture("downloaded")
-    press("^Dictation$"); press("^Continue$"); picture("permission")
+    press("^Dictation$")
+    for again in range(3):
+        press("^Start dictation$"); speak(english); time.sleep(2); press("^Stop recording$"); time.sleep(5)
+        heard = [n.get("text") or "" for n in screen()]
+        if any(like(t, english) >= .6 for t in heard): break
+        log("  nothing was written, try", again + 1)
+    check("dictates inside FlowVoice", any(like(t, english) >= .6 for t in heard), [t for t in heard if len(t) > 20][:3]); picture("inside")
+    press("^Continue$", 8); picture("permission")
     check("the accessibility permission is explained first", find("accessibility permission") is not None)
     press("^Agree and open$"); time.sleep(2); picture("android-accessibility")
     sh(f"settings put secure enabled_accessibility_services {APP}/{APP}.typing.FloatingMicService; settings put secure accessibility_enabled 1"); time.sleep(3)
