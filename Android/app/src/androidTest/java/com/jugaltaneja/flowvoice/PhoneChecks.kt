@@ -22,6 +22,7 @@ import com.jugaltaneja.flowvoice.sync.SyncState
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
 import com.jugaltaneja.flowvoice.text.Snippet
 import com.jugaltaneja.flowvoice.text.WritingMode
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import kotlin.random.Random
@@ -127,9 +128,16 @@ internal class PhoneChecks(private val context: Context) {
     fun meetingForm(ours: String, theirs: String) {
         val first = Minutes.parse(ours)
         same(Minutes.parse(theirs), first, "the iPhone app's copy of a meeting")
-        fun sorted(text: String): String { fun walk(x: Any?): Any? = when (x) { is JSONObject -> x.keys().asSequence().associateWith { walk(x.get(it)) }.toSortedMap(); is org.json.JSONArray -> List(x.length()) { walk(x.get(it)) }; is Number -> x.toDouble(); else -> x }; return walk(JSONObject(text)).toString() }
+        fun sorted(text: String) = walk(JSONObject(text)).toString()
         same(sorted(first.json()), sorted(ours), "what Android writes")
         check(first.actions.any { it.owner == "Me" && it.due == 1_798_848_000_000 }) { "The deadline moved: ${first.actions}" }
+    }
+
+    private fun walk(x: Any?): Any? = when (x) {
+        is JSONObject -> x.keys().asSequence().associateWith { walk(x.get(it)) }.toSortedMap()
+        is JSONArray -> List(x.length()) { walk(x.get(it)) }
+        is Number -> x.toDouble()
+        else -> x
     }
 
     /** A phone that had 0.1 keeps its history and words. */
