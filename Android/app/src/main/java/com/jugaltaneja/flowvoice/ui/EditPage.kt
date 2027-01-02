@@ -56,10 +56,7 @@ fun EditPage(app: FlowVoice, edges: PaddingValues, item: Dictation, openSettings
             if (text.isNotBlank()) Copy(text)
         }
         Card {
-            Editor(app, text, { text = it }, { words, mode, settings ->
-                val clean = Writing.clean(words, settings.copy(mode = mode), app.words(), app.secrets, commands = false)
-                clean.text to (clean.note ?: mode.title)
-            }, openSettings)
+            Editor(app, text, { text = it }, { words, mode, settings -> Writing.local(words, mode, settings.tone, settings.englishLetters, app.words()) }, openSettings)
         }
         if (correction != null && taken == null) Card {
             Toggle("Remember “${correction.spoken}” as “${correction.preferred}”", remembers, "Adds it to your dictionary, so the next dictation is right.") { remembers = it }

@@ -48,6 +48,27 @@ object VoiceEdit {
         return around(selected, action.letters(result))
     }
 
+    /** What a style asks of a text that is already written. Tidying a dictation is gentler: it may only leave words out. */
+    internal fun instruction(mode: WritingMode, s: Settings): String {
+        val how = when (mode) {
+            WritingMode.Natural -> "Rewrite the text so that it reads smoothly and naturally, in simple words. Correct mistakes. ${s.tone.instruction}"
+            WritingMode.Professional -> "Rewrite the text in a polite, clear, professional tone for work. Use complete sentences without slang, abbreviations or contractions."
+            WritingMode.Chat -> "Rewrite the text as a short, friendly, relaxed chat message. Use contractions and everyday words. No greeting, sign-off or emoji."
+            WritingMode.Email -> "Rewrite the text as a short, polite email with a greeting, short paragraphs and a closing line. Never invent a name, a signature or a subject."
+            WritingMode.Concise -> "Rewrite the text as briefly as possible. Keep every fact, date, amount and request."
+            WritingMode.Hinglish -> return Action.Hinglish.instruction
+            WritingMode.Verbatim -> return "Reply with the text unchanged."
+        }
+        return "$how Keep the language and the script of the text, also when it is Hindi in English letters. Keep who says what to whom, and do not add facts or answer the text." +
+            if (s.instructions.isBlank()) "" else " The person's own writing wishes: ${s.instructions.trim().take(400)}"
+    }
+    /** Rewrites a text in a style with a text service. */
+    suspend fun apply(mode: WritingMode, selected: String, service: TextService.Service, s: Settings): String {
+        val result = edited(instruction(mode, s), selected, service)
+        if (CleanReply.isRefusal(selected, result)) throw Problem("${service.name} answered instead of editing")
+        return around(selected, if (mode == WritingMode.Hinglish || s.englishLetters) EnglishLetters.convert(result) else result)
+    }
+
     private val script = rx("(?i)script|devanagari|देवनागरी|लिपि")
     suspend fun apply(instruction: String, selected: String, service: TextService.Service, englishLetters: Boolean): String {
         val result = edited(instruction, selected, service)
@@ -60,7 +81,7 @@ object VoiceEdit {
         return TextService.send(service, RULES, JSONObject().put("instruction", instruction).put("text", text).toString(), seconds = 60).ifEmpty { throw Problem("${service.name} sent nothing back") }
     }
 
-    /** A writing style on this phone alone. Null when it changes nothing. */
+    /** A writing style on this phone alone, which sets capitals, punctuation and layout but cannot choose other words. Null when it changes nothing. */
     fun style(text: String, mode: WritingMode, settings: Settings): String? =
         around(text, Writing.local(text, mode, settings.tone, settings.englishLetters, Vocabulary(emptyList()))).takeIf { it != text }
 }

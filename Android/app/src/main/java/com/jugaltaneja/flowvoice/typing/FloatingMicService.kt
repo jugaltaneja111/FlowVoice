@@ -18,6 +18,7 @@ import com.jugaltaneja.flowvoice.MainActivity
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Outcome
 import com.jugaltaneja.flowvoice.text.Learner
+import com.jugaltaneja.flowvoice.text.WritingMode
 import com.jugaltaneja.flowvoice.ui.EditActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +126,7 @@ class FloatingMicService : AccessibilityService() {
     }
     private var said: Any? = null
 
-    /** What a long press offers: the writing styles, and changing the selected text. */
+    /** What a long press offers: changing the selected text, or the style of the next dictation when nothing is selected. */
     private fun hold() {
         if (app.dictations.state.value != DictationState.Idle) return
         scope.launch {
@@ -134,17 +135,23 @@ class FloatingMicService : AccessibilityService() {
             val mark = if (text == null) null else field.mark()
             val s = app.settings.value
             button?.openMenu(buildList {
-                add(if (text == null) FloatingMic.Item("Select some text first to rewrite or translate it", act = null) else FloatingMic.Item("Edit the selected text") { edit(text, mark) })
-                for (mode in s.styles) add(FloatingMic.Item(mode.title, on = mode == s.mode) { app.settings.change { it.copy(mode = mode) }; scope.launch { say("Style: ${mode.title}") } })
+                if (text == null) {
+                    add(FloatingMic.Item("Style for your next dictation. Select text first to rewrite or translate it", act = null))
+                    for (mode in s.styles) add(FloatingMic.Item(mode.title, on = mode == s.mode) { app.settings.change { it.copy(mode = mode) }; scope.launch { say("Your next dictation: ${mode.title}") } })
+                } else {
+                    add(FloatingMic.Item("Edit the selected text") { edit(text, mark, null) })
+                    add(FloatingMic.Item("Or rewrite it as", act = null))
+                    for (mode in s.styles) if (mode != WritingMode.Verbatim) add(FloatingMic.Item(mode.title) { edit(text, mark, mode) })
+                }
                 add(FloatingMic.Item("Open FlowVoice") { startActivity(Intent(this@FloatingMicService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
             })
         }
     }
 
-    private fun edit(text: String, at: TextField.Mark?) {
+    private fun edit(text: String, at: TextField.Mark?, style: WritingMode?) {
         picked = text
         mark = at
-        startActivity(Intent(this, EditActivity::class.java).setAction(EditActivity.PICKED).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        startActivity(Intent(this, EditActivity::class.java).setAction(EditActivity.PICKED).putExtra(EditActivity.STYLE, style?.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
     /** Puts an edit in place of the text it was made from. If that text can't be selected again, nothing is touched and the edit is copied. */

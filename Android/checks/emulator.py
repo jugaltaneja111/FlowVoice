@@ -490,7 +490,7 @@ def services_on():
     press("^Test$"); check("the ElevenLabs key is checked", find("^Account verified", 4) is not None, services.problems); picture("elevenlabs")
     reach("^Look for newer models$"); press("^Look for newer models$"); check("newer models are found", find("^Found 3\\.$", 4) is not None)
     press("^Words as you speak$"); press("^Model for live words$"); check("live models are offered apart from the others", find("^scribe_v4_live$", 2) is not None and find("^scribe_v4_test$", 1) is None); press("^Close$")
-    reach("^Translate and edit with$"); press("^Translate and edit with$"); press("^Custom service$"); reach("^Learn from my corrections$")
+    reach("^Rewrite and translate with$"); press("^Rewrite and translate with$"); press("^Custom service$"); reach("^Learn from my corrections$")
     for _ in range(4):
         if find("^Address$", 1) is not None: break
         scroll(up=True, far=300)
@@ -527,7 +527,35 @@ def select(text="the meeting are tomorrow"):
     press("^To Hindi$"); ok = find("^कल मीटिंग है।$", 5) is not None; press("^To Hinglish$"); check("translates it", ok and find("^Kal meeting hai\\.$", 5) is not None); picture("edit-translated")
     press("^Say what should change$"); speak(english); press("^Finish speaking$"); time.sleep(4)
     asked = [a for a in services.asked if a[0] == "text"][-1:]; check("a spoken wish changes it", find("^Changed\\.$", 4) is not None and asked and services.LIVE[-1] in asked[0][3], asked); picture("edit-spoken")
-    press("^Email$"); check("a style works on the phone alone", find("^Hello,", 4) is not None and services.asked[-1:] == asked); press("^Close$")
+    for _ in range(3): press("^Undo$", 1)
+    press("^Professional$"); first = find("^Kindly note that", 5) is not None; picture("edit-style"); press("^WhatsApp$"); second = find("^Heads up", 5) is not None
+    sent = [json.loads(a[3])["text"] for a in services.asked if a[0] == "text"][-2:]
+    check("a style rewords the text, and another one starts from the same text", first and second and sent == [text, text], (first, second, sent)); press("^Close$")
+
+def alone():
+    """Styles without a text service, on a phone where nothing is set up yet."""
+    log(adb("install", "-r", "-g", f"{apks}/app-release.apk", wait=180).strip()[-60:])
+    sh("input keyevent HOME"); sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT 'Can you send the report tomorrow?' " + APP); time.sleep(4)
+    press("^Professional$"); said = find("^No change\\. Without a text service", 4) is not None; picture("edit-alone")
+    press("^Email$"); check("without a text service a style says what it can do", said and find("^Hello,", 4) is not None and find("^Email · capitals", 2) is not None); press("^Close$")
+
+def own():
+    """Rewrites selected text in an ordinary app's own field, such as WhatsApp has, from the floating microphone's menu."""
+    microphone(True); sh("input keyevent HOME"); time.sleep(1); sh("am start -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(5)
+    field = next(iter(boxes()), None)
+    if field is not None: tap(*middle(field)); time.sleep(2)
+    sh("input text 'the%smeeting%sare%stomorrow'"); time.sleep(3)
+    if level > 30: sh("input keycombination 113 29")
+    elif field is not None: x, y = middle(field); left = int(re.findall(r"\d+", field.get("bounds"))[0]) + 60; sh(f"input swipe {left} {y} {left} {y} 900") # One word, by a long press.
+    time.sleep(2); b = appear()
+    if b: x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2; sh(f"input swipe {x} {y} {x} {y} 900"); time.sleep(1.5)
+    picture("own-menu"); text = sh("dumpsys window windows"); at = text.find("FlowVoice menu}:"); m = re.search(r"\bm?[fF]rame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", text[at:at + 6000]) if at > 0 else None
+    if m: f = list(map(int, m.groups())); tap((f[0] + f[2]) // 2, int(f[1] + (8 + 3 * 48 + 24) * density())); time.sleep(4) # The fourth line.
+    ok = find("^Kindly note that", 5) is not None; picture("own-edit"); node = find("^Replace$", 2); time.sleep(4)
+    if node is not None: tap(*middle(node))
+    time.sleep(5); picture("own-replaced"); now = [n.get("text") or "" for n in boxes()]
+    check("a style from the menu rewords selected text in an app's own field", ok and any("Kindly note that the meetings are tomorrow." in t for t in now) and (level <= 30 or not any("the meeting are" in t for t in now)), now) or log(sh("logcat -d -s FlowVoice")[-600:])
+    microphone(False)
 
 def learn():
     """Edits selected text with the floating microphone, and corrects a dictated word."""
@@ -597,7 +625,7 @@ steps = {"dictation": [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
     browser, afterwards], "account": [setup, sign_in, minutes, write, again, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards],
-    "features": [services_on, live, history, outside, afterwards], "editing": [services_on, select, learn, keep, afterwards]}[part]
+    "features": [services_on, live, history, outside, afterwards], "editing": [alone, services_on, select, learn, own, keep, afterwards]}[part]
 for step in steps:
     try: step()
     except Exception as e: check(getattr(step, "__name__", "step"), False, repr(e))

@@ -34,8 +34,8 @@ android {
         applicationId = "com.jugaltaneja.flowvoice"
         minSdk = 30
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.3.1"
         // The account server. The emulator checks use a stand-in on their own computer, which has no https.
         val cloud = project.findProperty("cloud") as String? ?: "https://oarhlbcioaaqxbndrfff.supabase.co"
         buildConfigField("String", "CLOUD", "\"$cloud\"")

@@ -29,7 +29,7 @@ Privacy Mode leaves every choice as it is and keeps recordings and text on the p
 
 | On iPhone | Here |
 | --- | --- |
-| The keyboard's styles, Translate, Proofread and "say what to change" for selected text | FlowVoice in Android's text selection menu, or hold the floating microphone. Text shared to FlowVoice opens the same window |
+| The keyboard's styles, Translate, Proofread and "say what to change" for selected text | FlowVoice in Android's text selection menu, or hold the floating microphone. Text shared to FlowVoice opens the same window. With a text service a style rewords the text; without one it only sets capitals, punctuation and layout, and the window says so |
 | Words learned from corrections | The same rules (`text/Learner.kt`). Off until the person turns it on, because it looks at the field for up to a minute after a dictation |
 | Edit and rewrite, clean up again, read aloud, favourite styles | The same, in the history |
 | Insights | 7, 14 or 30 days, time saved, a daily goal, share the totals |

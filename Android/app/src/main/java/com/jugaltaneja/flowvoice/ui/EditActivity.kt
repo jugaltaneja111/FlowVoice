@@ -48,6 +48,7 @@ import com.jugaltaneja.flowvoice.dictation.Outcome
 import com.jugaltaneja.flowvoice.meeting.Clip
 import com.jugaltaneja.flowvoice.speech.Problem
 import com.jugaltaneja.flowvoice.text.VoiceEdit
+import com.jugaltaneja.flowvoice.text.WritingMode
 import com.jugaltaneja.flowvoice.typing.FloatingMicService
 
 /**
@@ -85,7 +86,8 @@ class EditActivity : ComponentActivity() {
     @Composable
     private fun Edit(app: FlowVoice, source: String, replace: ((String) -> Unit)?) {
         var text by rememberSaveable { mutableStateOf(source) }
-        Editor(app, text, { text = it }, { words, mode, settings -> VoiceEdit.style(words, mode, settings) to "${mode.title} · on this phone" }, ::openSettings)
+        val style = intent.getStringExtra(STYLE)?.takeIf { intent.action == PICKED }?.let { name -> WritingMode.entries.firstOrNull { it.name == name } }
+        Editor(app, text, { text = it }, { words, mode, settings -> VoiceEdit.style(words, mode, settings) }, ::openSettings, style)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             TextButton(::finish) { Text("Close") }
             if (replace == null) Button({ copy(text) }) { Text("Copy") } else {
@@ -127,7 +129,11 @@ class EditActivity : ComponentActivity() {
         finish()
     }
 
-    companion object { const val PICKED = "com.jugaltaneja.flowvoice.PICKED" }
+    companion object {
+        const val PICKED = "com.jugaltaneja.flowvoice.PICKED"
+        /** The style to begin with. */
+        const val STYLE = "style"
+    }
 }
 
 /** At the bottom of the screen, above the keyboard. A tap outside closes it. */

@@ -7,7 +7,8 @@ asked, problems = [], []            # What the app asked for, and what was wrong
 mode = {"live": "good"}             # "good" confirms the words, "broken" drops the connection, "silent" never confirms.
 WHOLE = "Please call zintra today"  # What the whole recording says.
 LIVE = ["Please call", "Please call zintra", "Please call zintra about the live words"]
-EDITS = {"Devanagari": "कल मीटिंग है।", "natural English": "The meeting is tomorrow.", "never in Devanagari": "Kal meeting hai.", "Correct only": "The meetings are tomorrow.", "shorter": "Meeting tomorrow."}
+EDITS = {"Devanagari": "कल मीटिंग है।", "natural English": "The meeting is tomorrow.", "never in Devanagari": "Kal meeting hai.", "Correct only": "The meetings are tomorrow.", "professional tone for work": "Kindly note that the meetings are tomorrow.",
+         "relaxed chat message": "Heads up, meetings tomorrow!", "short, polite email": "Hello,\n\nPlease call zintra today.\n\nThank you.", "shorter": "Meeting tomorrow."}
 
 def start(): threading.Thread(target=http.server.ThreadingHTTPServer(("", 8788), Server).serve_forever, daemon=True).start()
 def count(kind): return sum(a[0] == kind for a in asked)

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,12 +53,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What a style makes of a text, and a word on how. A null text means that nothing changed. */
-typealias Restyle = suspend (String, WritingMode, Settings) -> Pair<String?, String?>
+/** What the phone's own rules for a style make of a text. Null means that nothing changed. */
+typealias Restyle = (String, WritingMode, Settings) -> String?
 
 /** A text with everything that can be done to it: styles, translation, proofreading and a spoken or typed wish. Each step can be undone. */
 @Composable
-fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Restyle, openSettings: () -> Unit) {
+fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Restyle, openSettings: () -> Unit, first: WritingMode? = null) {
     val chosen by app.settings.flow.collectAsStateWithLifecycle()
     val settings = remember(chosen) { app.rules() }
     val kind = VoiceEdit.editor(settings)
@@ -72,6 +74,11 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
     val busy = doing != null || mine
     DisposableEffect(Unit) { onDispose { if (mine) app.dictations.cancel() } }
 
+    // Every style starts from the text as it was before the first one. On top of each other they would change less and less.
+    var base by rememberSaveable { mutableStateOf<String?>(null) }
+    var styled by rememberSaveable { mutableStateOf<String?>(null) }
+    var style by rememberSaveable { mutableStateOf<WritingMode?>(null) }
+
     fun run(title: String, same: String, make: suspend () -> Pair<String?, String?>) {
         said = null
         doing = title
@@ -83,6 +90,23 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
         }
     }
     fun service() = TextService.service(kind, settings, app.secrets) ?: throw Problem("${kind.title} is not set up yet. Finish it in FlowVoice, under Settings")
+    fun restyle(mode: WritingMode) {
+        val from = base.takeIf { styled == text } ?: text
+        run("Rewriting as ${mode.title}", "") {
+            val service = if (kind == Cleanup.Local || from.length > VoiceEdit.LIMIT) null else TextService.service(kind, settings, app.secrets)
+            var failed: String? = if (kind != Cleanup.Local && from.length > VoiceEdit.LIMIT) "The text is longer than 2,000 characters" else if (kind != Cleanup.Local && service == null) "${kind.title} is not set up yet" else null
+            val reworded = if (service == null) null else try { VoiceEdit.apply(mode, from, service, settings) } catch (e: Problem) { failed = e.message; null }
+            val new = reworded ?: restyle(from, mode, settings) ?: from
+            base = from; styled = new; style = mode
+            new to when {
+                reworded != null -> if (new == text) "${mode.title}: ${service!!.name} found nothing to change." else "${mode.title} · ${service!!.name}"
+                failed != null -> "$failed, so only capitals, punctuation and layout were checked."
+                new == text -> "No change. Without a text service, ${mode.title} only checks capitals, punctuation and layout."
+                else -> "${mode.title} · capitals, punctuation and layout only"
+            }
+        }
+    }
+    LaunchedEffect(Unit) { if (first != null && style == null) restyle(first) }
     fun ask(words: String) = run("Changing", "Nothing to change.") { service().let { VoiceEdit.apply(words, text, it, settings.englishLetters) to "“$words” · ${it.name}" } }
     fun speak() {
         said = null
@@ -100,21 +124,21 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
                 CircularProgressIndicator(Modifier.padding(end = 12.dp).size(20.dp), strokeWidth = 2.dp)
                 Note("$doing…", Modifier.weight(1f))
                 TextButton({ work?.cancel() }) { Text("Cancel") }
-            } else Note(said.orEmpty(), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+            } else Text(said.orEmpty(), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
             if (earlier.isNotEmpty() && !busy) TextButton({ change(earlier.last()); earlier = earlier.dropLast(1); said = null }) { Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(18.dp)); Text("Undo", Modifier.padding(start = 6.dp)) }
         }
         val ready = text.isNotBlank() && !busy
         Note("Style")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (mode in chosen.styles) if (mode != WritingMode.Verbatim) AssistChip(
-                { run("Rewriting", "This style changes nothing here.") { restyle(text, mode, settings) } }, { Text(mode.title) }, enabled = ready,
+            for (mode in chosen.styles) if (mode != WritingMode.Verbatim) FilterChip(
+                mode == style && styled == text, { restyle(mode) }, { Text(mode.title) }, enabled = ready,
                 leadingIcon = if (mode in chosen.favourites) ({ Icon(Icons.Outlined.Star, "Favourite", Modifier.size(18.dp)) }) else null,
             )
         }
         if (kind == Cleanup.Local) {
-            if (chosen.privacy) Note("Privacy Mode is on, so only the styles are offered. They work on this phone.")
+            if (chosen.privacy) Note("Privacy Mode is on, so styles only set capitals, punctuation and layout, on this phone.")
             else Row(verticalAlignment = Alignment.CenterVertically) {
-                Note("Translating, proofreading and spoken changes need OpenAI, Groq or your own service.", Modifier.weight(1f))
+                Note("To reword, translate or proofread the text, choose OpenAI, Groq or your own service. Without one, styles only set capitals, punctuation and layout.", Modifier.weight(1f))
                 TextButton(openSettings) { Text("Choose") }
             }
             return@Column
@@ -138,6 +162,6 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
                 }
             },
         )
-        Note(if (text.length > VoiceEdit.LIMIT) "Up to 2,000 characters can be translated, proofread or changed at a time." else if (kind == Cleanup.Custom) "For these, the text goes to your own service." else "For these, the text goes to ${kind.title}.")
+        Note(if (text.length > VoiceEdit.LIMIT) "Up to 2,000 characters can be translated, proofread or changed at a time." else if (kind == Cleanup.Custom) "The text goes to your own service." else "The text goes to ${kind.title}.")
     }
 }

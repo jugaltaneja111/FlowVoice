@@ -115,7 +115,7 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
                 Note("If ${s.cleanup.title} can't be reached, or answers your words instead of tidying them, the rules on this phone are used.")
             }
             val edits = VoiceEdit.editor(s)
-            Choice("Translate and edit with", edits, Cleanup.entries, { if (it == Cleanup.Local) "Nobody" else it.title }, { if (it == Cleanup.Local) "Only the styles, which work on this phone" else where(it) }) { v -> app.settings.change { it.copy(edits = v) } }
+            Choice("Rewrite and translate with", edits, Cleanup.entries, { if (it == Cleanup.Local) "Nobody" else it.title }, { if (it == Cleanup.Local) "Styles then only set capitals, punctuation and layout" else where(it) }) { v -> app.settings.change { it.copy(edits = v) } }
             if (edits != Cleanup.Local && edits != s.cleanup) Service(app, s, edits)
             Note("To edit text in any app, select it and choose FlowVoice in the menu, or hold the floating microphone.")
             Toggle("Learn from my corrections", s.learn, LEARNING) { v -> app.settings.change { it.copy(learn = v) } }
