@@ -54,20 +54,21 @@ class TextField(private val service: AccessibilityService) {
     suspend fun selected(): String? = withContext(Dispatchers.Default) { look(0, 0)?.let { it.text.substring(it.start, it.end) }?.takeIf { it.isNotBlank() } }
 
     /** Where the selected text is. A browser forgets a selection while another window is open over it. */
-    class Mark(val place: Any, val start: Int, val end: Int)
+    class Mark(val app: String, val start: Int, val end: Int)
+    private fun owner(): String? = focused()?.packageName?.toString() ?: if (Build.VERSION.SDK_INT >= 33) editor()?.packageName else null
     suspend fun mark(): Mark? = withContext(Dispatchers.Default) {
-        val place = place() ?: return@withContext null
+        val app = owner() ?: return@withContext null
         if (Build.VERSION.SDK_INT >= 33 && editor() != null) service.inputMethod?.currentInputConnection?.getSurroundingText(0, 0, 0)?.let {
-            if (it.offset >= 0) return@withContext Mark(place, it.offset + minOf(it.selectionStart, it.selectionEnd), it.offset + maxOf(it.selectionStart, it.selectionEnd))
+            if (it.offset >= 0) return@withContext Mark(app, it.offset + minOf(it.selectionStart, it.selectionEnd), it.offset + maxOf(it.selectionStart, it.selectionEnd))
         }
         val node = focused() ?: return@withContext null
         node.refresh()
         val (start, end) = minOf(node.textSelectionStart, node.textSelectionEnd) to maxOf(node.textSelectionStart, node.textSelectionEnd)
-        if (start < 0) null else Mark(place, start, end)
+        if (start < 0) null else Mark(app, start, end)
     }
-    /** Selects the same place again, in the same field only. The caller looks at what is selected then before it changes anything. */
+    /** Selects the same place again, in the same app only. The caller looks at what is selected then, before it changes anything. */
     suspend fun select(mark: Mark) = withContext(Dispatchers.Default) {
-        if (isPassword() != false || place() != mark.place) return@withContext
+        if (isPassword() != false || owner() != mark.app) return@withContext
         if (Build.VERSION.SDK_INT >= 33 && editor() != null) service.inputMethod?.currentInputConnection?.setSelection(mark.start, mark.end)
         else focused()?.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, mark.start); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, mark.end)

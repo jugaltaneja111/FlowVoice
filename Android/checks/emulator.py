@@ -533,7 +533,7 @@ def learn():
     for _ in range(12):
         time.sleep(1)
         if page.get("words") == "The meetings are tomorrow.": break
-    check("the edit takes the place of the selected text", ok and page.get("words") == "The meetings are tomorrow.", page.get("words")); picture("replaced")
+    check("the edit takes the place of the selected text", ok and page.get("words") == "The meetings are tomorrow.", page.get("words")) or log(sh("logcat -d -s FlowVoice")[-600:]); picture("replaced")
     services.mode["live"] = "broken"; order("words.value='';words.focus()"); into("words"); ok = dictate(english); time.sleep(1.5); first = page.get("words", "")
     sh("input keyevent 21 21 21 21 21 21"); sh("input keyevent 67 67 67 67 67"); sh("input text yntra"); time.sleep(1.5); after = page.get("words", ""); time.sleep(4.5); picture("learned")
     services.mode["live"] = "good"; microphone(False); opened("Words"); found = reach("^zyntra$", 3) is not None; picture("learned-word")
@@ -556,7 +556,7 @@ def keep():
     try: all = plistlib.loads(backup.open_(data, "correct-horse-battery")); ok = all["version"] == 1 and len(all["dictationRecordRows"]) >= 1 and all["dictionaryEntryRows"][0]["term"] == "zyntra" and services.KEY not in str(all)
     except Exception as e: all, ok = repr(e), False
     check("a backup is saved, encrypted and without keys", ok, str(all)[:600]); time.sleep(1)
-    press("^Open one$"); time.sleep(2); press("^FlowVoice-.*\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
+    press("^Open one$"); time.sleep(6); press("^FlowVoice-.*\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
     for _ in range(4): scroll(up=True)
     check("it opens again and adds nothing twice", ok and find("^Added 0\\.", 5) is not None, [w for w in words() if len(w) > 30][:3]); picture("backup-done"); back()
 

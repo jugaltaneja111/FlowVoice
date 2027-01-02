@@ -141,7 +141,6 @@ class FloatingMicService : AccessibilityService() {
         }
     }
 
-    private var mark: TextField.Mark? = null
     private fun edit(text: String, at: TextField.Mark?) {
         picked = text
         mark = at
@@ -159,6 +158,7 @@ class FloatingMicService : AccessibilityService() {
                     return@launch
                 }
             }
+            Log.i("FlowVoice", "The edited text could not be selected again, place known: ${mark != null}, field: ${field.mark()?.let { it.app == mark?.app }}")
             field.copy(result)
             say("The text is no longer selected. The edit is copied")
         }
@@ -234,6 +234,8 @@ class FloatingMicService : AccessibilityService() {
         /** The selected text that the edit window was opened for. */
         var picked: String? = null
             private set
+        /** Where that text was. Kept here, because Android may start the service anew while the window is open. */
+        private var mark: TextField.Mark? = null
         /** False when the button has been turned off meanwhile. */
         fun putBack(source: String, result: String): Boolean { picked = null; return service?.putBack(source, result) != null }
         /** Whether the person has turned the button on in Android's settings. */
