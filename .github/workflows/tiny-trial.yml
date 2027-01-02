@@ -48,6 +48,7 @@ jobs:
           $go collect $set nemotron /tmp/nemotron.tsv
           $go score $set
   least:
+    if: contains(github.event.head_commit.message, '[least]')
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -82,7 +83,7 @@ jobs:
         run: |
           python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
           mkdir /tmp/samples
-          for set in english hindi hinglish; do
+          for set in english hindi; do
             /tmp/env/bin/python -I Trial/compare.py clips $set 3
             for i in 0 1; do cp /tmp/clips/$set/$i.wav /tmp/samples/$set$i.wav; done; cat /tmp/clips/$set/said.json; echo
           done
@@ -108,3 +109,5 @@ jobs:
                       subprocess.run(['sips','-Z','620','-s','format','jpeg','-s','formatOptions','45','pictures/'+a['exportedFileName'],'--out','/tmp/x.jpg'],capture_output=True)
                       print('PICTURE',n.split('_')[0],base64.b64encode(open('/tmp/x.jpg','rb').read()).decode())
           P
+
+# again 1

@@ -176,21 +176,27 @@ final class MicTests: XCTestCase {
         let given = ProcessInfo.processInfo.environment
         let samples = URL(fileURLWithPath: try XCTUnwrap(given["FLOW_SAMPLES"])), group = URL(fileURLWithPath: try XCTUnwrap(given["FLOW_GROUP"]))
         let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        // A row's label can go on with its value, as in "Transcription, Apple".
         func row(_ text: String) -> XCUIElement { flow.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch }
+        @discardableResult func reach(_ text: String) -> Bool {
+            _ = row(text).waitForExistence(timeout: 5)
+            for _ in 0..<6 where !(row(text).exists && row(text).isHittable) { flow.swipeUp(velocity: .slow); sleep(1) }
+            return row(text).exists
+        }
         func settings(_ page: String) {
             flow.launchArguments = []
             flow.launch()
             XCTAssertTrue(flow.buttons["Settings"].firstMatch.waitForExistence(timeout: 30))
             flow.buttons["Settings"].firstMatch.tap()
-            for _ in 0..<4 where !(flow.buttons[page].firstMatch.waitForExistence(timeout: 4) && flow.buttons[page].firstMatch.isHittable) { flow.swipeUp() }
-            flow.buttons[page].firstMatch.tap()
+            sleep(2)
+            guard reach(page) else { return XCTFail("No \(page)\n\(flow.debugDescription)") }
+            row(page).tap()
             sleep(2)
         }
         settings("Transcription")
         picture("t1 before")
         let download = row("Download TinyASR")
-        for _ in 0..<4 where !(download.exists && download.isHittable) { flow.swipeUp(velocity: .slow) }
-        guard download.exists else { return XCTFail("No download\n\(flow.debugDescription)") }
+        guard reach("Download TinyASR") else { return XCTFail("No download\n\(flow.debugDescription)") }
         XCTAssertTrue(row("Download Nemotron").exists || row("This iPhone").exists)
         download.tap()
         sleep(1)
@@ -220,7 +226,7 @@ final class MicTests: XCTestCase {
         }
         flow.terminate()
         settings("Transcription")
-        for _ in 0..<4 where !row("Last keyboard transcription").exists { flow.swipeUp() }
+        reach("Last keyboard transcription")
         picture("t5 after")
         XCTAssertTrue(flow.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'TinyASR · On device' OR value CONTAINS 'TinyASR · On device'")).firstMatch.exists, "TinyASR was not used")
         let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
@@ -229,7 +235,7 @@ final class MicTests: XCTestCase {
         sleep(6)
         picture("t6 keyboard")
         settings("Diagnostics")
-        for _ in 0..<4 where !row("Keyboard memory").exists { flow.swipeUp(velocity: .slow) }
+        reach("Keyboard memory")
         picture("t7 diagnostics")
         print("MIC tiny: \(flow.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("MB") })")
     }
