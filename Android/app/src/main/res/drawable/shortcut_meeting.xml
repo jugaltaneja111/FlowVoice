@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/brand" />
+    <foreground><inset android:drawable="@drawable/ic_meeting" android:inset="34%" /></foreground>
+</adaptive-icon>

@@ -67,7 +67,7 @@ object EnglishLetters {
         return out.toString()
     }
 
-    private fun word(value: String): String {
+    internal fun word(value: String): String {
         val w = Normalizer.normalize(value.filter { it != '\u200C' && it != '\u200D' }, Normalizer.Form.NFC)
         WordTable.value('h', w)?.let { return it }
         val loose = w.filter { it != '\u093C' }.replace('\u0901', '\u0902')

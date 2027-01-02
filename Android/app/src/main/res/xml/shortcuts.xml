@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="dictate" android:icon="@drawable/shortcut_mic" android:shortcutShortLabel="@string/dictate">
+        <intent android:action="com.jugaltaneja.flowvoice.DICTATE" android:targetPackage="com.jugaltaneja.flowvoice" android:targetClass="com.jugaltaneja.flowvoice.QuickActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="note" android:icon="@drawable/shortcut_note" android:shortcutShortLabel="@string/quick_note">
+        <intent android:action="com.jugaltaneja.flowvoice.NOTE" android:targetPackage="com.jugaltaneja.flowvoice" android:targetClass="com.jugaltaneja.flowvoice.QuickActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="meeting" android:icon="@drawable/shortcut_meeting" android:shortcutShortLabel="@string/record_meeting">
+        <intent android:action="com.jugaltaneja.flowvoice.MEETING" android:targetPackage="com.jugaltaneja.flowvoice" android:targetClass="com.jugaltaneja.flowvoice.QuickActivity" />
+    </shortcut>
+</shortcuts>

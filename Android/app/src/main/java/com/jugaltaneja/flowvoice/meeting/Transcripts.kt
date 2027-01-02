@@ -75,7 +75,7 @@ class Transcripts(private val app: FlowVoice) {
     }
 
     private suspend fun work(meeting: Meeting) {
-        val settings = app.settings.value
+        val settings = app.rules()
         try {
             val note = transcribe(meeting, settings)
             val minutes = app.library.minutes(meeting.id) ?: return
@@ -141,7 +141,7 @@ class Transcripts(private val app: FlowVoice) {
 
     /** Uses the service the person chose, or rules on this phone. A service that fails never leaves a meeting without a summary. */
     private suspend fun summarise(id: String, minutes: Minutes, day: Long): String? {
-        val settings = app.settings.value
+        val settings = app.rules()
         var problem: String? = null
         val made = if (settings.summaries == Cleanup.Local) null else try {
             Summary.write(minutes, settings, app.secrets) { says -> state.update { it?.copy(says = says, share = null) } }

@@ -1,9 +1,10 @@
 name: Android
-# Builds and checks the Android app. It publishes nothing: the APK is a file attached to the run.
+# Builds and checks the Android app. The APK is a file attached to the run. On main, the build that was tested on a phone
+# (Android/tested.txt) is published once, as it is, in a release of its own.
 on:
   push:
-    branches: [claude/android-app]
-    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+    branches: [main, claude/android-**]
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml, .github/android-release-notes.md, scripts/publish-android.sh]
   pull_request:
     paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
   workflow_dispatch:
@@ -11,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   ANDROID_NDK_VERSION: 28.2.13676358
 jobs:
@@ -27,11 +28,15 @@ jobs:
         if: matrix.for == 'emulator'
         run: |
           mkdir -p Android/app/src/androidTest/assets
-          swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -1
-          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
+          python3 Android/checks/archive_form.py
+          swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -12
+          cases="$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases"; mkdir -p /tmp/out/swift; cp "$cases" /tmp/out/swift/
+          ldd "$cases" | awk '$3 ~ /swift/ {print $3}' | xargs cp -t /tmp/out/swift/
+          "$cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
           cp Android/Cases/meeting.json Android/app/src/androidTest/assets/meeting.json
-          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
-          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
+          "$cases" learn < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/learned.tsv
+          "$cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
+          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/*
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: Build TinyASR
@@ -51,7 +56,7 @@ jobs:
           # Without a lasting key in the repository's secrets, the build is signed with a throwaway one.
           [ -n "$KEY" ] && echo "Signed with the lasting key" || echo "Signed with a throwaway key"
           if [ -n "$KEY" ]; then export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks"; echo "$KEY" | base64 -d > "$ANDROID_KEYSTORE_FILE"; fi
-          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }} || { grep -A3 -E 'Error:' app/build/reports/lint-results-release.txt; exit 1; }
+          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787 -Pspeech=http://10.0.2.2:8788' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }} || { grep -A3 -E 'Error:' app/build/reports/lint-results-release.txt; exit 1; }
           grep -E 'Warning:' app/build/reports/lint-results-release.txt | sed 's|.*/flowvoice/||' | cut -c1-200 || true
           mkdir -p /tmp/out; find app/build/outputs/apk -name '*.apk' -exec cp {} /tmp/out/ \;
           [ ${{ matrix.for }} = emulator ] || mv /tmp/out/app-release.apk /tmp/out/FlowVoice-Android-test.apk
@@ -65,10 +70,26 @@ jobs:
           "$tools/zipalign" -c -P 16 4 $apk && echo "Ready for phones with 16 KB memory pages"
           sha256sum $apk; unzip -lv $apk | sort -k3 -n -r | head -8
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*.apk, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
+        with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
+  # Away from main this only checks that the tested build is what a release would hold.
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ONLY_CHECK: ${{ github.ref != 'refs/heads/main' }}
+        run: bash scripts/publish-android.sh
   # Real dictations in an emulator: Android 11 (the oldest supported), 13, 14 and 16.
   emulator:
     needs: build
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The Android 16 emulator often loses sound (Android itself reports "not silenced"), so its result is for reading only.
@@ -77,14 +98,14 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 33, 34, 36]
-        part: [dictation, account, meeting]
+        part: [dictation, account, meeting, features, editing]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: for-the-emulator, path: /tmp/apks }
       - name: Recordings to speak
         run: |
-          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography pypdf
           /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
       - name: Start the emulator
         run: |

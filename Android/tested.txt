@@ -1,0 +1,6 @@
+# The build that was tested on a phone and may be published. scripts/publish-android.sh reads this.
+version=0.3.1
+run=53305750171
+commit=770a883fb2fed0c5d5dccb037e60e7f2f67b9b5a
+sha256=0a3940d580d73bd5ef21d575c952986e3f333d36e9ada04f0d29cebd9cb68b16
+certificate=d26004f42e0718d191b3425582bb48234bcc28c557cf683d5357a81f8b0a7a44

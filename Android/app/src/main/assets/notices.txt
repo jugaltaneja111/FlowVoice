@@ -7,6 +7,7 @@ sherpa-onnx 1.13.8 (github.com/k2-fsa/sherpa-onnx), Apache License 2.0
 ONNX Runtime (github.com/microsoft/onnxruntime), MIT License, Copyright (c) Microsoft Corporation
 Kotlin and kotlinx.coroutines, JetBrains, Apache License 2.0
 AndroidX, Jetpack Compose and Material icons, The Android Open Source Project, Apache License 2.0
+OkHttp 4.12.0 and Okio, Square, Inc., Apache License 2.0
 Words.tsv, adapted from the Dakshina dataset (Google) and wordfreq, shared under CC BY-SA 4.0: creativecommons.org/licenses/by-sa/4.0
 
 DOWNLOADED WHEN YOU CHOOSE AN OFFLINE SPEECH ENGINE

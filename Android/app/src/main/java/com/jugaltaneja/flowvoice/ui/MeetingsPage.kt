@@ -95,7 +95,7 @@ fun MeetingsPage(app: FlowVoice, edges: PaddingValues) {
         when (val now = opening) {
             is Opening.Meeting -> { open = now.id.takeIf { it != app.recorder.live.value?.id }; app.opening.value = null }
             is Opening.Record -> { open = null; app.opening.value = null; if (now.start && !app.recorder.busy) begin(now.title) else wanted = now.title }
-            null -> Unit
+            else -> Unit
         }
     }
     val shownMeeting = meetings.firstOrNull { it.id == open }
@@ -225,7 +225,7 @@ internal fun Ask(app: FlowVoice, one: Minutes?, close: () -> Unit) {
     var question by rememberSaveable { mutableStateOf("") }
     var answer by rememberSaveable { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
-    val service = app.settings.value.summaries
+    val service = app.rules().summaries
     AlertDialog(
         onDismissRequest = close, title = { Text(if (one == null) "Ask about your meetings" else "Ask about this meeting") },
         text = {
@@ -242,7 +242,7 @@ internal fun Ask(app: FlowVoice, one: Minutes?, close: () -> Unit) {
                 scope.launch {
                     answer = try {
                         val all = if (one != null) listOf(one) else app.library.meetings.value.filter { it.state == MeetingState.Ready }.take(200).mapNotNull { app.library.minutes(it.id) }
-                        withContext(Dispatchers.Default) { Summary.ask(question.trim(), all, app.settings.value, app.secrets) }
+                        withContext(Dispatchers.Default) { Summary.ask(question.trim(), all, app.rules(), app.secrets) }
                     } catch (e: Problem) { e.message + "." } finally { working = false }
                 }
             }, enabled = question.isNotBlank() && !working) { Text("Ask") }

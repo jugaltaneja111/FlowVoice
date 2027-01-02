@@ -27,9 +27,10 @@ internal object Sharing {
 
     fun text(m: Minutes, at: Long, transcript: Boolean) = lines(m, at, transcript).joinToString("\n") { (style, line) -> when (style) { Style.Title -> line; Style.Heading -> "\n$line"; Style.Body -> line; Style.Item -> "• $line" } }
 
-    fun word(m: Minutes, at: Long, transcript: Boolean): ByteArray {
+    fun word(m: Minutes, at: Long, transcript: Boolean) = word(lines(m, at, transcript))
+    fun word(lines: List<Pair<Style, String>>): ByteArray {
         fun safe(text: String) = text.filter { it >= ' ' && it != '\uFFFE' && it != '\uFFFF' }.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        val body = lines(m, at, transcript).joinToString("") { (style, line) ->
+        val body = lines.joinToString("") { (style, line) ->
             val (size, bold, before) = when (style) { Style.Title -> Triple(36, true, 0); Style.Heading -> Triple(26, true, 240); else -> Triple(22, false, 0) }
             "<w:p><w:pPr>" + (if (style == Style.Heading || style == Style.Title) "<w:keepNext/>" else "") + "<w:spacing w:before=\"$before\" w:after=\"100\"/>" + (if (style == Style.Item) "<w:ind w:left=\"360\" w:hanging=\"240\"/>" else "") + "</w:pPr><w:r><w:rPr>" +
                 "<w:rFonts w:ascii=\"Calibri\" w:hAnsi=\"Calibri\" w:cs=\"Nirmala UI\"/>" + (if (bold) "<w:b/><w:bCs/>" else "") + "<w:sz w:val=\"$size\"/><w:szCs w:val=\"$size\"/></w:rPr><w:t xml:space=\"preserve\">" + (if (style == Style.Item) "•  " else "") + safe(line) + "</w:t></w:r></w:p>"
