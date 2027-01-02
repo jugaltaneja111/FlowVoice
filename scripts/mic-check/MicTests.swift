@@ -48,6 +48,13 @@ final class MicTests: XCTestCase {
         settings.terminate()
     }
 
+    /// A busy simulator can show Apple's keyboard when an app comes back. The dictation has to wait for ours.
+    private func leaveAppleKeyboard(_ host: XCUIApplication) {
+        let ours = ["Keyboard options", "Insert", "Close"].contains { host.buttons[$0].exists }
+        let next = host.buttons["Next keyboard"].firstMatch
+        if !ours, next.exists { print("MIC 0: Apple's keyboard came up"); next.tap() }
+    }
+
     private func showKeyboard(_ host: XCUIApplication) -> XCUIElement {
         // A slow simulator needs a few tries to load the keyboard; until then iOS shows Apple's.
         let menu = host.buttons["Keyboard options"].firstMatch
@@ -102,13 +109,16 @@ final class MicTests: XCTestCase {
                 if round == 0 { _ = flow.wait(for: .runningForeground, timeout: 20); sleep(2) }
                 let insert = host.buttons["Insert"].firstMatch
                 var ready = false
-                for _ in 0..<40 where !ready { ready = insert.exists && insert.isHittable; if !ready { Thread.sleep(forTimeInterval: 0.5) } }
+                for turn in 1...50 where !ready {
+                    ready = insert.exists && insert.isHittable
+                    if !ready { Thread.sleep(forTimeInterval: 0.5); if turn % 10 == 0 { leaveAppleKeyboard(host) } }
+                }
                 guard ready else { XCTFail("\(box), \(way): not listening"); picture("d \(box) \(round) not listening"); host.activate(); break }
                 sleep(2)
                 insert.tap()
                 if way == "leaves" { XCUIDevice.shared.press(.home); sleep(8); host.activate() }
                 if way == "hides the keyboard" { hide.tap() }
-                for _ in 0..<30 where words() == already { Thread.sleep(forTimeInterval: 0.5) }
+                for turn in 1...50 where words() == already { Thread.sleep(forTimeInterval: 0.5); if turn % 10 == 0 { leaveAppleKeyboard(host) } }
                 sleep(3)
                 picture("d \(box) \(round) \(way)")
                 let offered = host.buttons.matching(NSPredicate(format: "label CONTAINS 'Insert again' OR label CONTAINS 'not typed yet'")).firstMatch.exists
