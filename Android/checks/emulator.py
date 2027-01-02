@@ -322,6 +322,13 @@ def write():
     check("notes and snippets reach the account", any(re.match("Call .* bank tomorrow$", n) for n in notes) and {"trigger": "my address", "text": "12, MG Road"} in account.items("snip").values(), (notes, list(account.items("snip").values())))
     opened("Notes"); check("a later note from the PC arrives", find("^Written later on the PC$", 4) is not None)
 
+def again():
+    """Signs out and in again. This time the page goes straight back to the app, without anything to press."""
+    opened("Settings"); ok = reach("^Sign out$"); press("^Sign out$"); out = find("^Signed out on this phone", 3) is not None; account.known[0] = True
+    press("^Sign in with Google$"); time.sleep(8); picture("signed-in-again")
+    check("signs in again when the browser already knows the person", ok is not None and out and find("^test@example.com$", 3) is not None and find("^Up to date", 10) is not None)
+    if find("^test@example.com$", 1) is None: back()
+
 def recording(): return "MeetingService" in sh(f"dumpsys activity services {APP}") and "isForeground=true" in sh(f"dumpsys activity services {APP}/.meeting.MeetingService")
 def notes_done(seconds=120):
     """Waits until no meeting is being worked on."""
@@ -399,7 +406,7 @@ sh("settings put global window_animation_scale 0; settings put global transition
 steps = {"dictation": [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
-    browser, afterwards], "account": [setup, sign_in, write, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards]}[part]
+    browser, afterwards], "account": [setup, sign_in, write, again, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards]}[part]
 for step in steps:
     try: step()
     except Exception as e: check(getattr(step, "__name__", "step"), False, repr(e))

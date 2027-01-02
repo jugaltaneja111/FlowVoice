@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import com.jugaltaneja.flowvoice.BuildConfig
 import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.data.Secrets
@@ -52,7 +53,9 @@ class Account(private val app: FlowVoice) {
         val link = Uri.parse(BuildConfig.CLOUD + "/auth/v1/authorize").buildUpon()
             .appendQueryParameter("provider", "google").appendQueryParameter("redirect_to", CALLBACK)
             .appendQueryParameter("code_challenge", encode(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))).appendQueryParameter("code_challenge_method", "s256").build()
-        says.value = try { from.startActivity(Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE)); "Finish signing in in your browser." } catch (e: ActivityNotFoundException) { "There is no browser to sign in with." }
+        // A browser that knows this extra opens the page on top of FlowVoice, and it goes away by itself afterwards. Others ignore it.
+        val page = Intent(Intent.ACTION_VIEW, link).addCategory(Intent.CATEGORY_BROWSABLE).putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        says.value = try { from.startActivity(page); "Finish signing in in your browser." } catch (e: ActivityNotFoundException) { "There is no browser to sign in with." }
     }
 
     /** The browser came back to flowvoice://auth/callback. Another app could open that address too, so it counts only after signIn. */

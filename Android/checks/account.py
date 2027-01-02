@@ -7,6 +7,7 @@ OWNER, CODE = "11111111-2222-4333-8444-555555555555", "008J4-CT4AN-K7F24-SNAXW-S
 SECRET = bytes(i * 17 for i in range(16))
 rows, lock, pending, problems = {}, threading.Lock(), {}, []
 token = {"now": "", "refresh": ""}
+known = [False] # Whether the page sends people on without asking, as Google does for someone it knows.
 
 def derive(purpose):
     root = hmac.new(b"FlowVoice sync v1", SECRET, hashlib.sha256).digest()
@@ -56,6 +57,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         if url.path == "/auth/v1/authorize":
             if q.get("provider") != "google" or q.get("redirect_to") != "flowvoice://auth/callback" or q.get("code_challenge_method") != "s256": problems.append("sign-in address " + self.path)
             code = secrets.token_hex(8); pending[code] = q.get("code_challenge")
+            if known[0]: self.send_response(302); self.send_header("Location", f"flowvoice://auth/callback?code={code}"); self.end_headers(); return
             return self.reply(f"<!doctype html><meta name=viewport content='width=device-width'><body style='font:24px sans-serif'><p>A made-up sign-in page</p><a href='flowvoice://auth/callback?code={code}'>Continue as Test Person</a>", kind="text/html")
         if url.path != "/rest/v1/flowvoice_items": return self.reply({}, 404)
         if not self.allowed(): return
