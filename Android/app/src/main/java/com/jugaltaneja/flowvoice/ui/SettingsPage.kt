@@ -97,7 +97,7 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
         Card {
             if (!on) { Note("It is off in Android's settings."); Button({ explain = true }) { Text("Turn on") } }
             else OutlinedButton({ context.startActivity(Intent(Android.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Android's accessibility settings") }
-            Toggle("Show the button", s.showButton, "Appears while a keyboard is open. Drag it to move it.") { v -> app.settings.change { it.copy(showButton = v) } }
+            Toggle("Show the button", s.showButton, "A purple microphone that appears while a keyboard is open. Drag it to move it.") { v -> app.settings.change { it.copy(showButton = v) } }
             Toggle("Show it all the time", s.alwaysShow, "For phones and tablets with a separate keyboard.") { v -> app.settings.change { it.copy(alwaysShow = v) } }
             Toggle("Vibrate", s.vibrate, "When a dictation starts and ends.") { v -> app.settings.change { it.copy(vibrate = v) } }
             Note("If the button goes missing, your phone may have stopped FlowVoice to save battery. Allow it to run in the background in the phone's battery settings.")

@@ -11,6 +11,7 @@ import android.os.Vibrator
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Toast
 import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Outcome
@@ -41,6 +42,7 @@ class FloatingMicService : AccessibilityService() {
 
     override fun onServiceConnected() {
         running.value = true
+        if (switchedOff) { switchedOff = false; tell("FlowVoice's microphone is on. It appears when a keyboard opens.") }
         app.library // Reads the dictionary before the first dictation.
         val view = FloatingMic(this, onTap = ::tap, onCancel = { app.dictations.cancel() })
         button = view
@@ -95,7 +97,7 @@ class FloatingMicService : AccessibilityService() {
         scope.launch {
             val message = when (outcome) {
                 is Outcome.Text -> when (field.type(outcome.text)) {
-                    Typed.Yes -> outcome.note
+                    Typed.Yes -> { if (!app.settings.value.buttonTried) app.settings.change { it.copy(buttonTried = true) }; outcome.note }
                     Typed.Copied -> "Copied. Tap in a text field and paste"
                     Typed.Password -> "FlowVoice never types in password fields" + if (app.settings.value.saveHistory) ". The text is in your history" else ""
                 }
@@ -113,7 +115,13 @@ class FloatingMicService : AccessibilityService() {
         if (app.settings.value.vibrate) getSystemService(Vibrator::class.java).vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
     }
 
-    override fun onUnbind(intent: Intent?): Boolean { stop(); return super.onUnbind(intent) }
+    override fun onUnbind(intent: Intent?): Boolean {
+        stop()
+        // Someone who taps Android's icon expects to dictate, so say what it did.
+        if (AndroidShortcut.isOn(this)) { switchedOff = true; tell("FlowVoice's microphone is off. Android's shortcut only turns it on and off.") }
+        return super.onUnbind(intent)
+    }
+    private fun tell(words: String) = Toast.makeText(applicationContext, words, Toast.LENGTH_LONG).show()
     override fun onDestroy() { stop(); super.onDestroy() }
     private fun stop() {
         if (mine) app.dictations.cancel()
@@ -125,6 +133,7 @@ class FloatingMicService : AccessibilityService() {
 
     companion object {
         private val running = MutableStateFlow(false)
+        private var switchedOff = false
         /** Whether the person has turned the button on in Android's settings. */
         val isOn: StateFlow<Boolean> = running
     }

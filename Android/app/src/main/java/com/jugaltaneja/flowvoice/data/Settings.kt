@@ -45,6 +45,8 @@ data class Settings(
     val saveHistory: Boolean = true,
     /** The person has read what the accessibility permission is for and agreed to go on. */
     val permissionExplained: Boolean = false,
+    /** The floating button has typed something once, or the person closed the card that shows how it works. */
+    val buttonTried: Boolean = false,
 )
 
 class SettingsStore(context: Context) {
@@ -83,6 +85,7 @@ class SettingsStore(context: Context) {
                 vibrate = getBoolean("vibrate", d.vibrate),
                 saveHistory = getBoolean("saveHistory", d.saveHistory),
                 permissionExplained = getBoolean("permissionExplained", d.permissionExplained),
+                buttonTried = getBoolean("buttonTried", d.buttonTried),
             )
         }
     }
@@ -104,5 +107,6 @@ class SettingsStore(context: Context) {
         putBoolean("vibrate", s.vibrate)
         putBoolean("saveHistory", s.saveHistory)
         putBoolean("permissionExplained", s.permissionExplained)
+        putBoolean("buttonTried", s.buttonTried)
     }.apply()
 }

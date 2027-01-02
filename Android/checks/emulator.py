@@ -185,6 +185,36 @@ def setup():
     sh("input keyevent HOME")
     check("the button is hidden without a keyboard", button() is None)
 
+SERVICE = f"{APP}/{APP}.typing.FloatingMicService"
+def on(): return "FloatingMicService" in sh("settings get secure enabled_accessibility_services")
+
+def first_try():
+    """Looking at the screen stops accessibility services for a moment and hides the card, so its box is found by tapping."""
+    sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("try")
+    wide, high = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    for part in (.27, .24, .30, .21, .33):
+        tap(wide // 2, int(high * part)); time.sleep(1)
+        if appear(3): break
+    ok = dictate(hindi, "try-listening"); time.sleep(1); picture("tried")
+    texts = [n.get("text") or "" for n in screen()]
+    check("dictates into the box that shows how it works", ok and any(like(t, hindi) >= .5 for t in texts), [t for t in texts if len(t) > 20][:4])
+    sh("input keyevent BACK"); sh("input keyevent HOME"); time.sleep(1)
+
+def shortcut():
+    """Android's own icon for FlowVoice turns the service off and on. FlowVoice has to say so."""
+    sh(f"settings put secure accessibility_button_targets {SERVICE}"); time.sleep(2)
+    sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("shortcut")
+    check("the app asks to turn off Android's shortcut", find("^Turn off Android's Shortcut$", 3) is not None)
+    time.sleep(3); sh("input keyevent HOME"); time.sleep(1); before = on()
+    log("  ", sh("cmd accessibility call-system-action 11").strip()[:200]); time.sleep(1.2); picture("shortcut-off"); off = not on(); time.sleep(4)
+    sh("cmd accessibility call-system-action 11"); time.sleep(1.2); picture("shortcut-on"); again = on()
+    check("Android's shortcut turns the button off and on, as expected", before and off and again, (before, off, again))
+    sh("settings delete secure accessibility_button_targets"); time.sleep(1)
+    sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1"); time.sleep(3)
+    sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3)
+    check("the warning goes away with the shortcut", find("^Turn off Android's Shortcut$", 1) is None)
+    sh("input keyevent HOME")
+
 def native(name, start, clip, before=()):
     sh("input keyevent HOME"); time.sleep(3); log(sh(start).strip()[-120:]); time.sleep(5)
     for pattern in before: press(pattern, 2)
@@ -237,7 +267,7 @@ def afterwards():
 
 level = int(sh("getprop ro.build.version.sdk"))
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1; svc power stayon true; input keyevent 82")
-steps = [setup,
+steps = [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
     browser, afterwards, instrumented]

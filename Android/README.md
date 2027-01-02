@@ -25,6 +25,8 @@ TinyASR wrote 81% of the English words in the mixed sentences in English letters
 
 Android lets an app type into other apps only with this permission. FlowVoice uses it to see when a keyboard is open, to check that the field is not a password field, to read the text just before the cursor for spacing, and to type. Nothing from the screen is saved or sent. The app says so before it opens Android's settings.
 
+Android's page for the permission also has a switch called Shortcut. It shows Android's own icon with FlowVoice's logo, and a tap on that icon turns FlowVoice's permission off or on. An app can get those taps instead only by asking for the icon to be on the screen all the time (`flagRequestAccessibilityButton`), so FlowVoice leaves it alone, asks people to keep it off, and says what happened when it is tapped.
+
 ## Code
 
 - `app/src/main/java/.../text` is the iPhone app's cleanup, written again in Kotlin. The shared Swift code builds for Android, but it would add about 22 MB to the app. `Cases` writes down what the Swift code answers, and the checks compare every answer, so a change on one side alone makes them fail.

@@ -82,7 +82,7 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
     }
     val days = remember(shown) { shown.groupBy { DateUtils.getRelativeTimeSpanString(it.createdAt, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() } }
     LazyColumn(contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { SetupCard(app, openSettings) }
+        item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ShortcutCard(); SetupCard(app, openSettings) } }
         item { Talk(app, history) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it } }
         if (pad.isNotEmpty()) item {
             Card {

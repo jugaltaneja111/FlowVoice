@@ -34,8 +34,8 @@ android {
         applicationId = "com.jugaltaneja.flowvoice"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=none" } }
         // Phones use arm64. The emulator checks add x86_64.

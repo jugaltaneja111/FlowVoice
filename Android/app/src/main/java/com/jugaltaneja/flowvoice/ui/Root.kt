@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +48,7 @@ import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.speech.ModelState
+import com.jugaltaneja.flowvoice.typing.AndroidShortcut
 import com.jugaltaneja.flowvoice.typing.FloatingMicService
 
 private enum class Page(val title: String, val icon: ImageVector) {
@@ -73,7 +76,7 @@ fun Root(app: FlowVoice) = Look {
 
 fun PaddingValues.page() = PaddingValues(start = 16.dp, end = 16.dp, top = calculateTopPadding() + 8.dp, bottom = calculateBottomPadding() + 24.dp)
 
-/** What is left to set up, in order. Nothing is shown once it is all done. */
+/** What is left to set up, in order. Once it is all done, this shows how the floating microphone works until it has been used. */
 @Composable
 fun SetupCard(app: FlowVoice, openSettings: () -> Unit) {
     val context = LocalContext.current
@@ -85,7 +88,7 @@ fun SetupCard(app: FlowVoice, openSettings: () -> Unit) {
     val model = if (engine != null && engine != Engine.ElevenLabs) app.models.state(engine).collectAsStateWithLifecycle().value else null
     val speech = if (engine == Engine.ElevenLabs) remember(looks) { app.secrets.get(Secrets.Name.ElevenLabs).isNotEmpty() } else model == ModelState.Ready
     val button by FloatingMicService.isOn.collectAsStateWithLifecycle()
-    if (microphone && speech && button) return
+    if (microphone && speech && button) { TryButton(app); return }
     var asked by rememberSaveable { mutableStateOf(false) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { asked = true; looks++ }
     var explain by rememberSaveable { mutableStateOf(false) }
@@ -103,6 +106,37 @@ fun SetupCard(app: FlowVoice, openSettings: () -> Unit) {
         Step("Turn on the floating microphone", button) { Button({ explain = true }) { Text("Continue") } }
     }
     if (explain) ButtonPermission(app) { explain = false }
+}
+
+/** A place to use the floating microphone for the first time, so that nobody has to guess where it appears. */
+@Composable
+private fun TryButton(app: FlowVoice) {
+    var show by rememberSaveable { mutableStateOf(!app.settings.value.buttonTried) }
+    var words by rememberSaveable { mutableStateOf("") }
+    if (!show) return
+    Card {
+        Text("Try the floating microphone", style = MaterialTheme.typography.titleMedium)
+        Text("Tap the box below. When the keyboard opens, a purple microphone appears above it. Tap that, speak, then tap the tick.")
+        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text("Tap here") }, minLines = 2, maxLines = 6)
+        Note("It works the same way in WhatsApp, Gmail and your other apps. It is hidden while no keyboard is open.")
+        Button({ app.settings.change { it.copy(buttonTried = true) }; show = false }) { Text("Done") }
+    }
+}
+
+/** Android's own icon looks like the floating microphone and turns it off, so say so while it is there. */
+@Composable
+fun ShortcutCard() {
+    val context = LocalContext.current
+    var looks by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { looks++; onPauseOrDispose { } }
+    val button by FloatingMicService.isOn.collectAsStateWithLifecycle()
+    if (!remember(looks, button) { AndroidShortcut.isOn(context) }) return
+    Card {
+        Text("Turn off Android's Shortcut", style = MaterialTheme.typography.titleMedium)
+        Text("The FlowVoice icon at the edge of your screen is Android's own. It doesn't dictate. Each tap on it turns the floating microphone off or on.")
+        Note("In the next screen, tap FlowVoice button. Keep FlowVoice button on and switch Shortcut off.")
+        Button({ context.startActivity(Intent(Android.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Open Android settings") }
+    }
 }
 
 @Composable
@@ -125,7 +159,7 @@ fun ButtonPermission(app: FlowVoice, close: () -> Unit) {
                 Text("To type into your other apps, FlowVoice needs Android's accessibility permission. Android describes it as full control of the screen, so here is all that FlowVoice does with it:")
                 Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words")
                 Text("FlowVoice does not save or send anything from your screen. You can turn this off at any time in the same place.")
-                Note("In the next screen, tap FlowVoice button (on some phones it is under Installed apps or Downloaded apps) and switch it on.")
+                Note("In the next screen, tap FlowVoice button (on some phones it is under Installed apps or Downloaded apps) and switch it on. Leave Shortcut off: that is Android's own icon, and it only turns FlowVoice off and on.")
                 Note("If Android says it is a restricted setting: open App info below, tap ⋮ at the top right, tap Allow restricted settings, then come back here.")
             }
         },

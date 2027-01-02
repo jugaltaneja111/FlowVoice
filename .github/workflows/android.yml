@@ -61,7 +61,7 @@ jobs:
           sha256sum $apk; unzip -lv $apk | sort -k3 -n -r | head -8
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*.apk, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
-  # Real dictations in an emulator: Android 11 (the oldest supported), 14 and 16.
+  # Real dictations in an emulator: Android 11 (the oldest supported), 13, 14 and 16.
   emulator:
     needs: build
     runs-on: ubuntu-latest
@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 36]
+        api: [30, 33, 34, 36]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
