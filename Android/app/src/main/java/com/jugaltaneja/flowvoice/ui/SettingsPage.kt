@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
     val s by app.settings.flow.collectAsStateWithLifecycle()
+    val account by app.sync.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val on by FloatingMicService.isOn.collectAsStateWithLifecycle()
@@ -128,7 +129,7 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
         }
     }
     if (explain) ButtonPermission(app) { explain = false }
-    if (clearing) Confirm("Delete all history?", if (app.sync.state.value.linked) "Every saved dictation is removed from all your devices. Your dictionary stays." else "Every saved dictation is removed from this phone. Your dictionary stays.", "Delete all", { clearing = false }) { scope.launch { app.library.deleteAll() } }
+    if (clearing) Confirm("Delete all history?", if (account.linked) "Every saved dictation is removed from all your devices. Your dictionary stays." else "Every saved dictation is removed from this phone. Your dictionary stays.", "Delete all", { clearing = false }) { scope.launch { app.library.deleteAll() } }
     if (notices) Notices { notices = false }
 }
 

@@ -80,6 +80,7 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
     val changes by app.library.changes.collectAsStateWithLifecycle()
     val minutes by produceState<Minutes?>(null, meeting.id, changes) { app.library.minutes(meeting.id)?.let { value = it } }
     val work by app.transcripts.now.collectAsStateWithLifecycle()
+    val account by app.sync.state.collectAsStateWithLifecycle()
     val busy = work?.id == meeting.id || meeting.state == MeetingState.Waiting
     var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
@@ -188,7 +189,7 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
     action?.let { item -> Todo(app, item, minutes?.actions?.any { it.id == item.id } == true, { action = null }) { changed -> edit { m -> m.copy(actions = if (changed == null) m.actions.filter { it.id != item.id } else if (m.actions.any { it.id == item.id }) m.actions.map { if (it.id == item.id) changed else it } else m.actions + changed) } } }
     if (asking) Ask(app, minutes) { asking = false }
     if (again) Confirm("Turn it into text again?", "The transcript is replaced, with any corrections you made in it. Action points you ticked or wrote stay.", "Start", { again = false }) { player?.stop(); app.scope.launch { app.transcripts.again(meeting.id) } }
-    if (deleting) Confirm("Delete this meeting?", "Its text and recording are removed from this phone" + if (app.sync.state.value.linked) ", and its text from all your devices." else ".", "Delete", { deleting = false }) { player?.close(); close(); app.scope.launch { app.library.deleteMeeting(meeting.id) } }
+    if (deleting) Confirm("Delete this meeting?", "Its text and recording are removed from this phone" + if (account.linked) ", and its text from all your devices." else ".", "Delete", { deleting = false }) { player?.close(); close(); app.scope.launch { app.library.deleteMeeting(meeting.id) } }
 }
 
 @Composable

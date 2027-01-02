@@ -122,6 +122,7 @@ private fun Speak(app: FlowVoice, opened: (String) -> Unit, type: () -> Unit) {
 private fun NotePage(app: FlowVoice, edges: PaddingValues, note: QuickNote?, close: () -> Unit) {
     HoldSync(app)
     val context = LocalContext.current
+    val account by app.sync.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(note?.title ?: "") }
     var text by rememberSaveable { mutableStateOf(note?.text ?: "") }
@@ -155,5 +156,5 @@ private fun NotePage(app: FlowVoice, edges: PaddingValues, note: QuickNote?, clo
         }
         Button(::done) { Text("Done") }
     }
-    if (deleting && note != null) Confirm("Delete this note?", if (app.sync.state.value.linked) "It is deleted on all your devices." else "It is removed from this phone.", "Delete", { deleting = false }) { scope.launch { close(); app.library.deleteNote(note.id) } }
+    if (deleting && note != null) Confirm("Delete this note?", if (account.linked) "It is deleted on all your devices." else "It is removed from this phone.", "Delete", { deleting = false }) { scope.launch { close(); app.library.deleteNote(note.id) } }
 }
