@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Usage: run.sh <output folder> <iPhone|iPad> <test name>
+# testTinyASR also needs SAMPLES, a folder of .wav recordings for the app to read.
 # One test for each simulator: it becomes very slow after a while of recording.
 set -uo pipefail
 kind="${2:-iPad}"
