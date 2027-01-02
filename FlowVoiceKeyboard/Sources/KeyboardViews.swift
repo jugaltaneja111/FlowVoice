@@ -32,7 +32,7 @@ struct KeyboardFieldTraits: Equatable {
         type = proxy.keyboardType ?? .default
         returnKey = proxy.returnKeyType ?? .default
         capitals = proxy.autocapitalizationType ?? .sentences
-        corrects = proxy.autocorrectionType != .no && ![.emailAddress, .URL, .webSearch, .asciiCapable].contains(type)
+        corrects = proxy.autocorrectionType != .no && ![.emailAddress, .URL, .webSearch, .asciiCapable, .numberPad, .decimalPad, .asciiCapableNumberPad].contains(type)
     }
 
     var field: KeyboardField {
@@ -40,13 +40,19 @@ struct KeyboardFieldTraits: Equatable {
         case .emailAddress, .twitter: return .email
         case .URL: return .url
         case .webSearch: return .search
+        case .numberPad, .asciiCapableNumberPad: return .digits(separator: nil)
+        case .decimalPad: return .digits(separator: Locale.current.decimalSeparator ?? ".")
         default: return .text
         }
     }
     /// Addresses hold no emoji, and there the space is better used for @ and the dot.
     var emoji: Bool { ![.emailAddress, .URL, .asciiCapable].contains(type) }
     var firstPage: KeyboardPage {
-        [.numbersAndPunctuation, .numberPad, .decimalPad, .asciiCapableNumberPad].contains(type) ? .numbers : .letters
+        switch type {
+        case .numberPad, .decimalPad, .asciiCapableNumberPad: return .digits
+        case .numbersAndPunctuation: return .numbers
+        default: return .letters
+        }
     }
     /// The symbol, its spoken name and whether the key is blue.
     var returnLook: (String, String, Bool) {
@@ -71,6 +77,8 @@ final class KeyboardIdleView: UIView {
     var onVoiceEdit: (() -> Void)?
     var onAction: ((VoiceEdit.Action) -> Void)?
     var voiceEditService: (() -> String?)?
+    /// Types the last dictation again. Nil when there is none to type.
+    var lastDictation: (() -> (() -> Void)?)?
     var onDictate: (() -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
     var onMenuChanged: (() -> Void)?
@@ -289,6 +297,10 @@ final class KeyboardIdleView: UIView {
         drawer.onVoiceEdit = { [weak self] in self?.onVoiceEdit?() }
         drawer.onAction = { [weak self] in self?.onAction?($0) }
         drawer.voiceEditService = { [weak self] in self?.voiceEditService?() }
+        drawer.lastDictation = { [weak self] in
+            guard let insert = self?.lastDictation?() else { return nil }
+            return { self?.setMenuVisible(false); insert() }
+        }
         drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
         drawer.onMode = { [weak self] mode in
             guard let self else { return }
@@ -607,7 +619,7 @@ final class KeyboardIdleView: UIView {
     private func refreshSuggestions() {
         let context = before
         let word = KeyboardTypingHelpers.currentWord(before: context)
-        let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30
+        let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30 && traits.firstPage != .digits
         suggestionBar.isHidden = !shown
         guard shown else { return }
         if let swiped = justSwiped {
@@ -669,6 +681,9 @@ final class KeyboardIdleView: UIView {
         showNotice(message, seconds: 15) { [weak self] in self?.undo(text, replaced: replaced) }
         offersUndo = true
     }
+
+    /// Something was typed since the last dictation.
+    var hasTyped: Bool { !offersUndo }
 
     private func undo(_ text: String, replaced: String?) {
         onUndo?()
@@ -895,6 +910,7 @@ final class KeyboardListeningView: UIView {
         }
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
+        doneButton.accessibilityLabel = "Insert"
 
         statusLabel.font = .systemFont(ofSize: 20, weight: .semibold)
         statusLabel.textAlignment = .center

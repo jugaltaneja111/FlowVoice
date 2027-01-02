@@ -66,6 +66,12 @@ public final class RecordingFile: @unchecked Sendable {
         return KeyboardSpeechOutcome.nearSilent(Data(data[header...]))
     }
 
+    /// What was recorded so far, also while another process still writes it. Nil when nothing was said.
+    public static func spoken(in url: URL) -> Data? {
+        guard !isSilent(url), let data = try? Data(contentsOf: url), data.count > header else { return nil }
+        return Data(data[header..<(header + (data.count - header) / 2 * 2)])
+    }
+
     private static func writeSizes(_ handle: FileHandle, _ bytes: Int) {
         func put(_ value: Int, at offset: UInt64) {
             var little = UInt32(clamping: value).littleEndian

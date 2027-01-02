@@ -94,11 +94,13 @@ final class BackgroundAudioSessionController: ObservableObject {
         arm(minutes: idleMinutes())
     }
 
-    func beginCapture(_ recording: OpenRecording, in folder: URL) throws {
+    /// `earlier` is what the keyboard recorded before the app took over.
+    func beginCapture(_ recording: OpenRecording, in folder: URL, after earlier: Data? = nil) throws {
         dropTakenRecording()
         guard isListening, !isCapturing else { throw CocoaError(.fileWriteUnknown) }
         if !tap.isRunning { try tap.start() }
         let file = try RecordingFile(url: folder.appendingPathComponent(recording.fileName))
+        if let earlier { file.append(earlier) }
         self.file = file
         open = recording
         // Lets the keyboard finish the recording if iOS ends the app.
@@ -107,6 +109,7 @@ final class BackgroundAudioSessionController: ObservableObject {
         isCapturing = true
         captureStarted = Date()
         idleTimer?.invalidate()
+        store.saveHeartbeat(active: isListening, capturing: true)
     }
 
     /// The keyboard took over the recording while iOS had stopped the app.
@@ -190,7 +193,7 @@ final class BackgroundAudioSessionController: ObservableObject {
 
     private func heartbeat() {
         dropTakenRecording()
-        store.saveHeartbeat(active: isListening)
+        store.saveHeartbeat(active: isListening, capturing: isCapturing)
         DarwinNotifier.post(DarwinNotificationName.heartbeat)
         if let file, file.seconds > Self.longestRecording { tap.record(to: nil) }
     }

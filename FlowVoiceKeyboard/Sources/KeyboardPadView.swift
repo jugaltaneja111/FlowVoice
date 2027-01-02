@@ -162,6 +162,10 @@ final class KeyboardPadView: UIView {
 
     private func style(_ cap: KeyCap, _ index: Int, _ pressed: Bool) {
         let kind = pad.layout.keys[index].kind
+        let digits = pad.layout.page == .digits
+        var isDigit = false
+        if digits, case .character(let value) = kind { isDigit = value.first?.isNumber == true }
+        if case .character = kind { cap.look = !digits ? .key : isDigit ? .digit : .separator } else { cap.look = digits ? .plain : .key }
         // The button above the globe speaks for it.
         cap.isAccessibilityElement = kind != .globe
         var fill = theme.key, tint = theme.text
@@ -171,10 +175,11 @@ final class KeyboardPadView: UIView {
             let capital = title.first?.isUppercase == true
             let sign = pad.sign(index)
             cap.sign = sign.map { $0.pulled ? "" : $0.text }
-            if let sign, sign.pulled { cap.set(text: sign.text, size: 26) } else { cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22) }
+            cap.letters = digits ? KeyboardLayout.letters(under: title) : nil
+            if digits { cap.set(text: title, size: isDigit ? 22 : 24) } else if let sign, sign.pulled { cap.set(text: sign.text, size: 26) } else { cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22) }
             cap.accessibilityLabel = title
-            // An iPad key darkens instead of showing its letter above the finger.
-            if setup.sizes.tablet, pressed { fill = theme.keyPressed }
+            // An iPad key, and a large number key, darkens instead of showing its letter above the finger.
+            if setup.sizes.tablet || digits, pressed { fill = theme.keyPressed }
         case .shift:
             fill = pad.shift != .off && theme.isDark ? UIColor(white: 1, alpha: 0.32) : theme.keyAlt
             let name = pad.shift == .locked ? "capslock.fill" : pad.shift == .on ? "shift.fill" : "shift"
@@ -182,12 +187,12 @@ final class KeyboardPadView: UIView {
             cap.accessibilityLabel = pad.shift == .locked ? "caps lock" : "shift"
         case .delete:
             fill = theme.keyAlt
-            cap.set(symbol: pressed ? "delete.left.fill" : "delete.left", size: 19)
+            cap.set(symbol: pressed ? "delete.left.fill" : "delete.left", size: digits ? 22.5 : 19)
             cap.accessibilityLabel = "delete"
         case .page(let page):
             fill = theme.keyAlt
-            cap.set(text: page == .letters ? "ABC" : page == .numbers ? "123" : "#+=", size: 17.75)
-            cap.accessibilityLabel = page == .letters ? "letters" : page == .numbers ? "numbers" : "symbols"
+            if page == .digits { cap.set(symbol: "circle.grid.3x3.fill", size: 19) } else { cap.set(text: page == .letters ? "ABC" : page == .numbers ? "123" : "#+=", size: 17.75) }
+            cap.accessibilityLabel = page == .letters ? "letters" : page == .numbers ? "numbers" : page == .symbols ? "symbols" : "number pad"
         case .space:
             cap.set(text: "FlowVoice", size: 16)
             cap.accessibilityLabel = "space"
@@ -210,6 +215,8 @@ final class KeyboardPadView: UIView {
             cap.accessibilityLabel = setup.returnLabel
         }
         if case .character = kind {} else if pressed { fill = theme.keyPressed }
+        // Apple's number pad draws only its digits as keys.
+        if digits, !isDigit, !pressed { fill = .clear }
         cap.backgroundColor = fill
         cap.tint = tint
         cap.legendsHidden = pad.isTrackpad
@@ -252,14 +259,32 @@ final class KeyboardPadView: UIView {
 }
 
 private final class KeyCap: UIView {
+    /// A key of the keyboard, a digit of the number pad, or its separator and other signs, which have no key around them.
+    enum Look { case key, digit, separator, plain }
     private let label = UILabel()
     private let image = UIImageView()
     private let small = UILabel()
+    private let under = UILabel()
     private var symbol = ""
     private var size: CGFloat = 0
     var activate: (() -> Void)?
     var tint: UIColor = .white {
-        didSet { if tint != oldValue { label.textColor = tint; image.tintColor = tint; small.textColor = tint.withAlphaComponent(0.55) } }
+        didSet { if tint != oldValue { label.textColor = tint; image.tintColor = tint; small.textColor = tint.withAlphaComponent(0.55); under.textColor = tint } }
+    }
+    var look = Look.key {
+        didSet { if look != oldValue { setNeedsLayout() } }
+    }
+    /// The letters under a digit.
+    var letters: String? {
+        didSet {
+            guard letters != oldValue else { return }
+            // The space after the last letter would push the word to the left.
+            under.attributedText = letters.map {
+                let text = NSMutableAttributedString(string: $0, attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .semibold), .kern: 1.8])
+                text.addAttribute(.kern, value: 0, range: NSRange(location: text.length - 1, length: 1))
+                return text
+            }
+        }
     }
     /// The sign above an iPad's letter. Nil when the key has none; empty while the sign fills the key.
     var sign: String? {
@@ -270,7 +295,7 @@ private final class KeyCap: UIView {
         }
     }
     var legendsHidden = false {
-        didSet { if legendsHidden != oldValue { label.alpha = legendsHidden ? 0 : 1; image.alpha = label.alpha; small.alpha = label.alpha } }
+        didSet { if legendsHidden != oldValue { label.alpha = legendsHidden ? 0 : 1; image.alpha = label.alpha; small.alpha = label.alpha; under.alpha = label.alpha } }
     }
 
     override init(frame: CGRect) {
@@ -292,6 +317,9 @@ private final class KeyCap: UIView {
         addSubview(label)
         addSubview(image)
         addSubview(small)
+        under.textAlignment = .center
+        under.textColor = tint
+        addSubview(under)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -301,19 +329,28 @@ private final class KeyCap: UIView {
         label.frame = (sign ?? "").isEmpty ? bounds : CGRect(x: 0, y: bounds.height * 0.24, width: bounds.width, height: bounds.height * 0.76)
         small.frame = CGRect(x: 0, y: 4, width: bounds.width, height: 16)
         image.frame = bounds
-        layer.cornerRadius = min(8, bounds.height / 4)
+        layer.cornerRadius = min(look == .key ? 8 : 10, bounds.height / 4)
+        // Measured on Apple's number pad. A phone on its side has no room for the letters.
+        let roomy = look == .digit && bounds.height >= 40
+        under.isHidden = !roomy
+        if look == .separator { label.frame = bounds.offsetBy(dx: 0, dy: -3.5) }
+        if roomy {
+            label.frame = CGRect(x: 0, y: bounds.height * 0.4 - 15, width: bounds.width, height: 30)
+            under.frame = CGRect(x: 0, y: bounds.height * 0.813 - 7, width: bounds.width, height: 14)
+        }
     }
     override func accessibilityActivate() -> Bool { activate?(); return true }
 
-    func reset() { symbol = ""; size = 0; label.text = nil; image.image = nil; sign = nil }
+    func reset() { symbol = ""; size = 0; label.text = nil; image.image = nil; sign = nil; letters = nil }
 
     func set(text: String, size: CGFloat) {
         if label.text != text { label.text = text }
         if self.size != size { self.size = size; label.font = .systemFont(ofSize: size) }
     }
     func set(symbol: String, size: CGFloat) {
-        guard symbol != self.symbol else { return }
+        guard symbol != self.symbol || size != self.size else { return }
         self.symbol = symbol
+        self.size = size
         image.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))
     }
 }

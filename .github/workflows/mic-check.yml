@@ -14,12 +14,15 @@ jobs:
         device: [iPad, iPhone]
         test: [testMicrophoneSwitch, testMicrophoneButton]
         include:
+          - {device: iPhone, test: testDictationArrives}
+          - {device: iPhone, test: testNumberPad}
+          - {device: iPad, test: testNumberPad}
           # The least room for the switch.
           - {device: iPad mini, test: testMicrophoneSwitch}
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

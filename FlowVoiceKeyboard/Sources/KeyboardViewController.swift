@@ -15,7 +15,9 @@ final class KeyboardViewController: UIInputViewController {
     private var lastInsertedSession: UUID?
     private var lastURLOpenSucceeded: Bool?
     private var usingDirectCapture = false
-    private var didInsertFinalResult = false
+    /// When this keyboard first saw a finished dictation that it could not type yet.
+    private var waitingSince: Date?
+    private var checks: DispatchWorkItem?
     private var actionID: UUID?
     private var fallbackNote: String?
     private let pathMonitor = NWPathMonitor()
@@ -44,6 +46,8 @@ final class KeyboardViewController: UIInputViewController {
     private var openingSince: Date?
     private var isVisible = false
     private var ticks = 0
+    /// The keyboards of this process. iOS makes a new one now and then and can keep the old ones running unseen.
+    private static let alive = NSHashTable<KeyboardViewController>.weakObjects()
     private var lastTheme: KeyboardTheme?
     private var confirmingTheme = false
 
@@ -66,6 +70,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        Self.alive.add(self)
         store.markKeyboardSeen()
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
@@ -135,6 +140,9 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        isVisible = true
+        // A dictation may have been finished while no keyboard was on the screen.
+        insertCompletedTextIfNeeded()
         refreshAppearance()
         idleView.refreshFromDocument()
         refreshUI()
@@ -231,6 +239,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         // Taking the text out again is not a correction to learn from.
         idleView.onUndo = { [weak self] in
+            self?.checks?.cancel()
             self?.watch = nil
             self?.dictated = nil
         }
@@ -238,6 +247,10 @@ final class KeyboardViewController: UIInputViewController {
             self?.beginVoiceEdit()
         }
         idleView.onAction = { [weak self] action in self?.begin(action) }
+        idleView.lastDictation = { [weak self] in
+            guard let self, KeyboardHistoryInbox.enabled, let text = Optional(self.store.loadLastInsertedText()), !text.isEmpty else { return nil }
+            return { [weak self] in self?.insert(DictationSessionSnapshot(phase: .completed, finalText: text), waited: 0) }
+        }
         idleView.voiceEditService = { [weak self] in
             self?.voiceEdit().provider?.label
         }
@@ -380,12 +393,21 @@ final class KeyboardViewController: UIInputViewController {
     private func launchTimedOut() {
         // It did open, and may be about to return here: a second recording would get in its way.
         if let openingSince, !AppOpening.endedKeyboard, Date().timeIntervalSince(openingSince) < 12 { return }
+        // Still on its way. The first start after a while can take this long.
+        if isOpeningApp, let openingSince, Date().timeIntervalSince(openingSince) < Self.patience { return }
         openingSince = nil
         if isOpeningApp, isVisible {
             isOpeningApp = false
             AppOpening.end()
             startDirectDictation()
         } else { resetToIdle() }
+    }
+
+    private static var patience: TimeInterval {
+        #if MICCHECK
+        if let root = AppGroupConstants.containerURL, FileManager.default.fileExists(atPath: root.appendingPathComponent("mic-check.impatient").path) { return 0 }
+        #endif
+        return 7
     }
 
     private func resetToIdle() {
@@ -403,11 +425,14 @@ final class KeyboardViewController: UIInputViewController {
     private func takeOverRecording() {
         guard !usingDirectCapture, DictationFlow.isAbandoned(store.loadSnapshot()) else { return }
         snapshot = store.loadSnapshot()
+        let appIsReady = snapshot.isContainerReady
         guard snapshot.phase == .recording, let open = store.loadOpenRecording(), let container = AppGroupConstants.containerURL,
               directDictation.adopt(container.appendingPathComponent(open.fileName)) else {
             store.saveOpenRecording(nil)
             if store.loadPendingKeyboardAudio() != nil {
                 failImmediately("Couldn’t transcribe. Your recording is saved. Tap Open FlowVoice to try again.")
+            } else if appIsReady {
+                failImmediately("FlowVoice did not start recording. Tap Retry.")
             } else { resetToIdle() }
             return
         }
@@ -417,20 +442,28 @@ final class KeyboardViewController: UIInputViewController {
         store.saveOpenRecording(OpenRecording(fileName: open.fileName, sessionID: snapshot.sessionID))
         usingDirectCapture = true
         log.notice("The keyboard took over a recording")
-        didInsertFinalResult = false
         refreshUI()
     }
 
     private func reloadSnapshot() {
-        if usingDirectCapture { return }
+        if usingDirectCapture, let open = store.loadOpenRecording(), open.sessionID != snapshot.sessionID {
+            // FlowVoice did open after all and records now.
+            log.notice("FlowVoice records instead of the keyboard")
+            directDictation.cancel()
+            usingDirectCapture = false
+        }
+        // A keyboard that is off the screen must not touch the dictation of the one that is on it.
+        if usingDirectCapture || !isOnScreen { return }
+        let wasTranscribing = snapshot.phase == .processing
         snapshot = store.loadSnapshot()
+        if wasTranscribing, snapshot.phase == .idle { sayNothingWasHeard() }
         if DictationFlow.isAbandoned(snapshot) { return takeOverRecording() }
         let meter = store.loadMeter()
         snapshot.audioLevel = meter.level
         if !meter.routeName.isEmpty {
             snapshot.inputRouteName = meter.routeName
         }
-        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
+        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot, timeout: min(AppGroupConstants.launchTimeout, Self.patience)) {
             launchTimedOut()
             return
         }
@@ -438,7 +471,7 @@ final class KeyboardViewController: UIInputViewController {
             refreshUI()
             return
         }
-        if snapshot.phase == .ready, snapshot.isContainerReady {
+        if DictationFlow.shouldStartAgain(snapshot) {
             send(.start)
             return
         }
@@ -446,6 +479,10 @@ final class KeyboardViewController: UIInputViewController {
         if snapshot.phase == .completed {
             insertCompletedTextIfNeeded()
         }
+    }
+
+    private func sayNothingWasHeard() {
+        idleView.showNotice("No speech was heard", action: nil, seconds: 5) {}
     }
 
     private func refreshUI() {
@@ -463,6 +500,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func beginDictation() {
+        // Whoever presses the button sees this keyboard, whatever iOS has said about it.
+        isVisible = true
         stopWatching()
         editTarget = nil
         snapshot = store.loadSnapshot()
@@ -473,8 +512,6 @@ final class KeyboardViewController: UIInputViewController {
             finishDictation()
             return
         }
-
-        didInsertFinalResult = false
 
         if !hasFullAccess {
             failImmediately(KeyboardLaunchDiagnostics(hasFullAccess: false, appGroupAvailable: AppGroupConstants.isAppGroupAvailable).timeoutMessage)
@@ -528,7 +565,6 @@ final class KeyboardViewController: UIInputViewController {
         log.notice("The keyboard records by itself")
         settings = settingsStore.load()
         usingDirectCapture = true
-        didInsertFinalResult = false
         snapshot.sessionID = UUID()
         snapshot.phase = .recording
         snapshot.partialText = "Listening"
@@ -605,7 +641,7 @@ final class KeyboardViewController: UIInputViewController {
                 AppGroupConstants.sharedDefaults.set(provider, forKey: KeyboardSpeechOutcome.lastProviderKey)
                 let sessionID = snapshot.sessionID
                 insertDirectResult(cleaned)
-                if lastInsertedSession == sessionID, KeyboardHistoryInbox.enabled, !WritingPlan.isFormatting(cleaned) {
+                if KeyboardHistoryInbox.enabled, !WritingPlan.isFormatting(cleaned) {
                     let row = DictationRecordDTO(id: sessionID, rawText: raw, cleanedText: cleaned,
                         languageCode: settings.languageCode, tone: settings.defaultTone,
                         engine: provider.hasPrefix("ElevenLabs") ? .cloud : .onDevice,
@@ -625,7 +661,8 @@ final class KeyboardViewController: UIInputViewController {
                 if KeyboardSpeechOutcome.isEmpty(error) {
                     try? FileManager.default.removeItem(at: captured.url)
                     store.clearPendingKeyboardAudio()
-                    return endSilentCapture()
+                    endSilentCapture()
+                    return sayNothingWasHeard()
                 }
                 if case AppTranscription.required(let message) = error {
                     failImmediately(message)
@@ -635,7 +672,10 @@ final class KeyboardViewController: UIInputViewController {
             }
         } catch {
             usingDirectCapture = false
-            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentCapture() }
+            if KeyboardSpeechOutcome.isEmpty(error) {
+                endSilentCapture()
+                return sayNothingWasHeard()
+            }
             failImmediately("Recording unavailable. Tap Retry or open FlowVoice.")
         }
     }
@@ -727,6 +767,7 @@ final class KeyboardViewController: UIInputViewController {
         snapshot.phase = .completed
         snapshot.finalText = trimmed
         snapshot.partialText = trimmed
+        snapshot.updatedAt = Date()
         store.saveSnapshot(snapshot)
         insertCompletedTextIfNeeded()
     }
@@ -801,21 +842,44 @@ final class KeyboardViewController: UIInputViewController {
             Task { await edit(selected, saying: { instruction }) }
             return
         }
-        let persisted = lastInsertedSession ?? store.loadLastInsertedSession()
-        let decision = KeyboardTranscriptInsertion.decide(
-            snapshot: snapshot,
-            lastInsertedSession: persisted,
-            documentContextBeforeInput: textDocumentProxy.documentContextBeforeInput
-        )
-        guard decision.shouldInsert, !didInsertFinalResult else { return }
-        didInsertFinalResult = true
-        lastInsertedSession = decision.sessionID
-        store.saveLastInsertedSession(decision.sessionID)
-        let selected = textDocumentProxy.selectedText.flatMap { $0.isEmpty ? nil : $0 }
-        textDocumentProxy.insertText(decision.text)
-        startWatching(decision.text)
-        store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
-        var next = snapshot
+        let typed = store.loadLastInsertedSession() ?? lastInsertedSession
+        let waited = waitingSince.map { Date().timeIntervalSince($0) } ?? 0
+        switch DictationDelivery.next(snapshot, typed: typed, onScreen: isOnScreen, connected: isConnected, waited: waited) {
+        case .nothing: waitingSince = nil
+        case .wait: if isOnScreen, waitingSince == nil { waitingSince = Date() }
+        case .type:
+            let done = snapshot
+            settle(done)
+            insert(done, waited: waited)
+        case .offer:
+            let old = snapshot
+            settle(old)
+            idleView.showNotice("Dictation not typed yet", action: "Insert", seconds: 60) { [weak self] in self?.insert(old, waited: 0) }
+        }
+    }
+
+    private var isOnScreen: Bool { isVisible && viewIfLoaded?.window != nil }
+
+    /// iOS names the text box only once the keyboard is connected to it. Read this way because the name can be missing,
+    /// although the declaration says that it cannot, and that would end the keyboard.
+    private var isConnected: Bool {
+        let name = NSSelectorFromString("documentIdentifier")
+        guard let proxy = textDocumentProxy as? NSObject, proxy.responds(to: name) else { return true }
+        return proxy.perform(name) != nil
+    }
+
+    private var look: DictationDelivery.Look {
+        let proxy = textDocumentProxy
+        return .init(before: proxy.documentContextBeforeInput, after: proxy.documentContextAfterInput, selected: proxy.selectedText, hasText: proxy.hasText)
+    }
+
+    /// This dictation has been dealt with, here or in another keyboard.
+    private func settle(_ done: DictationSessionSnapshot) {
+        waitingSince = nil
+        lastInsertedSession = done.sessionID
+        store.saveLastInsertedSession(done.sessionID)
+        store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? done.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
+        var next = done
         next.phase = .idle
         next.partialText = ""
         next.finalText = ""
@@ -823,8 +887,42 @@ final class KeyboardViewController: UIInputViewController {
         store.saveSnapshot(next)
         snapshot = next
         refreshUI()
-        idleView.offerUndo("Text added", of: decision.text, replaced: selected)
+    }
+
+    /// For a dictation that is settled already, so this is safe to do again.
+    private func insert(_ done: DictationSessionSnapshot, waited: TimeInterval) {
+        let old = look
+        let text = KeyboardTranscriptInsertion.decide(snapshot: done, lastInsertedSession: nil, documentContextBeforeInput: old.before).text
+        let replaced = old.selected.flatMap { $0.isEmpty ? nil : $0 }
+        let connected = isConnected
+        textDocumentProxy.insertText(text)
+        startWatching(text)
+        idleView.offerUndo("Text added", of: text, replaced: replaced)
         idleView.refreshFromDocument()
+        checkArrival(of: text, from: old, again: done, .init(arrival: .unknown, waited: waited, connected: connected, keyboards: Self.alive.allObjects.count))
+    }
+
+    /// Looks a few times whether the text box has the dictation, because apps report it late. When it clearly does not,
+    /// a button types it again. It is never typed again by itself: an app can be later still.
+    private func checkArrival(of text: String, from old: DictationDelivery.Look, again done: DictationSessionSnapshot, _ report: DeliveryReport, after delays: [TimeInterval] = [0.3, 0.7, 1.5]) {
+        checks?.cancel()
+        guard let delay = delays.first else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            var report = report
+            // A keyboard that has left the screen sees nothing any more.
+            report.arrival = self.isOnScreen ? DictationDelivery.arrival(of: text, from: old, to: self.look) : .unknown
+            if report.arrival != .arrived, self.isOnScreen, delays.count > 1 {
+                return self.checkArrival(of: text, from: old, again: done, report, after: Array(delays.dropFirst()))
+            }
+            AppGroupConstants.sharedDefaults.set(report.line(), forKey: DeliveryReport.key)
+            self.log.notice("Dictation: \(report.line(), privacy: .public)")
+            guard report.arrival == .missing, !self.idleView.hasTyped else { return }
+            self.stopWatching()
+            self.idleView.showNotice("Text didn’t arrive", action: "Insert again", seconds: 60) { [weak self] in self?.insert(done, waited: 0) }
+        }
+        checks = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     // MARK: Learning from corrections
@@ -929,7 +1027,6 @@ final class KeyboardViewController: UIInputViewController {
         stopWatching()
         editTarget = selected
         fallbackNote = nil
-        didInsertFinalResult = false
         if snapshot.isContainerReady {
             // The app has the microphone, so it records the instruction.
             var result = DictationFlow.keyboardMicTapped(

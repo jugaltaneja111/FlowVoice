@@ -50,6 +50,7 @@ final class App: UIResponder, UIApplicationDelegate {
         window?.makeKeyAndVisible()
         if scene.hasPrefix("apple") {
             if scene == "apple-search" { field.returnKeyType = .search }
+            if scene == "apple-amount" { field.keyboardType = .decimalPad }
         } else {
             let host = UIInputView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total), inputViewStyle: .keyboard)
             let theme = KeyboardTheme.resolve(appearance: .default, trait: UIScreen.main.traitCollection)
@@ -65,6 +66,8 @@ final class App: UIResponder, UIApplicationDelegate {
                 keys.document = { [document] in document }
                 if scene == "search" { document.returnKeyType = .search; document.keyboardType = .webSearch }
                 if scene == "email" { document.keyboardType = .emailAddress }
+                if scene.hasPrefix("amount") { document.keyboardType = .decimalPad }
+                if scene == "whole" { document.keyboardType = .numberPad }
                 keys.apply(theme: theme)
                 keys.apply(traits: KeyboardFieldTraits(document), globe: KeyboardDevice.isTablet)
                 content = keys
@@ -82,10 +85,11 @@ final class App: UIResponder, UIApplicationDelegate {
                 tall.constant = KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total + keys.extraHeight
             }
         }
-        if scene == "wide" {
-            // An iPad on its side, shrunk to fit this screen.
-            let width: CGFloat = 1133, shrink = UIScreen.main.bounds.width / width
-            let height = KeyboardSizes.fitting(width: width, tablet: true).total
+        if scene == "wide" || scene == "amount-wide" {
+            // A device on its side, shrunk to fit this screen.
+            let tablet = KeyboardDevice.isTablet
+            let width: CGFloat = tablet ? 1133 : 852, shrink = UIScreen.main.bounds.width / width
+            let height = KeyboardSizes.fitting(width: width, tablet: tablet).total
             keys.removeFromSuperview()
             keys.autoresizingMask = []
             keys.bounds = CGRect(x: 0, y: 0, width: width, height: height)
@@ -210,6 +214,19 @@ final class App: UIResponder, UIApplicationDelegate {
             pull("T"); keys.pad.touchesEnded([held!], with: nil); held = nil
             check("5", "pulling T down")
         }
+        document.before = ""
+        document.keyboardType = .decimalPad
+        keys.apply(traits: KeyboardFieldTraits(document), globe: false)
+        keys.start()
+        type("1250.75<")
+        check("1250.7", "the number pad")
+        _ = cap("letters").accessibilityActivate()
+        type("a")
+        check("1250.7a", "letters from the number pad")
+        document.keyboardType = .default
+        keys.apply(traits: KeyboardFieldTraits(document), globe: false)
+        type("b")
+        check("1250.7ab", "a text field after the number pad")
         document.before = ""
         keys.start()
         let start = CACurrentMediaTime()

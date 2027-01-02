@@ -102,7 +102,9 @@ On iOS 26+, FlowVoice prefers in-keyboard capture adapted from OpenWhispr: a hid
 2. If the container audio session is idle, the keyboard opens `flowvoice://dictate`.
 3. Recording state, partial status, and final cleaned text move through App Group `UserDefaults` / container files.
 4. Darwin notifications (`CFNotificationCenterGetDarwinNotifyCenter()`) wake the other process.
-5. The keyboard inserts the result with `textDocumentProxy.insertText(...)`.
+5. The keyboard on the screen inserts the result with `textDocumentProxy.insertText(...)` once it is connected to a text box, then checks that the text arrived. iOS says nothing when it drops text, so the keyboard offers **Insert again** when the app's text has not changed. A result that is more than two minutes old is offered instead of typed.
+
+Fields that ask for `numberPad`, `decimalPad` or `asciiCapableNumberPad` get a pad of large number keys. iOS shows its own keyboard for passwords and telephone numbers, and an app can refuse other keyboards altogether.
 
 ## App Intents
 
