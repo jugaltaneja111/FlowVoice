@@ -3,6 +3,8 @@ package com.jugaltaneja.flowvoice
 import android.app.ActivityManager
 import android.net.Uri
 import android.util.Log
+import android.view.View
+import android.widget.FrameLayout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jugaltaneja.flowvoice.data.Dictation
@@ -33,6 +35,23 @@ class Checks {
         wrong.take(40).forEach { it.lines().forEach(::say) }
         assertTrue("${wrong.size} of $count answers differ", count > 3000 && wrong.isEmpty())
     }
+
+    @Test fun featuresFollowTheRules() {
+        LearnerChecks.all()
+        val (count, wrong) = InstrumentationRegistry.getInstrumentation().context.assets.open("learned.tsv").bufferedReader().useLines { LearnerChecks.differences(it) }
+        say("RESULT learning: $count answers compared with the iPhone app, ${wrong.size} differ")
+        wrong.take(40).forEach { it.lines().forEach(::say) }
+        assertTrue("${wrong.size} of $count answers differ", count > 1000 && wrong.isEmpty())
+        FeatureChecks.all()
+        // The widget as the home screen draws it.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = DictateWidget.view(app).apply(app, FrameLayout(app))
+            assertTrue("The widget's buttons do nothing", view.findViewById<View>(R.id.dictate).hasOnClickListeners() && view.findViewById<View>(R.id.note).hasOnClickListeners())
+        }
+    }
+
+    @Test fun backupForTheIPhone() = BackupChecks(app).write()
+    @Test fun backupFromTheIPhone() = runBlocking { say("RESULT backup: " + BackupChecks(app).read()) }
 
     @Test fun syncKeepsPhonesTheSame() = runBlocking {
         EngineChecks.all()

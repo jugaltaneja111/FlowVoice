@@ -40,10 +40,12 @@ class DictateTile : TileService() {
 }
 
 class DictateWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, widgets: AppWidgetManager, ids: IntArray) {
-        val view = RemoteViews(context.packageName, R.layout.widget)
-        view.setOnClickPendingIntent(R.id.dictate, QuickActivity.press(context, QuickActivity.DICTATE))
-        view.setOnClickPendingIntent(R.id.note, QuickActivity.press(context, QuickActivity.NOTE))
-        widgets.updateAppWidget(ids, view)
+    override fun onUpdate(context: Context, widgets: AppWidgetManager, ids: IntArray) = widgets.updateAppWidget(ids, view(context))
+
+    companion object {
+        fun view(context: Context) = RemoteViews(context.packageName, R.layout.widget).apply {
+            setOnClickPendingIntent(R.id.dictate, QuickActivity.press(context, QuickActivity.DICTATE))
+            setOnClickPendingIntent(R.id.note, QuickActivity.press(context, QuickActivity.NOTE))
+        }
     }
 }

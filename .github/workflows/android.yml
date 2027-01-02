@@ -27,11 +27,14 @@ jobs:
         if: matrix.for == 'emulator'
         run: |
           mkdir -p Android/app/src/androidTest/assets
-          swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -1
-          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
+          python3 Android/checks/archive_form.py
+          swift build --package-path Android/Cases --scratch-path /tmp/cases --static-swift-stdlib 2>&1 | tail -12
+          cases="$(swift build --package-path Android/Cases --scratch-path /tmp/cases --static-swift-stdlib --show-bin-path)/cases"; mkdir -p /tmp/out; cp "$cases" /tmp/out/cases
+          "$cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
           cp Android/Cases/meeting.json Android/app/src/androidTest/assets/meeting.json
-          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
-          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
+          "$cases" learn < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/learned.tsv
+          "$cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
+          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/*
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: Build TinyASR
@@ -65,7 +68,7 @@ jobs:
           "$tools/zipalign" -c -P 16 4 $apk && echo "Ready for phones with 16 KB memory pages"
           sha256sum $apk; unzip -lv $apk | sort -k3 -n -r | head -8
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*.apk, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
+        with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
   # Real dictations in an emulator: Android 11 (the oldest supported), 13, 14 and 16.
   emulator:
     needs: build
@@ -77,14 +80,14 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 33, 34, 36]
-        part: [dictation, account, meeting]
+        part: [dictation, account, meeting, features]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: for-the-emulator, path: /tmp/apks }
       - name: Recordings to speak
         run: |
-          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography pypdf
           /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
       - name: Start the emulator
         run: |
