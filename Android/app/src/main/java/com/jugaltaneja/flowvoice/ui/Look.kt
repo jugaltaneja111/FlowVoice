@@ -61,7 +61,11 @@ fun Look(app: FlowVoice, content: @Composable () -> Unit) {
     val dim = when (app.settings.flow.collectAsStateWithLifecycle().value.appearance) { Appearance.System -> isSystemInDarkTheme(); Appearance.Light -> false; Appearance.Dark -> true }
     // The clock and the battery sign have to stand out from the page behind them.
     val window = LocalActivity.current?.window
-    LaunchedEffect(dim, window) { window?.insetsController?.setSystemBarsAppearance(if (dim) 0 else BARS, BARS) }
+    LaunchedEffect(dim, window) {
+        window?.insetsController?.setSystemBarsAppearance(if (dim) 0 else BARS, BARS)
+        // Android shades its own buttons by this, but looks again only when the colour is set.
+        @Suppress("DEPRECATION") window?.run { navigationBarColor = navigationBarColor }
+    }
     MaterialTheme(colorScheme = if (dim) dark else light, content = content)
 }
 private const val BARS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS

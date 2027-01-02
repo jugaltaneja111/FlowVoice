@@ -131,25 +131,29 @@ class FloatingMicService : AccessibilityService() {
         scope.launch {
             if (inPassword()) return@launch
             val text = field.selected()
+            val mark = if (text == null) null else field.mark()
             val s = app.settings.value
             button?.openMenu(buildList {
-                add(if (text == null) FloatingMic.Item("Select some text first to rewrite or translate it", act = null) else FloatingMic.Item("Edit the selected text") { edit(text) })
+                add(if (text == null) FloatingMic.Item("Select some text first to rewrite or translate it", act = null) else FloatingMic.Item("Edit the selected text") { edit(text, mark) })
                 for (mode in s.styles) add(FloatingMic.Item(mode.title, on = mode == s.mode) { app.settings.change { it.copy(mode = mode) }; scope.launch { say("Style: ${mode.title}") } })
                 add(FloatingMic.Item("Open FlowVoice") { startActivity(Intent(this@FloatingMicService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
             })
         }
     }
 
-    private fun edit(text: String) {
+    private var mark: TextField.Mark? = null
+    private fun edit(text: String, at: TextField.Mark?) {
         picked = text
+        mark = at
         startActivity(Intent(this, EditActivity::class.java).setAction(EditActivity.PICKED).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
     }
 
-    /** Puts an edit in place of the text it was made from. If that text is no longer selected, nothing is touched and the edit is copied. */
+    /** Puts an edit in place of the text it was made from. If that text can't be selected again, nothing is touched and the edit is copied. */
     private fun putBack(source: String, result: String) {
         scope.launch {
             for (i in 1..15) {
                 delay(200)
+                if (i % 3 == 0 && field.selected() != source) mark?.let { field.select(it); delay(150) }
                 if (field.selected() == source) {
                     if (field.type(result, exact = true) != Typed.Yes) say("Copied. Paste it over the text")
                     return@launch

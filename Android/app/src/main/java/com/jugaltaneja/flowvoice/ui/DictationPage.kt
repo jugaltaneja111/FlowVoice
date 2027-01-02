@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -98,7 +99,11 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
         if (words.isEmpty()) history else history.filter { it.text.contains(words, true) || it.heard.contains(words, true) }
     }
     val days = remember(shown) { shown.groupBy { DateUtils.getRelativeTimeSpanString(it.createdAt, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() } }
-    LazyColumn(contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // A dictation that was started from outside is shown, also when the history was scrolled to.
+    LaunchedEffect(opening) { if (opening == Opening.Dictate) scope.launch { list.scrollToItem(1) } }
+    LazyColumn(state = list, contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ShortcutCard(); SetupCard(app, openSettings) } }
         item { Talk(app, history, { insights = true }) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it } }
         if (pad.isNotEmpty()) item {

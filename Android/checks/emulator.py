@@ -116,7 +116,7 @@ def speak(clip, rate=0, both=False, live=False):
 
 def dictate(clip, name=None):
     """Newer emulators now and then lose sound or a tap, so a dictation that heard nothing is tried again."""
-    for again in range(3 if level > 30 else 1):
+    for again in range(3 if level > 30 else 2):
         if once(clip, name): return True
         log("  nothing was written, try", again + 1); time.sleep(3)
     return False
@@ -487,7 +487,7 @@ def services_on():
     field = [n for n in boxes()]; picture("text-service")
     if field: enter(field[0], "http://10.0.2.2:8788/v1")
     press("^Choose from its list$"); press("^test-model$"); check("a model is picked from the service's own list", any(a == ("models", "text") for a in services.asked) and find("^test-model$", 3) is not None)
-    press("^Learn from my corrections$")
+    reach("^Learn from my corrections$"); press("^Learn from my corrections$")
 
 def microphone(on):
     """The app's pages look different while the button is off, and looking at the screen turns it off for a moment. So it is on only where it is used."""
@@ -556,7 +556,7 @@ def keep():
     try: all = plistlib.loads(backup.open_(data, "correct-horse-battery")); ok = all["version"] == 1 and len(all["dictationRecordRows"]) >= 1 and all["dictionaryEntryRows"][0]["term"] == "zyntra" and services.KEY not in str(all)
     except Exception as e: all, ok = repr(e), False
     check("a backup is saved, encrypted and without keys", ok, str(all)[:600]); time.sleep(1)
-    press("^Open one$"); time.sleep(2); press("\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
+    press("^Open one$"); time.sleep(2); press("^FlowVoice-.*\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
     for _ in range(4): scroll(up=True)
     check("it opens again and adds nothing twice", ok and find("^Added 0\\.", 5) is not None, [w for w in words() if len(w) > 30][:3]); picture("backup-done"); back()
 
@@ -570,7 +570,7 @@ def outside():
     log("  shortcuts:", len(re.findall("ShortcutInfo {id=(?:dictate|note|meeting)", sh(f"dumpsys shortcut | grep -A400 {APP}"))))
     opened("Settings")
     for _ in range(8): scroll(up=True)
-    press("^Privacy Mode$"); picture("privacy"); before = len(services.asked); opened("Dictation"); reach("^Start dictation$", 2); press("^Start dictation$"); said = find("^Privacy Mode is on", 3) is not None
+    press("^Privacy Mode$"); picture("privacy"); before = len(services.asked); opened("Dictation"); scroll(up=True); scroll(up=True); reach("^Start dictation$", 2); press("^Start dictation$"); said = find("^Privacy Mode is on", 3) is not None
     check("Privacy Mode sends nothing", said and len(services.asked) == before, services.asked[before:]); opened("Settings")
     for _ in range(8): scroll(up=True)
     press("^Privacy Mode$"); bright = dim(); reach("^Light or dark$", 14); press("^Light or dark$"); press("^Dark$"); time.sleep(1); dark = dim(); picture("dark"); check("the dark look can be chosen", dark < 90 < bright, (bright, dark))
