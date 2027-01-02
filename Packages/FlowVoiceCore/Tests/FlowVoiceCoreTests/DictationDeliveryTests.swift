@@ -64,6 +64,39 @@ final class DictationDeliveryTests: XCTestCase {
         XCTAssertEqual(line, "Did not arrive · 1 Jan 00:00 · after 3 s · not connected · keyboards 2")
     }
 
+    func testAppThatOpensLateStillRecords() {
+        let command = DictationCommand(kind: .start)
+        // The keyboard waited, gave up and began by itself.
+        let own = DictationSessionSnapshot(phase: .recording)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: own, command: command, done: nil, routeName: "Mic").phase, .ready)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: .init(phase: .launching), command: command, done: nil, routeName: "Mic").phase, .ready)
+        // Not for a request that was dealt with, is old, or is no request to record.
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: own, command: command, done: command.id, routeName: "Mic").phase, .recording)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: own, command: .init(kind: .start, issuedAt: Date().addingTimeInterval(-90)), done: nil, routeName: "Mic").phase, .recording)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: own, command: .init(kind: .stop), done: nil, routeName: "Mic").phase, .recording)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: own, command: nil, done: nil, routeName: "Mic").phase, .recording)
+        XCTAssertEqual(DictationFlow.appOpened(snapshot: .init(phase: .processing), command: command, done: nil, routeName: "Mic").phase, .processing)
+    }
+
+    func testListeningWithNobodyRecordingIsNoticed() throws {
+        let name = "capture-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = AppGroupStore(defaults: defaults)
+        func state(capturing: Bool, began: TimeInterval) -> DictationSessionSnapshot {
+            var snapshot = DictationSessionSnapshot(phase: .recording)
+            snapshot.updatedAt = Date().addingTimeInterval(-began)
+            store.saveSnapshot(snapshot)
+            store.saveHeartbeat(active: true, capturing: capturing)
+            return store.loadSnapshot()
+        }
+        XCTAssertFalse(DictationFlow.isAbandoned(state(capturing: true, began: 600)))
+        XCTAssertFalse(DictationFlow.isAbandoned(state(capturing: false, began: 1)), "The app may be about to begin")
+        XCTAssertTrue(DictationFlow.isAbandoned(state(capturing: false, began: 10)))
+        // Saving the state never stores the app's report with it.
+        XCTAssertNil(try DictationIPCCodec.decode(DictationSessionSnapshot.self, from: DictationIPCCodec.encode(state(capturing: true, began: 1))).isContainerCapturing)
+    }
+
     func testStartingAgainOnlyWhenTheAppDidNot() {
         var ready = DictationSessionSnapshot(phase: .ready, audioSessionActive: true, lastHeartbeat: Date())
         ready.updatedAt = Date()

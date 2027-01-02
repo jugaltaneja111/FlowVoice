@@ -393,12 +393,21 @@ final class KeyboardViewController: UIInputViewController {
     private func launchTimedOut() {
         // It did open, and may be about to return here: a second recording would get in its way.
         if let openingSince, !AppOpening.endedKeyboard, Date().timeIntervalSince(openingSince) < 12 { return }
+        // Still on its way. The first start after a while can take this long.
+        if isOpeningApp, let openingSince, Date().timeIntervalSince(openingSince) < Self.patience { return }
         openingSince = nil
         if isOpeningApp, isVisible {
             isOpeningApp = false
             AppOpening.end()
             startDirectDictation()
         } else { resetToIdle() }
+    }
+
+    private static var patience: TimeInterval {
+        #if MICCHECK
+        if let root = AppGroupConstants.containerURL, FileManager.default.fileExists(atPath: root.appendingPathComponent("mic-check.impatient").path) { return 0 }
+        #endif
+        return 7
     }
 
     private func resetToIdle() {
@@ -416,11 +425,14 @@ final class KeyboardViewController: UIInputViewController {
     private func takeOverRecording() {
         guard !usingDirectCapture, DictationFlow.isAbandoned(store.loadSnapshot()) else { return }
         snapshot = store.loadSnapshot()
+        let appIsReady = snapshot.isContainerReady
         guard snapshot.phase == .recording, let open = store.loadOpenRecording(), let container = AppGroupConstants.containerURL,
               directDictation.adopt(container.appendingPathComponent(open.fileName)) else {
             store.saveOpenRecording(nil)
             if store.loadPendingKeyboardAudio() != nil {
                 failImmediately("Couldn’t transcribe. Your recording is saved. Tap Open FlowVoice to try again.")
+            } else if appIsReady {
+                failImmediately("FlowVoice did not start recording. Tap Retry.")
             } else { resetToIdle() }
             return
         }
@@ -434,16 +446,24 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func reloadSnapshot() {
+        if usingDirectCapture, let open = store.loadOpenRecording(), open.sessionID != snapshot.sessionID {
+            // FlowVoice did open after all and records now.
+            log.notice("FlowVoice records instead of the keyboard")
+            directDictation.cancel()
+            usingDirectCapture = false
+        }
         // A keyboard that is off the screen must not touch the dictation of the one that is on it.
         if usingDirectCapture || !isOnScreen { return }
+        let wasTranscribing = snapshot.phase == .processing
         snapshot = store.loadSnapshot()
+        if wasTranscribing, snapshot.phase == .idle { sayNothingWasHeard() }
         if DictationFlow.isAbandoned(snapshot) { return takeOverRecording() }
         let meter = store.loadMeter()
         snapshot.audioLevel = meter.level
         if !meter.routeName.isEmpty {
             snapshot.inputRouteName = meter.routeName
         }
-        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot) {
+        if DictationFlow.shouldTimeoutLaunch(snapshot: snapshot, timeout: min(AppGroupConstants.launchTimeout, Self.patience)) {
             launchTimedOut()
             return
         }
@@ -459,6 +479,10 @@ final class KeyboardViewController: UIInputViewController {
         if snapshot.phase == .completed {
             insertCompletedTextIfNeeded()
         }
+    }
+
+    private func sayNothingWasHeard() {
+        idleView.showNotice("No speech was heard", action: nil, seconds: 5) {}
     }
 
     private func refreshUI() {
@@ -637,7 +661,8 @@ final class KeyboardViewController: UIInputViewController {
                 if KeyboardSpeechOutcome.isEmpty(error) {
                     try? FileManager.default.removeItem(at: captured.url)
                     store.clearPendingKeyboardAudio()
-                    return endSilentCapture()
+                    endSilentCapture()
+                    return sayNothingWasHeard()
                 }
                 if case AppTranscription.required(let message) = error {
                     failImmediately(message)
@@ -647,7 +672,10 @@ final class KeyboardViewController: UIInputViewController {
             }
         } catch {
             usingDirectCapture = false
-            if KeyboardSpeechOutcome.isEmpty(error) { return endSilentCapture() }
+            if KeyboardSpeechOutcome.isEmpty(error) {
+                endSilentCapture()
+                return sayNothingWasHeard()
+            }
             failImmediately("Recording unavailable. Tap Retry or open FlowVoice.")
         }
     }

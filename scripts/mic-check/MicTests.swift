@@ -88,7 +88,12 @@ final class MicTests: XCTestCase {
             func words() -> Int { host.staticTexts["typed"].label.lowercased().components(separatedBy: "office").count - 1 }
             // The second dictation stays in the host. Then the person leaves while it is transcribed, and after that
             // the keyboard is put away and called back. The app takes three seconds longer than usual in this check.
+            // In the plain box the keyboard gives up before the app has opened, as with a phone that is slow.
+            let impatient = ProcessInfo.processInfo.environment["FLOW_GROUP"].map { URL(fileURLWithPath: $0).appendingPathComponent("mic-check.impatient") }
+            if box == "plain", let impatient { try? Data().write(to: impatient) }
+            defer { if let impatient { try? FileManager.default.removeItem(at: impatient) } }
             for (round, way) in ["opens the app", "stays", "leaves", "hides the keyboard"].enumerated() {
+                if round == 1, let impatient { try? FileManager.default.removeItem(at: impatient) }
                 let hide = host.buttons["Hide"].firstMatch
                 if way == "hides the keyboard", !hide.exists { continue }
                 guard mic.waitForExistence(timeout: 10) else { XCTFail("\(box), \(way): no microphone"); picture("d \(box) \(round) no mic"); break }

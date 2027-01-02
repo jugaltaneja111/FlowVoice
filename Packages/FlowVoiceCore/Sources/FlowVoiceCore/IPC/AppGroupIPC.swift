@@ -152,6 +152,8 @@ public struct DictationSessionSnapshot: Codable, Hashable, Sendable {
     public var audioLevel: Float
     public var inputRouteName: String
     public var updatedAt: Date
+    /// Whether the app is writing a recording, by its latest report. Nil when it has not said.
+    public var isContainerCapturing: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case sessionID, phase, partialText, finalText, errorMessage
@@ -282,8 +284,8 @@ public final class AppGroupStore: @unchecked Sendable {
 
     /// The app reports here that it is ready to record. This is apart from the snapshot, so that
     /// reporting every two seconds never undoes what the keyboard has just written there.
-    public func saveHeartbeat(active: Bool, now: Date = Date()) {
-        defaults.set(["active": active, "at": now.timeIntervalSince1970] as [String: Any], forKey: Key.heartbeat)
+    public func saveHeartbeat(active: Bool, capturing: Bool = false, now: Date = Date()) {
+        defaults.set(["active": active, "capturing": capturing, "at": now.timeIntervalSince1970] as [String: Any], forKey: Key.heartbeat)
         defaults.synchronize()
     }
 
@@ -305,6 +307,7 @@ public final class AppGroupStore: @unchecked Sendable {
         if let beat = defaults.dictionary(forKey: Key.heartbeat), let active = beat["active"] as? Bool, let at = beat["at"] as? Double {
             snapshot.audioSessionActive = active
             snapshot.lastHeartbeat = Date(timeIntervalSince1970: at)
+            snapshot.isContainerCapturing = beat["capturing"] as? Bool
         }
         return snapshot
     }
@@ -578,7 +581,10 @@ public enum DictationFlow {
     /// The process that was recording or transcribing has gone.
     public static func isAbandoned(_ snapshot: DictationSessionSnapshot, now: Date = Date()) -> Bool {
         switch snapshot.phase {
-        case .recording: return !snapshot.isContainerReady
+        case .recording:
+            guard snapshot.isContainerReady, let heard = snapshot.lastHeartbeat else { return true }
+            // The app has the microphone, but is not recording although it has had time to begin.
+            return snapshot.isContainerCapturing == false && heard.timeIntervalSince(snapshot.updatedAt) > 3
         // The app also transcribes without a microphone session, so give it time.
         case .processing: return !snapshot.isContainerReady && now.timeIntervalSince(snapshot.updatedAt) > 120
         default: return false
@@ -629,6 +635,15 @@ public enum DictationFlow {
         next.inputRouteName = routeName
         next.errorMessage = nil
         next.updatedAt = Date()
+        return next
+    }
+
+    /// FlowVoice was opened by the keyboard's microphone button and has the microphone now. When it took long to open,
+    /// the keyboard may have given up and begun to record by itself. iOS stops that as soon as the app is in front, so
+    /// the app still starts the recording that was asked for. Otherwise the keyboard says "Listening" and nobody records.
+    public static func appOpened(snapshot: DictationSessionSnapshot, command: DictationCommand?, done: UUID?, routeName: String) -> DictationSessionSnapshot {
+        var next = containerReady(snapshot: snapshot, routeName: routeName)
+        if next.phase == .recording, let command, command.kind == .start, command.isFresh, command.id != done { next.phase = .ready }
         return next
     }
 

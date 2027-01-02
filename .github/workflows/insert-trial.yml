@@ -47,9 +47,10 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {what: trace, device: iPhone, test: testDictationArrives, boxes: "plain"}
-          - {what: trace, device: iPhone, test: testDictationArrives, boxes: "plain view"}
           - {what: new, device: iPhone, test: testDictationArrives, boxes: "plain view"}
+          - {what: new, device: iPad, test: testDictationArrives, boxes: "plain"}
+          - {what: new, device: iPhone, test: testMicrophoneButton}
+          - {what: new, device: iPhone, test: testDictationArrives, boxes: "web refocus"}
     runs-on: macos-26
     timeout-minutes: 70
     steps: *start

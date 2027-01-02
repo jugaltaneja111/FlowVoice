@@ -397,8 +397,8 @@ final class AppModel: ObservableObject {
                 try audioSession.startListening(quietMode: quiet)
             }
             var snapshot = ipcStore.loadSnapshot()
-            snapshot = DictationFlow.containerReady(
-                snapshot: snapshot,
+            snapshot = DictationFlow.appOpened(
+                snapshot: snapshot, command: ipcStore.loadCommand(), done: lastProcessedCommandID,
                 routeName: audioSession.currentInputRouteName()
             )
             ipcStore.saveSnapshot(snapshot)
