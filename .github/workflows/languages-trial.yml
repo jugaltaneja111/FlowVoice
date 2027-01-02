@@ -12,6 +12,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
   unit:
+    if: contains(github.event.head_commit.message, '[unit]')
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -23,6 +24,7 @@ jobs:
           set -o pipefail
           cd Packages/FlowVoiceCore && swift test 2>&1 | grep -E "error|failed|Executed"
   build:
+    if: contains(github.event.head_commit.message, '[build]')
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -41,6 +43,7 @@ jobs:
           xcodebuild -project FlowVoice.xcodeproj -scheme FlowVoice -configuration Release -destination "generic/platform=iOS" -derivedDataPath build/release \
             CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" -skipMacroValidation -skipPackagePluginValidation build 2>&1 | grep -E "error:|warning: .*(FlowVoice|Tiny|Offline|Keyboard)|BUILD" | sort -u | head -60
   speech:
+    if: contains(github.event.head_commit.message, '[speech]')
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -60,6 +63,7 @@ jobs:
             done
           done
   app:
+    if: contains(github.event.head_commit.message, '[app]')
     strategy:
       fail-fast: false
       matrix:
@@ -84,6 +88,7 @@ jobs:
       - if: always()
         run: grep -E 'MIC tiny|MIC scratch|error:' pictures/test.log | cut -c1-900
   update:
+    if: contains(github.event.head_commit.message, '[update]')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -93,3 +98,17 @@ jobs:
           fetch-depth: 0
       - *xcodegen
       - run: bash Trial/update.sh
+  say:
+    if: contains(github.event.head_commit.message, '[say]')
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - run: |
+          say -v '?' | grep en_ | cut -c1-40
+          for v in Samantha Daniel Rishi Veena Karen Moira Tessa Fred; do
+            n=0
+            for t in "Scratch that." "Um, scratch that." "Please send the invoice to the office tomorrow morning." "Yes." "Thank you."; do
+              say -v $v -o /tmp/x.wav --file-format=WAVE --data-format=LEI16@16000 "$t" 2>/dev/null && afconvert -f caff -d aac@16000 -b 32000 /tmp/x.wav /tmp/x.caf 2>/dev/null
+              echo "SAY $v $n $(gzip -c /tmp/x.wav | base64)"; n=$((n+1))
+            done
+          done
