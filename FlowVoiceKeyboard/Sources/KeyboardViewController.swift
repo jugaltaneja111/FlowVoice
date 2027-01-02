@@ -929,8 +929,16 @@ final class KeyboardViewController: UIInputViewController {
         settle(done, isDictation: false)
         let typed = Self.typed ?? store.loadTyped()
         let selected = textDocumentProxy.selectedText ?? ""
-        guard let typed, selected.isEmpty, ScratchThat.canRemove(typed, app: KeyboardHost.current, before: textDocumentProxy.documentContextBeforeInput ?? "") else {
-            idleView.showNotice("No dictation to remove", action: "Type it", seconds: 10) { [weak self] in self?.insert(done, waited: 0) }
+        #if MICCHECK
+        // A simulator needs a minute for each dictation.
+        let window: TimeInterval = 600, seconds: TimeInterval = 60
+        #else
+        let window = ScratchThat.window, seconds: TimeInterval = 10
+        #endif
+        let can = selected.isEmpty && ScratchThat.canRemove(typed, app: KeyboardHost.current, before: textDocumentProxy.documentContextBeforeInput ?? "", within: window)
+        log.notice("Scratch that: \(can ? "removing" : "nothing to remove", privacy: .public), \(typed.map { Int(-$0.at.timeIntervalSinceNow) } ?? -1, privacy: .public) s after typing")
+        guard let typed, can else {
+            idleView.showNotice("No dictation to remove", action: "Type it", seconds: seconds) { [weak self] in self?.insert(done, waited: 0) }
             return
         }
         idleView.undo(typed.text, replaced: typed.replaced)

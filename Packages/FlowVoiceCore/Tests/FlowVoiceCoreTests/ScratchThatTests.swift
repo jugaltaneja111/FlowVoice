@@ -3,10 +3,10 @@ import XCTest
 
 final class ScratchThatTests: XCTestCase {
     func testOnlyTheWordsAloneAreACommand() {
-        for text in ["Scratch that.", "scratch that", "Um, scratch that!", "No, no, scratch that.", "Scratch, that.", "स्क्रैच दैट।", "स्क्रैच दैट"] {
+        for text in ["Scratch that.", "scratch that", "Um, scratch that!", "No, no, scratch that.", "Scratch, that.", "Scratch dad.", "Um, scratch dad.", "स्क्रैच दैट।", "स्क्रैच दैट"] {
             XCTAssertTrue(ScratchThat.isCommand(text), text)
         }
-        for text in ["Scratch that, send it on Monday.", "Please scratch that.", "Delete that.", "Never mind.", "Scratch", "", "scratch that itch",
+        for text in ["Scratch that, send it on Monday.", "Please scratch that.", "Delete that.", "Never mind.", "Scratch", "", "Scratch dad's car", "Scratch land.", "scratch that itch",
                      "I scratched that", "Scratch that. Scratch this."] {
             XCTAssertFalse(ScratchThat.isCommand(text), text)
         }
@@ -37,6 +37,7 @@ final class ScratchThatTests: XCTestCase {
         XCTAssertFalse(can("Hello. Please call me tomorrow. OK.", app: "2 mail"))
         XCTAssertFalse(can("Hello. Please call me tomorrow. OK.", at: now.addingTimeInterval(60)))
         XCTAssertFalse(can("Hello. Please call me tomorrow. OK.", at: now.addingTimeInterval(-60)))
+        XCTAssertTrue(ScratchThat.canRemove(typed, app: nil, before: typed.text, within: 100, now: now.addingTimeInterval(60)))
         XCTAssertFalse(ScratchThat.canRemove(nil, app: nil, before: "Hello", now: now))
     }
 

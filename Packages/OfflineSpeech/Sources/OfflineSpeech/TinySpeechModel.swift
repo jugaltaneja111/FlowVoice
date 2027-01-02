@@ -40,7 +40,8 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
             var missed = false
             var segments: [TranscriptionSegmentResult] = []
             var letters: [String: Int] = [:], text = ""
-            for piece in SpeechPieces.split(samples) {
+            let pieces = SpeechPieces.split(samples)
+            for piece in pieces {
                 if stopped() { throw CancellationError() }
                 let audio = samples[piece].map { Float($0) / 32_768 }
                 guard let heard = try self.detect(audio, among: chosen, folder) else { continue }
@@ -55,6 +56,11 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
                         language = other
                     }
                     if words.isEmpty { missed = true }
+                }
+                // Two words alone are too short for the detector, and only the English model writes these well.
+                if pieces.count == 1, audio.count < 48_000, language != "en", chosen.contains("en"), !ScratchThat.isCommand(words) {
+                    let english = try self.write(audio, "en", hints, folder)
+                    if ScratchThat.isCommand(english) { (words, language) = (english, "en") }
                 }
                 guard !words.isEmpty else { continue }
                 letters[language, default: 0] += words.count

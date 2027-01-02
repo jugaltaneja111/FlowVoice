@@ -8,8 +8,8 @@ public enum ScratchThat {
     /// Counted from typing the dictation to the finished "scratch that", which takes some seconds itself.
     public static let window: TimeInterval = 60
 
-    // TinyASR's Hindi model can write the words in Hindi letters.
-    private static let pattern = #"(?i)^\W*(?:(?:um+|uh+|oh|no|okay|ok|sorry)\b\W*)*(?:scratch\W{1,2}that|स्क्रै[चट]\s*(?:दैट|डैट|देट|डेट|दट))\W*$"#
+    // TinyASR's Hindi model can write "scratch dad", or the words in Hindi letters.
+    private static let pattern = #"(?i)^\W*(?:(?:um+|uh+|oh|no|okay|ok|sorry)\b\W*)*(?:scratch\W{1,2}(?:that|dat|dad)|स्क्रै[चट]\s*(?:दैट|डैट|देट|डेट|दट))\W*$"#
 
     public static func isCommand(_ text: String) -> Bool {
         text.count < 60 && text.range(of: pattern, options: .regularExpression) != nil
@@ -31,7 +31,7 @@ public enum ScratchThat {
 
     /// Whether `before`, the text in front of the cursor, still ends in that dictation. An app can show only the last
     /// part of a long text, so a good piece of it is enough. A short piece could be something the person typed.
-    public static func canRemove(_ typed: Typed?, app: String?, before: String, now: Date = Date()) -> Bool {
+    public static func canRemove(_ typed: Typed?, app: String?, before: String, within window: TimeInterval = ScratchThat.window, now: Date = Date()) -> Bool {
         guard let typed, !typed.text.isEmpty, (0...window).contains(now.timeIntervalSince(typed.at)) else { return false }
         if let app, let other = typed.app, app != other { return false }
         let all = Array(typed.text.unicodeScalars), seen = Array(before.unicodeScalars)

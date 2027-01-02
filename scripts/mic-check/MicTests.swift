@@ -142,6 +142,7 @@ final class MicTests: XCTestCase {
         func typed() -> String { host.staticTexts["typed"].exists ? host.staticTexts["typed"].label : "" }
         func notice(_ text: String) -> XCUIElement { host.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
         func say(_ name: String) {
+            let begun = Date()
             try? FileManager.default.removeItem(at: group.appendingPathComponent("mic-check.pcm"))
             try? FileManager.default.copyItem(at: group.appendingPathComponent(name), to: group.appendingPathComponent("mic-check.pcm"))
             guard mic.waitForExistence(timeout: 15) else { return XCTFail("No microphone") }
@@ -153,6 +154,7 @@ final class MicTests: XCTestCase {
             insert.tap()
             for _ in 1...60 where !(mic.exists && mic.isHittable) { Thread.sleep(forTimeInterval: 0.5) }
             sleep(2)
+            print("MIC scratch: \(name) took \(Int(-begun.timeIntervalSinceNow)) s")
         }
         say("sentence.pcm")
         XCTAssertTrue(typed().contains("office"), typed())
