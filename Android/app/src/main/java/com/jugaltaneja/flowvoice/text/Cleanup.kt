@@ -143,27 +143,30 @@ internal object Corrector {
             .fold(text) { result, (form, term) -> rx("(?i)(?<![\\w])${Regex.escape(form)}(?![\\w])").replace(result, Regex.escapeReplacement(term)) }
 }
 
-/** Tidies a dictation with rules on this phone (LocalCleanupEngine.swift). Saved snippets are not in the Android app yet. */
+/** Tidies a dictation with rules on this phone (LocalCleanupEngine.swift). */
 internal object LocalCleanup {
-    fun clean(raw: String, tone: ToneStyle, dictionary: List<DictionaryEntry>): String {
+    fun clean(raw: String, tone: ToneStyle, words: Vocabulary): String {
         var text = raw.trim()
         if (text.isEmpty()) return ""
-        text = SpokenMarks.apply(text)
+        Snippets.whole(text, words.snippets)?.let { return it }
+        val kept = KeptSnippets(words.snippets)
+        text = SpokenMarks.apply(kept.hideWritten(text))
         text = Fillers.hesitations(text)
         text = SelfCorrection.resolve(text)
         text = Fillers.phrases(text)
         text = Stutters.remove(text)
-        text = Corrector.apply(text, dictionary)
+        text = Corrector.apply(kept.hideTriggers(text), words.dictionary)
         text = SpokenLists.format(text)
         text = Tone.style(text, tone)
-        text = Tone.punctuate(text, tone)
-        return Corrector.apply(text, dictionary)
+        if (!kept.expanded) text = Tone.punctuate(text, tone)
+        return kept.restore(Corrector.apply(text, words.dictionary))
     }
 
     /** A lighter pass over what a text service sent back. */
-    fun after(reply: String, dictionary: List<DictionaryEntry>): String {
-        var text = Fillers.hesitations(Corrector.apply(reply, dictionary))
+    fun after(reply: String, words: Vocabulary): String {
+        val kept = KeptSnippets(words.snippets)
+        var text = Fillers.hesitations(Corrector.apply(kept.hideTriggers(kept.hideWritten(reply)), words.dictionary))
         text = Fillers.phrases(SelfCorrection.resolve(text))
-        return Tidy.collapse(Corrector.apply(Stutters.remove(text), dictionary))
+        return kept.restore(Tidy.collapse(Corrector.apply(Stutters.remove(text), words.dictionary)))
     }
 }

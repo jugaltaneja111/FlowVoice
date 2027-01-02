@@ -5,6 +5,6 @@ local.properties
 *.jks
 *.keystore
 app/libs/
-app/src/androidTest/assets/answers.jsonl
+app/src/androidTest/assets/
 Cases/.build/
 .cxx/

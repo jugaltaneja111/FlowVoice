@@ -16,13 +16,13 @@ import java.net.URI
 /** A reason that can be shown to the person as it is. */
 class Problem(message: String) : Exception(message)
 
-class Reply(val status: Int, val body: String) { val ok: Boolean get() = status in 200..299 }
+class Reply(val status: Int, val body: String, val retryAfter: Int? = null) { val ok: Boolean get() = status in 200..299 }
 
 /** Small requests to the services the person chose. Redirects are refused, so a key never goes to another address. */
 object Web {
     @OptIn(InternalCoroutinesApi::class)
     suspend fun send(
-        service: String, url: String, headers: Map<String, String>, type: String? = null, seconds: Int = 30, body: ((OutputStream) -> Unit)? = null,
+        service: String, url: String, headers: Map<String, String>, type: String? = null, seconds: Int = 30, method: String? = null, limit: Int = 8_000_000, body: ((OutputStream) -> Unit)? = null,
     ): Reply {
         val link = URI(url).toURL().openConnection() as HttpURLConnection
         // A blocking socket ignores interruption, so cancelling closes the connection.
@@ -34,8 +34,8 @@ object Web {
                 link.readTimeout = seconds * 1000
                 headers.forEach(link::setRequestProperty)
                 link.setRequestProperty("User-Agent", "FlowVoice")
+                link.requestMethod = method ?: if (body != null) "POST" else "GET"
                 if (body != null) {
-                    link.requestMethod = "POST"
                     link.doOutput = true
                     link.setRequestProperty("Content-Type", type)
                     link.setChunkedStreamingMode(0)
@@ -43,7 +43,7 @@ object Web {
                 }
                 val status = link.responseCode
                 val stream = if (status in 200..299) link.inputStream else link.errorStream
-                Reply(status, stream?.use { String(readAll(it)) } ?: "")
+                Reply(status, stream?.use { String(readAll(it, limit)) } ?: "", link.getHeaderField("Retry-After")?.toIntOrNull())
             }
         } catch (e: SocketTimeoutException) {
             throw Problem("$service took too long to answer")
@@ -55,15 +55,13 @@ object Web {
         }
     }
 
-    private const val LIMIT = 8_000_000
-
-    private fun readAll(from: InputStream): ByteArray {
+    private fun readAll(from: InputStream, limit: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val piece = ByteArray(16_384)
         while (true) {
             val n = from.read(piece)
             if (n < 0) return out.toByteArray()
-            if (out.size() + n > LIMIT) throw IOException("The reply is too long")
+            if (out.size() + n > limit) throw IOException("The reply is too long")
             out.write(piece, 0, n)
         }
     }

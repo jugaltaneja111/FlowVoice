@@ -31,6 +31,18 @@ class Checks {
         assertTrue("${wrong.size} of $count answers differ", count > 3000 && wrong.isEmpty())
     }
 
+    @Test fun syncKeepsPhonesTheSame() = runBlocking {
+        EngineChecks.all()
+        say("RESULT sync engine: the iPhone app's tests pass")
+        PhoneChecks(app).all()
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        fun text(name: String) = assets.open(name).bufferedReader().use { it.readText() }
+        PhoneChecks(app).meetingForm(text("meeting.json"), text("meeting-iphone.json"))
+        say("RESULT sync: three phones with real databases end the same, and the iPhone app reads Android's meetings")
+    }
+
+    @Test fun meetingNotesAndUpgrade() = runBlocking { SummaryChecks.all(); PhoneChecks(app).upgrade() }
+
     @Test fun keepsWhatIsSaved() = runBlocking {
         app.library.load()
         val key = "test-" + System.nanoTime()

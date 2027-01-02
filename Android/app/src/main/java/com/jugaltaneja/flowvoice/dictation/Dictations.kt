@@ -33,7 +33,7 @@ sealed interface DictationState {
 
 sealed interface Outcome {
     /** `note` says what was different from usual, such as another speech engine. */
-    data class Text(val text: String, val note: String?) : Outcome
+    data class Text(val text: String, val note: String?, val dictation: Dictation) : Outcome
     data class Failed(val message: String) : Outcome
     data object Cancelled : Outcome
 }
@@ -49,6 +49,7 @@ class Dictations(private val app: FlowVoice) {
     private var live: OfflineSpeech.Live? = null
     private var work: Job? = null
     private var onEnd: (Outcome) -> Unit = {}
+    private var history = true
     private val sounds by lazy { app.getSystemService(AudioManager::class.java) }
     // Pauses music and podcasts, which carry on afterwards.
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
@@ -67,8 +68,10 @@ class Dictations(private val app: FlowVoice) {
         }
     }
 
-    fun start(end: (Outcome) -> Unit) {
+    /** With `keeps`, the dictation joins the history when the person keeps one. A quick note is saved as a note instead. */
+    fun start(keeps: Boolean = true, end: (Outcome) -> Unit) {
         if (now.value != DictationState.Idle) return
+        if (app.recorder.busy) { end(Outcome.Failed("A meeting is being recorded. Stop it first")); return }
         missing()?.let { end(Outcome.Failed(it)); return }
         val settings = app.settings.value
         val mine: Microphone
@@ -86,6 +89,7 @@ class Dictations(private val app: FlowVoice) {
         sounds.requestAudioFocus(focus)
         microphone = mine
         onEnd = end
+        history = keeps
         now.value = DictationState.Listening(SystemClock.elapsedRealtime())
     }
 
@@ -124,9 +128,9 @@ class Dictations(private val app: FlowVoice) {
         val item = Dictation(seconds = Wav.seconds(pcm), heard = "", text = "", engine = "")
         return try {
             val (done, note) = process(item, pcm, listener)
-            if (done.text.isBlank()) return Outcome.Failed("No speech heard")
-            if (app.settings.value.saveHistory) app.library.save(done)
-            Outcome.Text(done.text, note)
+            if (done.text.isBlank() && !Writing.isFormatting(done.text)) return Outcome.Failed("No speech heard")
+            if (history && app.settings.value.saveHistory && !Writing.isFormatting(done.text)) app.library.save(done)
+            Outcome.Text(done.text, note, done)
         } catch (e: Problem) {
             keep(item, pcm, e.message!!)
             Outcome.Failed("${e.message}. The recording is kept in FlowVoice")
@@ -170,8 +174,8 @@ class Dictations(private val app: FlowVoice) {
             }
         } else listener?.finish(pcm) ?: app.offline.transcribe(pcm, engine, settings.language, terms())
         if (heard.isBlank()) return item to note
-        val clean = withContext(Dispatchers.Default) { Writing.clean(heard, settings, app.library.dictionary.value, app.secrets) }
-        return item.copy(heard = heard, text = clean.text, engine = engine.title) to (note ?: clean.note)
+        val clean = withContext(Dispatchers.Default) { Writing.clean(heard, settings, app.words(), app.secrets) }
+        return item.copy(heard = heard, text = clean.text, engine = engine.title, language = settings.language.iphone, tone = settings.tone.name.replaceFirstChar { it.lowercase() }) to (note ?: clean.note)
     }
 
     private fun backup(settings: Settings) = listOf(Engine.Nemotron, Engine.Tiny).firstOrNull { it != settings.engine && app.models.isReady(it) }

@@ -34,8 +34,12 @@ android {
         applicationId = "com.jugaltaneja.flowvoice"
         minSdk = 30
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
+        // The account server. The emulator checks use a stand-in on their own computer, which has no https.
+        val cloud = project.findProperty("cloud") as String? ?: "https://oarhlbcioaaqxbndrfff.supabase.co"
+        buildConfigField("String", "CLOUD", "\"$cloud\"")
+        manifestPlaceholders["cleartext"] = (cloud == "http://10.0.2.2:8787").toString()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=none" } }
         // Phones use arm64. The emulator checks add x86_64.
@@ -82,6 +86,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.11.0")
+    implementation("androidx.core:core:1.17.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     androidTestImplementation("androidx.test:runner:1.7.0")

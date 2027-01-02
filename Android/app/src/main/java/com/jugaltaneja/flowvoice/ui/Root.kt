@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Settings
@@ -31,33 +33,47 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.typing.AndroidShortcut
 import com.jugaltaneja.flowvoice.typing.FloatingMicService
+import kotlinx.coroutines.delay
 
 private enum class Page(val title: String, val icon: ImageVector) {
-    Dictation("Dictation", Icons.Outlined.Mic), Dictionary("Dictionary", Icons.AutoMirrored.Outlined.MenuBook), Settings("Settings", Icons.Outlined.Settings)
+    Dictation("Dictation", Icons.Outlined.Mic), Meetings("Meetings", Icons.Outlined.Groups), Notes("Notes", Icons.AutoMirrored.Outlined.StickyNote2),
+    Words("Words", Icons.AutoMirrored.Outlined.MenuBook), Settings("Settings", Icons.Outlined.Settings)
 }
 
 @Composable
 fun Root(app: FlowVoice) = Look {
     var page by rememberSaveable { mutableStateOf(Page.Dictation) }
+    val opening by app.opening.collectAsStateWithLifecycle()
+    LaunchedEffect(opening) { if (opening != null) page = Page.Meetings }
+    LaunchedEffect(Unit) { app.opened() }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { app.sync.quietly(); delay(60_000) } } }
+    // A page keeps its place, such as an open meeting, while another page is looked at.
+    val places = rememberSaveableStateHolder()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -66,10 +82,14 @@ fun Root(app: FlowVoice) = Look {
             }
         },
     ) { edges ->
-        when (page) {
-            Page.Dictation -> DictationPage(app, edges) { page = Page.Settings }
-            Page.Dictionary -> DictionaryPage(app, edges)
-            Page.Settings -> SettingsPage(app, edges)
+        places.SaveableStateProvider(page) {
+            when (page) {
+                Page.Dictation -> DictationPage(app, edges) { page = Page.Settings }
+                Page.Meetings -> MeetingsPage(app, edges)
+                Page.Notes -> NotesPage(app, edges)
+                Page.Words -> WordsPage(app, edges)
+                Page.Settings -> SettingsPage(app, edges)
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ import base64, glob, http.server, io, json, os, re, subprocess, sys, threading, 
 import xml.etree.ElementTree as xml
 
 apks, clips = sys.argv[1:3]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import account
 sys.path.insert(0, "/tmp/rpc") # The emulator's own interface, made from the file that comes with it.
 APP = "com.jugaltaneja.flowvoice"
 results, page = [], {}
@@ -50,6 +51,17 @@ def press(pattern, tries=6):
     node = find(pattern, tries)
     if node is None: log("not on the screen:", pattern); return False
     tap(*middle(node)); time.sleep(1); return True
+def scroll(up=False, far=1000): sh(f"input swipe 540 {600 if up else 600 + far} 540 {600 + far if up else 600} 300"); time.sleep(.8)
+def reach(pattern, pages=12):
+    """Scrolls down until it is on the screen."""
+    for i in range(pages):
+        node = find(pattern, 1)
+        if node is not None: return node
+        scroll()
+def words(): return [t for n in screen() for t in (n.get("text"), n.get("content-desc")) if t]
+def opened(tab):
+    sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(1.5)
+    return press(f"^{tab}$")
 def typed():
     """The text of the field that is being typed in."""
     for node in screen():
@@ -146,7 +158,7 @@ def instrumented():
     sh(f"run-as {APP} mkdir -p files/clips")
     for clip in sorted(glob.glob(f"{clips}/*.wav")):
         adb("push", clip, "/data/local/tmp/clip.wav"); sh(f"cat /data/local/tmp/clip.wav | run-as {APP} sh -c 'cat > files/clips/{os.path.basename(clip)}'")
-    for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept")) + (("speechModels", "both offline models download and write speech"),) * (level == 34):
+    for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept"), ("syncKeepsPhonesTheSame", "synced phones end the same"), ("meetingNotesAndUpgrade", "meeting notes follow the rules and old data is kept")) + (("speechModels", "both offline models download and write speech"),) * (level == 34):
         sh("logcat -c")
         out = sh(f"am instrument -w -e class {APP}.Checks#{test} {APP}.test/androidx.test.runner.AndroidJUnitRunner", 900)
         for line in sh("logcat -d -v raw -s FlowVoiceCheck:I").splitlines():
@@ -196,7 +208,7 @@ def first_try():
         tap(wide // 2, int(high * part)); time.sleep(1)
         if appear(3): break
     ok = dictate(hindi, "try-listening"); time.sleep(1); picture("tried")
-    texts = [n.get("text") or "" for n in screen()]
+    texts = [n.get("text") or "" for n in screen()]; scroll(); texts += [n.get("text") or "" for n in screen()]
     check("dictates into the box that shows how it works", ok and any(like(t, hindi) >= .5 for t in texts), [t for t in texts if len(t) > 20][:4])
     sh("input keyevent BACK"); sh("input keyevent HOME"); time.sleep(1)
 
@@ -206,9 +218,10 @@ def shortcut():
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("shortcut")
     check("the app asks to turn off Android's shortcut", find("^Turn off Android's Shortcut$", 3) is not None)
     time.sleep(3); sh("input keyevent HOME"); time.sleep(1); before = on()
-    log("  ", sh("cmd accessibility call-system-action 11").strip()[:200]); time.sleep(1.2); picture("shortcut-off"); off = not on(); time.sleep(4)
-    sh("cmd accessibility call-system-action 11"); time.sleep(1.2); picture("shortcut-on"); again = on()
-    check("Android's shortcut turns the button off and on, as expected", before and off and again, (before, off, again))
+    if level <= 30: # Newer versions take a tap on the icon only, and it behaves the same.
+        log("  ", sh("cmd accessibility call-system-action 11").strip()[:200]); time.sleep(1.2); off = not on(); time.sleep(4)
+        sh("cmd accessibility call-system-action 11"); time.sleep(1.2); again = on()
+        check("Android's shortcut turns the button off and on, as expected", before and off and again, (before, off, again))
     sh("settings delete secure accessibility_button_targets"); time.sleep(1)
     sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1"); time.sleep(3)
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3)
@@ -259,18 +272,122 @@ def afterwards():
     sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("history")
     sh("input swipe 540 1600 540 500 400"); time.sleep(1) # Looking at the screen brings the set-up card back, which pushes the history down.
     check("dictations are in the history", any(re.search(r"· \d+ words", n.get("text") or "") for n in screen()))
-    press("^Dictionary$"); picture("dictionary")
+    press("^Words$"); picture("dictionary")
     sh("cmd uimode night yes"); time.sleep(2); press("^Settings$"); picture("settings-dark"); sh("cmd uimode night no")
     log(sh(f"dumpsys meminfo {APP} | grep -E 'TOTAL PSS|TOTAL:' ; dumpsys meminfo {APP}:speech | grep -E 'TOTAL PSS|TOTAL:'"))
     crash = sh("logcat -d -b crash")
     check("nothing crashed", APP not in crash, crash[-1500:] if APP in crash else "")
+
+def sign_in():
+    """Signs in through the browser at the stand-in server and takes over what an iPhone left there."""
+    account.start(); opened("Settings")
+    ok = reach("^Sign in with Google$"); scroll(far=400); picture("account"); press("^Sign in with Google$"); time.sleep(6)
+    sh("pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")
+    for pattern in ("(?i)use without an account|no thanks|accept|got it", "(?i)no thanks|got it|not now"):
+        if find("^Continue as Test Person$", 2) is None: press(pattern, 1)
+    picture("sign-in"); press("^Continue as Test Person$"); time.sleep(3); press("(?i)^continue$|^open$", 1); time.sleep(6)
+    check("signs in through the browser", ok is not None and find("^test@example.com$", 4) is not None and not account.problems, account.problems); picture("signed-in")
+    state = find("^Up to date", 15); check("a phone that signs in joins the account's sync", state is not None, [w for w in words() if "sync" in w.lower()][:4])
+    opened("Notes"); check("a note from the iPhone is here", find("^Lamp from the iPhone$", 5) is not None); picture("notes")
+    opened("Meetings"); check("a meeting from the iPhone is here", reach("^Fee talk from the iPhone$", 4) is not None)
+    press("^Fee talk from the iPhone$"); ok = find("The fee stays the same", 4) is not None; picture("meeting-iphone"); reach("^Send the letter$", 3)
+    box = [n for n in screen() if n.get("checkable") == "true"]
+    if box: tap(*middle(box[0]))
+    time.sleep(7); done = json.loads(account.items("meet")["meet/0b9a0000-0000-4000-8000-000000000002"]["detail"])
+    check("an action point ticked here reaches the iPhone", ok and done["actions"][0]["isCompleted"], done["actions"])
+    press("^Back$")
+    held = [i["text"] for i in account.items("hist").values()]
+    check("dictations reach the account, encrypted", any(like(t, english) >= .6 for t in held) and not any("lamp" in r["body"] for r in account.rows.values()), held[:3])
+    check("the writing wishes from the iPhone are not sent back changed", account.items("set")["set/instructions"] == {"value": "British spelling"})
+
+def write():
+    """Notes and snippets."""
+    opened("Notes"); press("^Type one$"); fields = [n for n in screen() if "EditText" in n.get("class", "")]
+    if len(fields) > 1: tap(*middle(fields[1])); time.sleep(1); sh("input text 'Call%sthe%sbank%stomorrow'"); time.sleep(1)
+    picture("note"); press("^Back$"); check("a typed note is saved with a title", find("^Call the bank tomorrow$", 4) is not None)
+    for again in range(3):
+        press("^Speak a note$"); speak(english); time.sleep(2 if level < 35 else 4); press("^Finish note$"); time.sleep(5)
+        spoken = [n.get("text") or "" for n in screen()]
+        if any(like(t, english) >= .6 for t in spoken): break
+    check("a spoken note is saved and opened", any(like(t, english) >= .6 for t in spoken), [t for t in spoken if len(t) > 15][:3]); picture("note-spoken"); press("^Back$")
+    opened("Words"); press("^Snippets$"); press("^Add a snippet$"); fields = [n for n in screen() if "EditText" in n.get("class", "")]
+    if len(fields) > 1:
+        tap(*middle(fields[0])); time.sleep(1); sh("input text 'my%saddress'"); fields = [n for n in screen() if "EditText" in n.get("class", "")]
+        tap(*middle(fields[1])); time.sleep(1); sh("input text '12,%sMG%sRoad'"); time.sleep(1)
+    picture("snippet"); press("^Save$"); check("a snippet is saved", find("^“my address”$", 4) is not None); picture("snippets")
+    account.put("note/0b9a0000-0000-4000-8000-000000000009", text="Written later on the PC", created="1767225600000")
+    opened("Settings"); reach("^Sync now$"); press("^Sync now$"); time.sleep(6)
+    notes = [i["text"] for i in account.items("note").values()]
+    check("notes and snippets reach the account", "Call the bank tomorrow" in notes and {"trigger": "my address", "text": "12, MG Road"} in account.items("snip").values(), (notes, list(account.items("snip").values())))
+    opened("Notes"); check("a later note from the PC arrives", find("^Written later on the PC$", 4) is not None)
+
+def recording(): return "MeetingService" in sh(f"dumpsys activity services {APP}") and "isForeground=true" in sh(f"dumpsys activity services {APP}/.meeting.MeetingService")
+def notes_done(seconds=120):
+    """Waits until no meeting is being worked on."""
+    for _ in range(seconds // 4):
+        if find("Turning the recording|Getting ready|Writing the summary|Waiting to be turned", 1) is None: return True
+        time.sleep(3)
+
+def meeting():
+    """Records with the screen off and FlowVoice closed, stops from the notification, and reads the notes."""
+    opened("Meetings"); press("^Record$"); picture("meeting-explained"); ok = find("Android doesn.t let apps record the other people", 2) is not None
+    for node in reversed([n for n in screen() if n.get("text") == "Record"][-1:]): tap(*middle(node))
+    time.sleep(2); press("(?i)^allow$", 1); time.sleep(2)
+    check("says what a recording can hear before the first one", ok and recording()); picture("meeting-recording")
+    speak(english); press("^Mark this moment", 2); sh("input keyevent SLEEP"); time.sleep(2); speak(hindi); time.sleep(1)
+    sh("input keyevent WAKEUP; wm dismiss-keyguard; input keyevent HOME"); time.sleep(1)
+    task = re.search(r"Task(?:Record)?\{[^}]*#(\d+)[^}]*com.jugaltaneja.flowvoice", sh("dumpsys activity activities"))
+    if task: log("  closing task", task.group(1), sh(f"am stack remove {task.group(1)} || am task remove {task.group(1)}").strip()[:100])
+    time.sleep(2); check("recording goes on when FlowVoice is closed", recording()); speak(english); time.sleep(2)
+    sh("cmd statusbar expand-notifications"); time.sleep(2); picture("meeting-notification"); ok = press("(?i)^stop$", 4)
+    if not ok: press("(?i)Recording Meeting", 2); ok = press("(?i)^stop$", 3)
+    time.sleep(2); sh("cmd statusbar collapse"); opened("Meetings"); notes_done(); picture("meetings")
+    press("^Meeting · |^0:\\d\\d$", 2); time.sleep(1.5); picture("meeting-notes")
+    texts = words()
+    for _ in range(4): scroll(); texts += words()
+    picture("meeting-transcript"); joined = " ".join(texts)
+    check("a meeting becomes text, with the screen off and the app closed", ok and like(joined, english) >= .6 and like(joined, hindi) >= .5, [t for t in texts if len(t) > 25][:6])
+    check("it has a summary, a player and the marked moment", any("Play the recording" in t for t in texts) and "Marked moments" in texts and not any("No summary" in t for t in texts))
+    for _ in range(5): scroll(up=True)
+    press("^Play the recording$"); time.sleep(1.5); check("the recording plays", find("^Pause$", 2) is not None); press("^Pause$", 1); press("^Back$")
+    # The phone dies in the middle of a recording.
+    opened("Meetings"); press("^Record$"); time.sleep(2); speak(hindi); time.sleep(12); sh(f"am force-stop {APP}"); time.sleep(1); opened("Meetings"); time.sleep(2); notes_done()
+    press("^Meeting · ", 2); time.sleep(1.5); picture("meeting-recovered"); texts = words(); scroll(); texts += words()
+    check("a recording cut off by a crash is kept and written", any("cut off" in t for t in texts) and like(" ".join(texts), hindi) >= .5, [t for t in texts if len(t) > 25][:5]); press("^Back$")
+    # A force-stop also takes the accessibility permission away.
+    sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1")
+    opened("Settings"); reach("^Sync now$"); press("^Sync now$"); time.sleep(6)
+    sent = [json.loads(i["detail"]) for i in account.items("meet").values()]
+    check("meeting text reaches the account in the iPhone's form", sum(any(like(s["text"], hindi) >= .3 or like(s["text"], english) >= .3 for s in m["segments"]) for m in sent) >= 2 and all({"title", "summary", "takeaways", "language", "duration", "segments", "actions", "highlights"} <= set(m) for m in sent), [m["title"] for m in sent])
+
+def calendar():
+    """A reminder for a meeting in the phone's own calendar, with a made-up account."""
+    sync = "caller_is_syncadapter=true&account_name=test&account_type=LOCAL"
+    sh(f"content insert --uri 'content://com.android.calendar/calendars?{sync}' --bind account_name:s:test --bind account_type:s:LOCAL --bind name:s:test --bind calendar_displayName:s:test --bind calendar_access_level:i:700 --bind ownerAccount:s:test --bind visible:i:1 --bind sync_events:i:1 --bind calendar_timezone:s:UTC")
+    number = re.findall(r"_id=(\d+)", sh("content query --uri content://com.android.calendar/calendars --projection _id"))
+    if not check("the emulator has a calendar", number): return
+    def event(title, minutes, place=""):
+        at = int(sh("date +%s")) * 1000 + int(minutes * 60000)
+        sh(f"content insert --uri content://com.android.calendar/events --bind calendar_id:i:{number[-1]} --bind title:s:{title} --bind dtstart:l:{at} --bind dtend:l:{at + 1800000} --bind eventTimezone:s:UTC" + (f" --bind eventLocation:s:{place}" if place else ""))
+    event("Dentist", 2.2); event("Budget", 2.5, "https://meet.google.com/abc-defg-hij"); opened("Meetings"); press("^Turn on reminders$")
+    for _ in range(2): press("(?i)^allow$", 2)
+    sh("appops set com.jugaltaneja.flowvoice SCHEDULE_EXACT_ALARM allow"); time.sleep(1)
+    check("the next meetings are shown", find("^Budget$", 5) is not None and find("^Dentist$", 1) is not None); picture("calendar")
+    sh("input keyevent HOME"); opened("Meetings"); sh("input keyevent HOME"); note = ""
+    for _ in range(40):
+        note = sh("dumpsys notification --noredact")
+        if re.search("android.title=String \\(Budget\\)", note): break
+        time.sleep(5)
+    check("a reminder appears for the meeting and not for the dentist", "String (Budget)" in note and "String (Dentist)" not in note)
+    sh("cmd statusbar expand-notifications"); time.sleep(2); picture("reminder"); press("^Budget$", 3); time.sleep(4); picture("reminder-recording")
+    check("its tap starts recording under the meeting's name", recording() and find("^Budget$", 2) is not None); press("^Stop$", 2); time.sleep(4)
 
 level = int(sh("getprop ro.build.version.sdk"))
 sh("settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1; svc power stayon true; input keyevent 82")
 steps = [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
-    browser, afterwards, instrumented]
+    browser, sign_in, write, meeting, calendar, afterwards, instrumented]
 for step in steps:
     try: step()
     except Exception as e: check(getattr(step, "__name__", "step"), False, repr(e))

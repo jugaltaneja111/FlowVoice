@@ -85,7 +85,7 @@ class FloatingMicService : AccessibilityService() {
             DictationState.Idle -> if (opening?.isActive != true) opening = scope.launch {
                 if (inPassword()) return@launch
                 mine = true
-                app.dictations.start(::end)
+                app.dictations.start(end = ::end)
                 if (app.dictations.state.value is DictationState.Listening) buzz()
             }
             is DictationState.Listening -> if (mine) { buzz(); app.dictations.finish() }

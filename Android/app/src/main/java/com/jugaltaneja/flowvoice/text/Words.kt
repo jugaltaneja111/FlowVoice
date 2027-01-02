@@ -32,6 +32,9 @@ data class DictionaryEntry(
     val allForms: List<String> get() = (spokenForms + term).map { it.trim() }.filter { it.isNotEmpty() }
 }
 
+/** The person's own words: how names are spelt and the texts that stand behind short phrases. */
+class Vocabulary(val dictionary: List<DictionaryEntry>, val snippets: List<Snippet> = emptyList())
+
 // On a computer, where some of the checks run, Java needs to be told that letters are not only English ones.
 private val everyScript = try { Pattern.compile("a", Pattern.UNICODE_CHARACTER_CLASS); Pattern.UNICODE_CHARACTER_CLASS } catch (e: IllegalArgumentException) { 0 }
 internal fun rx(pattern: String): Regex = Pattern.compile(pattern, everyScript).toRegex()
@@ -69,6 +72,8 @@ internal object Tidy {
                 ended = false
             } else if (c in ".!?") ended = true
             else if (c !in "\"'”’)") ended = false
+            // A saved snippet held aside (KeptSnippets) starts the sentence as it was written.
+            if (c in '\uE000'..'\uF8FF') capital = false
             if (capital && c.isLetter()) { result.append(c.toString().uppercase()); capital = false } else result.append(c)
         }
         return result.toString()

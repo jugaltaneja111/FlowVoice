@@ -10,10 +10,13 @@ import kotlinx.coroutines.flow.StateFlow
 enum class Engine(val title: String) { Tiny("TinyASR"), Nemotron("Nemotron 3.5"), ElevenLabs("ElevenLabs Scribe") }
 
 /** Who tidies a dictation. The rules on this phone are the default; a text service is used only when chosen. */
-enum class Cleanup(val title: String) { Local("On this phone"), OpenAI("OpenAI"), Groq("Groq") }
+enum class Cleanup(val title: String) { Local("On this phone"), OpenAI("OpenAI"), Groq("Groq"), Custom("Custom service") }
 
 enum class SpokenLanguage(val title: String, val code: String) {
-    Auto("Automatic", ""), English("English", "en"), Hindi("Hindi", "hi")
+    Auto("Automatic", ""), English("English", "en"), Hindi("Hindi", "hi");
+
+    /** As the iPhone app names languages in shared history and meetings. */
+    val iphone: String get() = if (this == Hindi) "hi-IN" else "en-US"
 }
 
 enum class Region(val title: String, val host: String) {
@@ -38,6 +41,25 @@ data class Settings(
     val scribeModel: String = "scribe_v3",
     /** Sends dictionary words to ElevenLabs as hints. Off by default, as on iPhone, because it costs more. */
     val keyterms: Boolean = false,
+    /** Lets ElevenLabs leave out "um" and false starts. */
+    val fillers: Boolean = true,
+    /** The person's own style wishes, added to what a text service is asked. */
+    val instructions: String = "",
+    /** "Flow new line", "Flow email …" and similar at the start of a dictation. */
+    val voiceCommands: Boolean = false,
+    /** Any service that speaks OpenAI's format. */
+    val customUrl: String = "",
+    val customModel: String = "",
+    /** Who writes meeting summaries. Local uses rules on this phone. */
+    val summaries: Cleanup = Cleanup.Local,
+    /** Summaries in English, whatever was spoken. */
+    val englishSummaries: Boolean = true,
+    /** Asks ElevenLabs who said what in meetings. */
+    val speakers: Boolean = true,
+    /** A notification when a calendar meeting starts. */
+    val reminders: Boolean = false,
+    /** The person has read what a meeting recording can and cannot hear. */
+    val meetingExplained: Boolean = false,
     val showButton: Boolean = true,
     /** Shows the button even when no keyboard is open. */
     val alwaysShow: Boolean = false,
@@ -49,8 +71,8 @@ data class Settings(
     val buttonTried: Boolean = false,
 )
 
-class SettingsStore(context: Context) {
-    private val file: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class SettingsStore(context: Context, name: String = "settings") {
+    private val file: SharedPreferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     private val state = MutableStateFlow(read())
     val flow: StateFlow<Settings> = state
     val value: Settings get() = state.value
@@ -81,6 +103,16 @@ class SettingsStore(context: Context) {
                 scribeModel = getString("scribeModel", null) ?: d.scribeModel,
                 keyterms = getBoolean("keyterms", d.keyterms),
                 showButton = getBoolean("showButton", d.showButton),
+                fillers = getBoolean("fillers", d.fillers),
+                voiceCommands = getBoolean("voiceCommands", d.voiceCommands),
+                englishSummaries = getBoolean("englishSummaries", d.englishSummaries),
+                speakers = getBoolean("speakers", d.speakers),
+                reminders = getBoolean("reminders", d.reminders),
+                meetingExplained = getBoolean("meetingExplained", d.meetingExplained),
+                instructions = getString("instructions", null) ?: d.instructions,
+                customUrl = getString("customUrl", null) ?: d.customUrl,
+                customModel = getString("customModel", null) ?: d.customModel,
+                summaries = choice("summaries", d.summaries),
                 alwaysShow = getBoolean("alwaysShow", d.alwaysShow),
                 vibrate = getBoolean("vibrate", d.vibrate),
                 saveHistory = getBoolean("saveHistory", d.saveHistory),
@@ -103,6 +135,16 @@ class SettingsStore(context: Context) {
         putString("scribeModel", s.scribeModel)
         putBoolean("keyterms", s.keyterms)
         putBoolean("showButton", s.showButton)
+        putBoolean("fillers", s.fillers)
+        putBoolean("voiceCommands", s.voiceCommands)
+        putBoolean("englishSummaries", s.englishSummaries)
+        putBoolean("speakers", s.speakers)
+        putBoolean("reminders", s.reminders)
+        putBoolean("meetingExplained", s.meetingExplained)
+        putString("instructions", s.instructions)
+        putString("customUrl", s.customUrl)
+        putString("customModel", s.customModel)
+        putString("summaries", s.summaries.name)
         putBoolean("alwaysShow", s.alwaysShow)
         putBoolean("vibrate", s.vibrate)
         putBoolean("saveHistory", s.saveHistory)

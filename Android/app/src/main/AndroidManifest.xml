@@ -3,13 +3,19 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Only for the model download, so it goes on when the app is left. -->
+    <!-- Keeps a meeting recording, its transcription and a model download going when the app is left. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Only for meeting reminders, which are off until the person turns them on. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
 
-    <!-- History, the dictionary and keys stay on this phone: no cloud backup and no device transfer. -->
+    <!-- What the person writes and records stays on this phone unless they turn on FlowVoice's own sync: no cloud backup and no device transfer. -->
     <application
         android:name=".FlowVoice"
         android:allowBackup="false"
@@ -18,13 +24,20 @@
         android:label="FlowVoice"
         android:supportsRtl="true"
         android:theme="@style/Theme.FlowVoice"
-        android:usesCleartextTraffic="false"
+        android:usesCleartextTraffic="${cleartext}"
         tools:targetApi="36">
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- The way back from the browser after signing in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="flowvoice" android:host="auth" android:path="/callback" />
             </intent-filter>
         </activity>
 
@@ -39,5 +52,18 @@
 
         <service android:name=".speech.SpeechService" android:exported="false" android:process=":speech" />
         <service android:name=".speech.DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".meeting.MeetingService" android:exported="false" android:foregroundServiceType="microphone|dataSync" />
+        <service android:name=".calendar.CalendarJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".calendar.ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.jugaltaneja.flowvoice.files" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_files" />
+        </provider>
     </application>
 </manifest>

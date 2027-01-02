@@ -29,6 +29,8 @@ jobs:
           mkdir -p Android/app/src/androidTest/assets
           swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -1
           "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
+          cp Android/Cases/meeting.json Android/app/src/androidTest/assets/meeting.json
+          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
           wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
@@ -49,7 +51,7 @@ jobs:
           # Without a lasting key in the repository's secrets, the build is signed with a throwaway one.
           [ -n "$KEY" ] && echo "Signed with the lasting key" || echo "Signed with a throwaway key"
           if [ -n "$KEY" ]; then export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks"; echo "$KEY" | base64 -d > "$ANDROID_KEYSTORE_FILE"; fi
-          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }}
+          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }}
           mkdir -p /tmp/out; find app/build/outputs/apk -name '*.apk' -exec cp {} /tmp/out/ \;
           [ ${{ matrix.for }} = emulator ] || mv /tmp/out/app-release.apk /tmp/out/FlowVoice-Android-test.apk
           rm -f "$RUNNER_TEMP/key.jks"; ls -l /tmp/out
@@ -67,7 +69,7 @@ jobs:
   emulator:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     # The Android 16 emulator often loses sound (Android itself reports "not silenced"), so its result is for reading only.
     continue-on-error: ${{ matrix.api > 34 }}
     strategy:
@@ -80,7 +82,7 @@ jobs:
         with: { name: for-the-emulator, path: /tmp/apks }
       - name: Recordings to speak
         run: |
-          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography
           /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
       - name: Start the emulator
         run: |
@@ -96,5 +98,5 @@ jobs:
           for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
           tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
       - name: Use the app
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings
