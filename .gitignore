@@ -31,3 +31,4 @@ __pycache__/
 
 # Speaker models, downloaded when building
 Windows/Voices/
+Packages/OfflineSpeech/TinyASR.xcframework/

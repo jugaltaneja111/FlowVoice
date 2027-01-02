@@ -12,6 +12,8 @@ if ! command -v xcodegen >/dev/null 2>&1; then
 fi
 
 mkdir -p "$ROOT/build"
+echo "==> TinyASR"
+bash scripts/get-tinyasr.sh
 echo "==> Generate the Xcode project"
 xcodegen generate --spec project.yml
 # XcodeGen rewrites Info.plist files when targets declare `info:`. Keep the

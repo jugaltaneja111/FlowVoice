@@ -58,7 +58,7 @@ final class AppModel: ObservableObject {
         recorder.onEnd = { [weak self] in self?.audioSession.recordingEnded() }
         startIPCObservers()
         Self.current = self
-        OfflineModelStore.shared.start()
+        OfflineModelStore.all.forEach { $0.start() }
     }
 
     func attach(container: ModelContainer) {
@@ -595,7 +595,7 @@ final class AppModel: ObservableObject {
         let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
         if keyboard {
             AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch"
-                : transcription.providerName == OfflineModel.providerName ? OfflineModel.providerName : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
+                : OfflineEngine.allCases.contains { $0.model.providerName == transcription.providerName } ? transcription.providerName : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
         }
         return (transcription.text, cleaned, .onDevice, transcription.segments)
     }

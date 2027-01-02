@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Usage: run.sh <output folder> <iPhone|iPad> <test name>
+# testTinyASR also needs SAMPLES, a folder of .wav recordings for the app to read.
 # One test for each simulator: it becomes very slow after a while of recording.
 set -uo pipefail
 kind="${2:-iPad}"
@@ -15,6 +16,7 @@ f=[(r,d["name"],d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() i
 f=[x for x in f if x[1]=="iPhone 17" or "iPad Air 11" in x[1] or "iPad Pro 11" in x[1]] or f
 print(sorted(f)[-1][2])')"
 xcrun simctl list devices | grep "${device}"
+bash "${root}/scripts/get-tinyasr.sh" || exit 1
 xcodegen generate --spec project.yml
 (cd "${root}" && xcodegen generate)
 xcodebuild build-for-testing -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -quiet CODE_SIGN_IDENTITY=- &
@@ -41,9 +43,16 @@ xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/nul
 # The colours are only wrong in the dark.
 xcrun simctl ui "${device}" appearance dark
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+group="$(xcrun simctl get_app_container "${device}" "${app}" group.com.jugaltaneja.flowvoice)"
+export TEST_RUNNER_FLOW_GROUP="${group}" TEST_RUNNER_FLOW_SAMPLES="${SAMPLES:-}"
+# What iOS would count against the app and the keyboard.
+(while sleep 1; do for p in $(pgrep -f "FlowVoice(Keyboard)?.app(ex)?/FlowVoice"); do
+  echo "$(ps -o comm= -p "$p" | xargs basename) $(footprint -p "$p" 2>/dev/null | grep -m 1 -i 'footprint:')"; done; done > "${out}/memory.txt" 2>/dev/null) &
+watch=$!
 xcodebuild test-without-building -only-testing:"MicCheckTests/MicTests/${test}" -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?
-grep -E "MIC [0-9bs]|MIC alert|error:|passed|failed" "${out}/test.log"
+kill "${watch}"; echo "Most memory:"; for name in FlowVoice FlowVoiceKeyboard; do grep "^${name} " "${out}/memory.txt" | sort -t: -k2 -h | uniq | tail -2; done
+grep -E "MIC [0-9bst]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1

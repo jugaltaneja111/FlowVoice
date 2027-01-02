@@ -2,33 +2,46 @@ import SwiftUI
 import FlowVoiceCore
 
 struct OfflineModelSection: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var store = OfflineModelStore.shared
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var store: OfflineModelStore
     @State private var confirmsRemoval = false
 
-    private static let size = ByteCountFormatter.string(fromByteCount: OfflineModel.totalBytes, countStyle: .file)
+    init(_ store: OfflineModelStore) { self.store = store }
+
+    private var name: String { store.model.name }
+    private var size: String { ByteCountFormatter.string(fromByteCount: store.model.totalBytes, countStyle: .file) }
+    private var isOn: Binding<Bool> {
+        Binding(get: { store.isOn(app.settings) }, set: { store.turn($0, &app.settings) })
+    }
 
     var body: some View {
         Section {
-            if !OfflineModelStore.supported {
+            if !store.supported {
                 Text("This iPhone doesn’t have enough memory for the model. It needs 6 GB.")
                     .foregroundStyle(FlowTheme.secondary)
             } else {
                 content
             }
-        } header: { Text("Offline Hindi & English") } footer: {
-            Text("NVIDIA Nemotron 3.5 understands Hindi, English and a mix of both without internet, and finds the language itself. ElevenLabs falls back to it too. Model licence: OpenMDW 1.1. Runs with FluidAudio, Apache 2.0.")
+        } header: {
+            Text(store.model.engine == .tiny ? "Offline: TinyASR" : "Offline: Nemotron")
+        } footer: {
+            switch store.model.engine {
+            case .tiny: Text("Small and quick. Understands Hindi, English and a mix of both without internet, and finds the language itself. For other languages FlowVoice uses Apple Speech. ElevenLabs falls back to it too. TinyASR and its models: Apache 2.0.")
+            case .nemotron: Text("NVIDIA Nemotron 3.5 understands Hindi, English and a mix of both without internet, and finds the language itself. ElevenLabs falls back to it too. Model licence: OpenMDW 1.1. Runs with FluidAudio, Apache 2.0.")
+            }
         }
-        .confirmationDialog("Remove the offline model?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
+        .confirmationDialog("Remove \(name)?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { store.remove() }
-        } message: { Text("This frees about \(Self.size). FlowVoice then uses Apple Speech on this iPhone.") }
+        } message: {
+            Text("This deletes the downloaded model." + (isOn.wrappedValue ? " FlowVoice then uses Apple Speech on this iPhone." : ""))
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch store.state {
         case .absent:
-            Button("Download Nemotron (\(Self.size))") { store.install() }
-            Text("Use Wi-Fi. You can leave FlowVoice while it downloads.")
+            Button("Download \(name) (\(size))") { store.install() }
+            Text("Use Wi-Fi. You can leave FlowVoice while it downloads. It turns on when it is ready.")
                 .font(.footnote).foregroundStyle(FlowTheme.secondary)
         case .downloading(let progress):
             ProgressView(value: progress) { Text("Downloading… \(Int(progress * 100))%").monospacedDigit() }
@@ -36,12 +49,16 @@ struct OfflineModelSection: View {
         case .preparing:
             HStack(spacing: 12) {
                 ProgressView()
-                Text("Setting up for this iPhone. Keep FlowVoice open; this can take a few minutes.")
+                Text(store.model.engine == .tiny ? "Setting up…" : "Setting up for this iPhone. Keep FlowVoice open; this can take a few minutes.")
             }
         case .ready:
-            Toggle("Use Nemotron", isOn: $model.settings.offlineModel)
-            if model.settings.offlineModel {
-                Toggle(isOn: $model.settings.offlineModelInKeyboard) {
+            Toggle("Use \(name)", isOn: isOn)
+            if isOn.wrappedValue {
+                if !store.model.engine.understands(app.settings.languageCode) {
+                    Text("\(LanguageCatalog.language(for: app.settings.languageCode).name) is set above, so Apple Speech is used.")
+                        .font(.footnote).foregroundStyle(FlowTheme.secondary)
+                }
+                Toggle(isOn: $app.settings.offlineModelInKeyboard) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Also for the keyboard")
                         Text("Needs an extra tap: iPhone keyboards can’t hold the model, so FlowVoice opens to transcribe. When this is off, the keyboard uses Apple Speech.")
