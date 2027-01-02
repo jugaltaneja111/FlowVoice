@@ -97,7 +97,7 @@ fun Root(app: FlowVoice) = Look {
                 }
             }
             // Keeps the clock readable while a page scrolls under it.
-            Spacer(Modifier.fillMaxWidth().height(edges.calculateTopPadding()).background(MaterialTheme.colorScheme.background.copy(alpha = .92f)))
+            Spacer(Modifier.fillMaxWidth().height(edges.calculateTopPadding()).background(MaterialTheme.colorScheme.background))
         }
     }
 }

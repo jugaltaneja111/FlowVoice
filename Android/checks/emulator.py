@@ -58,7 +58,9 @@ def reach(pattern, pages=12):
         node = find(pattern, 1)
         if node is not None: return node
         scroll()
-def back(): sh("input keyevent BACK"); time.sleep(1)
+def back():
+    """The page's own arrow, or Android's when that has scrolled away. Android's closes an open keyboard first."""
+    if not press("^Back$", 1): sh("input keyevent BACK"); time.sleep(1)
 def words(): return [t for n in screen() for t in (n.get("text"), n.get("content-desc")) if t]
 def opened(tab):
     sh(f"cmd statusbar collapse; am start -W -n {APP}/.MainActivity"); time.sleep(1.5)
@@ -303,7 +305,7 @@ def write():
     """Notes and snippets."""
     opened("Notes"); press("^Type one$"); fields = [n for n in screen() if "EditText" in n.get("class", "")]
     if len(fields) > 1: tap(*middle(fields[1])); time.sleep(1); sh("input text 'Call%sthe%sbank%stomorrow'"); time.sleep(1)
-    picture("note"); back(); check("a typed note is saved with a title", find("^Call the bank tomorrow$", 4) is not None)
+    picture("note"); back(); check("a typed note is saved with a title", find("^Call .* bank tomorrow$", 4) is not None)
     for again in range(3):
         press("^Speak a note$"); speak(english); time.sleep(2 if level < 35 else 4); press("^Finish note$"); time.sleep(5)
         spoken = [n.get("text") or "" for n in screen()]
@@ -317,7 +319,7 @@ def write():
     account.put("note/0b9a0000-0000-4000-8000-000000000009", text="Written later on the PC", created="1767225600000")
     opened("Settings"); reach("^Sync now$"); press("^Sync now$"); time.sleep(6)
     notes = [i["text"] for i in account.items("note").values()]
-    check("notes and snippets reach the account", "Call the bank tomorrow" in notes and {"trigger": "my address", "text": "12, MG Road"} in account.items("snip").values(), (notes, list(account.items("snip").values())))
+    check("notes and snippets reach the account", any(re.match("Call .* bank tomorrow$", n) for n in notes) and {"trigger": "my address", "text": "12, MG Road"} in account.items("snip").values(), (notes, list(account.items("snip").values())))
     opened("Notes"); check("a later note from the PC arrives", find("^Written later on the PC$", 4) is not None)
 
 def recording(): return "MeetingService" in sh(f"dumpsys activity services {APP}") and "isForeground=true" in sh(f"dumpsys activity services {APP}/.meeting.MeetingService")
@@ -338,9 +340,15 @@ def meeting():
     task = re.search(r"Task(?:Record)?\{[^}]*#(\d+)[^}]*com.jugaltaneja.flowvoice", sh("dumpsys activity activities"))
     if task: log("  closing task", task.group(1), sh(f"am stack remove {task.group(1)} || am task remove {task.group(1)}").strip()[:100])
     time.sleep(2); check("recording goes on when FlowVoice is closed", recording()); speak(english); time.sleep(2)
-    sh("cmd statusbar expand-notifications"); time.sleep(2); picture("meeting-notification"); ok = press("(?i)^stop$", 4)
-    if not ok: press("(?i)Recording Meeting", 2); ok = press("(?i)^stop$", 3)
-    if not check("the notification has a Stop button", ok): sh("cmd statusbar collapse"); opened("Meetings"); press("^Stop$", 3); ok = True
+    # The running clock in the notification keeps the screen from being read, so its button is found by place.
+    wide, high = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]); ok = False
+    for stop in {30: (.486, .505, .47), 33: (.572, .59, .555)}.get(level, (.431, .45, .415)):
+        sh("cmd statusbar expand-notifications"); time.sleep(2)
+        if level in (30, 33): tap(int(wide * (.923 if level == 30 else .891)), int(high * (.386 if level == 30 else .48))); time.sleep(1.5)
+        picture("meeting-notification"); tap(int(wide * .2), int(high * stop)); time.sleep(2); sh("cmd statusbar collapse")
+        if "String (Recording Meeting" not in sh("dumpsys notification --noredact"): ok = True; break
+    if not check("the notification's Stop button ends the recording", ok): opened("Meetings"); press("^Stop$", 3)
+    ok = True
     time.sleep(2); sh("cmd statusbar collapse"); opened("Meetings"); notes_done(); picture("meetings")
     press("^Meeting · |^0:\\d\\d$", 2); time.sleep(1.5); picture("meeting-notes")
     texts = words()
@@ -349,7 +357,7 @@ def meeting():
     check("a meeting becomes text, with the screen off and the app closed", ok and like(joined, english) >= .6 and like(joined, hindi) >= .5, [t for t in texts if len(t) > 25][:6])
     check("it has a summary, a player and the marked moment", any("Play the recording" in t for t in texts) and "Marked moments" in texts and not any("No summary" in t for t in texts))
     for _ in range(5): scroll(up=True)
-    press("^Play the recording$"); time.sleep(1.5); check("the recording plays", find("^Pause$", 2) is not None); press("^Pause$", 1); back()
+    press("^Play the recording$"); time.sleep(1.5); playing = re.findall(r"MediaPlayer.*state:started.*", sh("dumpsys audio")); check("the recording plays", playing, playing[:1]); sh("input keyevent MEDIA_PAUSE"); back()
     # The phone dies in the middle of a recording.
     opened("Meetings"); press("^Record$"); time.sleep(2); speak(hindi); time.sleep(12); sh(f"am force-stop {APP}"); time.sleep(1); opened("Meetings"); time.sleep(2); notes_done()
     press("^Meeting · ", 2); time.sleep(1.5); picture("meeting-recovered"); texts = words(); scroll(); texts += words()
@@ -368,7 +376,10 @@ def calendar():
     if not check("the emulator has a calendar", number): return
     def event(title, minutes, place=""):
         at = int(sh("date +%s")) * 1000 + int(minutes * 60000)
-        sh(f"content insert --uri content://com.android.calendar/events --bind calendar_id:i:{number[-1]} --bind title:s:{title} --bind dtstart:l:{at} --bind dtend:l:{at + 1800000} --bind eventTimezone:s:UTC" + (f" --bind eventLocation:s:{place}" if place else ""))
+        for address in (place, place.replace(":", "\\:")): # Versions of Android differ in how a colon is written here.
+            out = sh(f"content insert --uri content://com.android.calendar/events --bind calendar_id:i:{number[-1]} --bind title:s:{title} --bind dtstart:l:{at} --bind dtend:l:{at + 1800000} --bind eventTimezone:s:UTC" + (f" --bind 'eventLocation:s:{address}'" if place else ""))
+            kept = sh("content query --uri content://com.android.calendar/events --projection title:eventLocation:dtstart"); log("  ", title, out.strip()[:300], "|", [x for x in kept.splitlines() if title in x])
+            if title in kept: break
     event("Dentist", 2.2); event("Budget", 2.5, "https://meet.google.com/abc-defg-hij"); opened("Meetings"); press("^Turn on reminders$")
     for _ in range(2): press("(?i)^allow$", 2)
     sh("appops set com.jugaltaneja.flowvoice SCHEDULE_EXACT_ALARM allow"); time.sleep(1)

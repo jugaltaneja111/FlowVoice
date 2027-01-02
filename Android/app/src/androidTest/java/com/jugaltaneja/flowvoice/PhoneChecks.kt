@@ -25,6 +25,7 @@ import com.jugaltaneja.flowvoice.text.WritingMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Base64
 import kotlin.random.Random
 
 /** Two phones with real databases, settings and keys, kept the same through an account in memory. */
@@ -71,7 +72,7 @@ internal class PhoneChecks(private val context: Context) {
         same(b.library.allWords().single().spokenForms.toSet(), setOf("jugaal", "juggle"), "one word with both forms")
         check(b.library.allHistory().size == 1 && b.library.allMeetings().size == 1) { "Unfinished things were sent" }
         same(Minutes.parse(b.library.minutesText(meeting.id)!!), Minutes.parse(minutes.json()), "the meeting")
-        check(cloud.rows.values.none { "नमस्ते" in it.body || "gsk" in it.body || "Jugal" in it.body }) { "Something was readable in the account" }
+        check(cloud.rows.values.none { row -> String(Base64.getDecoder().decode(row.body)).let { "नमस्ते" in it || "gsk-made-up" in it || "Jugal" in it } }) { "Something was readable in the account" }
         val pushes = cloud.pushes
         check(!a.sync() && !b.sync())
         same(cloud.pushes, pushes, "nothing is sent twice")
