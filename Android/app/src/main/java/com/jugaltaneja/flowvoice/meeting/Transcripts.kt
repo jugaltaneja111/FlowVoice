@@ -101,22 +101,23 @@ class Transcripts(private val app: FlowVoice) {
                 val segments = said.map { Segment(speaker = if (it.speaker == null || names.size < 2) "Speaker" else "Speaker ${names.indexOf(it.speaker) + 1}", text = spell(it.text, settings), start = it.start, end = it.end) }
                 app.library.change(meeting.id) { m, minutes -> m.copy(done = meeting.seconds) to minutes.copy(segments = segments) }
                 return null
-            } catch (e: Problem) { note = "${e.message}, so the phone's own speech model was used" ; engine = backup() ?: throw e }
-        } else if (engine == Engine.ElevenLabs) engine = backup() ?: throw Problem("Download an offline speech model to finish this meeting")
-        if (!app.models.isReady(engine)) throw Problem("${engine.title} is not downloaded yet")
+            } catch (e: Problem) { note = "${e.message}, so the phone's own speech model was used" ; engine = backup(settings) ?: throw e }
+        } else if (engine == Engine.ElevenLabs) engine = backup(settings) ?: throw Problem("Download an offline speech model to finish this meeting")
+        if (app.listen(engine, settings) == null) throw Problem(app.lacks(engine, settings))
         offline(meeting, file, engine, settings)
         return note
     }
 
     private suspend fun offline(meeting: Meeting, file: java.io.File, engine: Engine, settings: Settings) = withContext(Dispatchers.IO) {
         val terms = app.library.dictionary.value.map { it.term }
+        val language = app.listen(engine, settings) ?: throw Problem(app.lacks(engine, settings))
         SoundReader(file, meeting.done).use { sound ->
             val whole = maxOf(meeting.seconds, sound.length, 1.0)
             val cuts = Cuts()
             var from = meeting.done
             suspend fun piece(pcm: ByteArray, end: Boolean) {
                 val to = from + Wav.seconds(pcm)
-                val text = if (Cuts.silent(pcm) || Wav.seconds(pcm) < .3) "" else spell(app.offline.transcribe(pcm, engine, settings.language, terms).trim(), settings)
+                val text = if (Cuts.silent(pcm) || Wav.seconds(pcm) < .3) "" else spell(app.offline.transcribe(pcm, engine, language, terms).trim(), settings)
                 val start = from
                 app.library.change(meeting.id) { m, minutes -> m.copy(done = if (end) maxOf(to, minutes.seconds) else to) to minutes.copy(seconds = maxOf(minutes.seconds, to), segments = if (text.isEmpty()) minutes.segments else minutes.segments + Segment(speaker = "Speaker", text = text, start = start, end = to)) }
                 from = to
@@ -127,7 +128,7 @@ class Transcripts(private val app: FlowVoice) {
         }
     }
 
-    private fun backup() = listOf(Engine.Nemotron, Engine.Tiny).firstOrNull { app.models.isReady(it) }
+    private fun backup(settings: Settings) = listOf(Engine.Nemotron, Engine.Tiny).firstOrNull { app.listen(it, settings) != null }
     private fun spell(text: String, settings: Settings): String { val spelt = Corrector.apply(text, app.library.dictionary.value); return if (settings.englishLetters) EnglishLetters.convert(spelt) else spelt }
 
     /** Writes the summary again, for example after the transcript was corrected. Returns what went wrong, or null. */

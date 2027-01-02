@@ -34,8 +34,8 @@ android {
         applicationId = "com.jugaltaneja.flowvoice"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.4.0"
         // The account server. The emulator checks use a stand-in on their own computer, which has no https.
         val cloud = project.findProperty("cloud") as String? ?: "https://oarhlbcioaaqxbndrfff.supabase.co"
         buildConfigField("String", "CLOUD", "\"$cloud\"")
@@ -71,6 +71,8 @@ android {
     }
     // The same word list as the iPhone app.
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("shared-words"))
+    // The paragraph model, which get-tinyasr.sh leaves beside the engine.
+    sourceSets["main"].assets.srcDir("libs/tinyasr/assets")
     lint { warningsAsErrors = false; abortOnError = true }
     packaging { jniLibs.useLegacyPackaging = false }
 }

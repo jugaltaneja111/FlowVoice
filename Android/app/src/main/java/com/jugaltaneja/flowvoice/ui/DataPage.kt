@@ -123,7 +123,7 @@ fun DataPage(app: FlowVoice, edges: PaddingValues, close: () -> Unit) {
         if (file.extension == "pcm") when (val end = withContext(Dispatchers.Main) { app.dictations.read(file.readBytes()) }) {
             is Outcome.Text -> { app.library.save(QuickNote(seconds = end.dictation.seconds, title = "Recovered note", raw = end.dictation.heard, text = end.text)); file.delete(); "Saved in Notes as “Recovered note”." }
             is Outcome.Failed -> end.message + "."
-            Outcome.Cancelled -> null
+            else -> null
         } else {
             val seconds = SoundReader(file).use { it.length }
             app.library.save(Meeting(title = "Recovered recording", state = MeetingState.Waiting, audio = file.name, createdAt = file.lastModified(), named = true), Minutes("Recovered recording", language = app.settings.value.language.iphone, seconds = seconds))

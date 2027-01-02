@@ -2,7 +2,7 @@ FlowVoice for Android includes or downloads the work below.
 
 INCLUDED IN THE APP
 
-TinyASR (github.com/dkaraush/tinyasr), Apache License 2.0
+TinyASR (github.com/dkaraush/tinyasr), Apache License 2.0, with a function for paragraphs added by FlowVoice, and its paragraph model
 sherpa-onnx 1.13.8 (github.com/k2-fsa/sherpa-onnx), Apache License 2.0
 ONNX Runtime (github.com/microsoft/onnxruntime), MIT License, Copyright (c) Microsoft Corporation
 Kotlin and kotlinx.coroutines, JetBrains, Apache License 2.0

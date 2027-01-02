@@ -9,12 +9,15 @@ import com.jugaltaneja.flowvoice.data.Library
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.data.SettingsStore
+import com.jugaltaneja.flowvoice.data.SpokenLanguage
 import com.jugaltaneja.flowvoice.dictation.Aloud
 import com.jugaltaneja.flowvoice.dictation.Dictations
 import com.jugaltaneja.flowvoice.meeting.Recorder
 import com.jugaltaneja.flowvoice.meeting.Transcripts
+import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.speech.ModelStore
 import com.jugaltaneja.flowvoice.speech.OfflineSpeech
+import com.jugaltaneja.flowvoice.speech.Tongues
 import com.jugaltaneja.flowvoice.sync.Account
 import com.jugaltaneja.flowvoice.sync.AccountSync
 import com.jugaltaneja.flowvoice.text.Learning
@@ -49,10 +52,25 @@ class FlowVoice : Application() {
 
     /** The settings as they may be used now. Privacy Mode keeps recordings and text on this phone, whatever services are chosen. */
     fun rules(): Settings = settings.value.let { s ->
-        if (!s.privacy) s else s.copy(cleanup = Cleanup.Local, summaries = Cleanup.Local, edits = Cleanup.Local, engine = if (s.engine == Engine.ElevenLabs) offlineEngine() else s.engine)
+        if (!s.privacy) s else s.copy(cleanup = Cleanup.Local, summaries = Cleanup.Local, edits = Cleanup.Local, engine = if (s.engine == Engine.ElevenLabs) offlineEngine(s) else s.engine)
     }
     /** A speech model that is on this phone, the better one first. */
-    fun offlineEngine(): Engine? = listOf(Engine.Tiny, Engine.Nemotron).firstOrNull(models::isReady)
+    fun offlineEngine(s: Settings): Engine? = listOf(Engine.Tiny, Engine.Nemotron).firstOrNull { listen(it, s) != null }
+
+    /** What an offline engine is told to listen for: one language, several to choose from, or "" to find out by itself. Null when it is not ready for that. */
+    fun listen(engine: Engine, s: Settings): String? = when {
+        !models.isReady(engine) -> null
+        engine != Engine.Tiny -> s.language.code
+        s.language == SpokenLanguage.Auto -> models.spoken(s).joinToString(",").ifEmpty { null }
+        else -> Tongues.code(s.language, s.spoken)?.takeIf { models.state(ModelStore.model(Tongues.of(it)!!.pack)) == ModelState.Ready }
+    }
+    /** Why [listen] has no answer. */
+    fun lacks(engine: Engine, s: Settings): String = when {
+        !models.isReady(engine) -> "${engine.title} is not downloaded yet"
+        s.language == SpokenLanguage.Auto -> "No language is turned on for TinyASR"
+        Tongues.code(s.language, s.spoken) == null -> "TinyASR does not know ${s.language.title}"
+        else -> "${s.language.title} is not downloaded for TinyASR yet"
+    }
 
     private var started = false
     /** Once, when the app is first on the screen: picks up meetings that were cut off and sets the next reminder. */

@@ -8,6 +8,11 @@
 #include "tinyasr.h"
 #include "tinylid.h"
 
+// paragraphs.rs, which get-tinyasr.sh builds into the library.
+typedef struct Paragraphs Paragraphs;
+Paragraphs *flowvoice_paragraphs_new(const uint8_t *model, size_t size);
+int64_t flowvoice_paragraphs(const Paragraphs *m, const char *words, const char *language, uint8_t *breaks, size_t room);
+
 #define NAME(f) Java_com_jugaltaneja_flowvoice_speech_TinyNative_##f
 #define EXPORT JNIEXPORT __attribute__((visibility("default")))
 
@@ -120,4 +125,31 @@ EXPORT jbyteArray JNICALL NAME(detect)(JNIEnv *env, jclass type, jlong m, jfloat
     if (got != 1) return NULL;
     snprintf(out, sizeof out, "%s=%d", language, (int)(sure * 1000));
     return bytes(env, out);
+}
+
+EXPORT jlong JNICALL NAME(loadParagraphs)(JNIEnv *env, jclass type, jbyteArray model) {
+    (void)type;
+    size_t n = 0;
+    char *a = copy(env, model, &n);
+    if (!a) return 0;
+    Paragraphs *m = flowvoice_paragraphs_new((const uint8_t *)a, n);
+    free(a);
+    if (!m) fail(env, "The paragraph model could not be read");
+    return (jlong)(intptr_t)m;
+}
+// For each word, one per line, whether a new line (1) or paragraph (2) starts before it.
+EXPORT jbyteArray JNICALL NAME(paragraphs)(JNIEnv *env, jclass type, jlong m, jbyteArray words, jstring language) {
+    (void)type;
+    size_t n = 0;
+    char *text = copy(env, words, &n);
+    uint8_t *breaks = text ? malloc(n + 1) : NULL;
+    const char *l = breaks ? (*env)->GetStringUTFChars(env, language, NULL) : NULL;
+    jbyteArray out = NULL;
+    if (l) {
+        int64_t count = flowvoice_paragraphs((const Paragraphs *)(intptr_t)m, text, l, breaks, n + 1);
+        (*env)->ReleaseStringUTFChars(env, language, l);
+        if (count >= 0 && (out = (*env)->NewByteArray(env, (jsize)count))) (*env)->SetByteArrayRegion(env, out, 0, (jsize)count, (const jbyte *)breaks);
+    }
+    free(breaks); free(text);
+    return out;
 }

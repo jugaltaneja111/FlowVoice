@@ -58,6 +58,8 @@ import com.jugaltaneja.flowvoice.speech.LiveWords
 import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.speech.ModelStore
 import com.jugaltaneja.flowvoice.speech.Problem
+import com.jugaltaneja.flowvoice.speech.Tongues
+import com.jugaltaneja.flowvoice.speech.listed
 import com.jugaltaneja.flowvoice.text.TextService
 import com.jugaltaneja.flowvoice.text.ToneStyle
 import com.jugaltaneja.flowvoice.text.VoiceEdit
@@ -77,6 +79,8 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
     var notices by remember { mutableStateOf(false) }
     var data by rememberSaveable { mutableStateOf(false) }
     if (data) { DataPage(app, edges) { data = false }; return }
+    var languages by rememberSaveable { mutableStateOf(false) }
+    if (languages) { LanguagesPage(app, edges) { languages = false }; return }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(edges.page()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card {
             Toggle("Privacy Mode", s.privacy, "Recordings and text stay on this phone. ElevenLabs, OpenAI, Groq and your own service are not used. Syncing your account has its own switch.") { v -> app.settings.change { it.copy(privacy = v) } }
@@ -84,7 +88,7 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
         }
         Heading("Speech")
         Card {
-            EngineRow(app, Engine.Tiny, "Recommended. Small, quick and offline. In Hinglish it keeps English words in English letters.")
+            EngineRow(app, Engine.Tiny, "Recommended. Small, quick and offline, in ${Tongues.all.size} languages. In Hinglish it keeps English words in English letters.") { languages = true }
             HorizontalDivider()
             EngineRow(app, Engine.Nemotron, "Also offline, but larger and slower. Needs a phone with 6 GB of memory or more.")
             HorizontalDivider()
@@ -99,21 +103,25 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
             }
         }
         Card {
-            Language(s.language) { v -> app.settings.change { it.copy(language = v) } }
-            if (s.engine != Engine.ElevenLabs && s.language != SpokenLanguage.Auto && s.language.code !in SpokenLanguage.offline) Note("The offline engines were tested with English and Hindi only. ElevenLabs understands ${s.language.title}.")
+            val states by app.models.states.collectAsStateWithLifecycle()
+            Language(s.language, if (s.engine != Engine.Tiny) null else { item -> Tongues.code(item, s.spoken)?.let { states[Tongues.of(it)!!.pack.id] } == ModelState.Ready }) { v -> app.settings.change { it.copy(language = v) } }
+            if (s.engine == Engine.Tiny && ModelStore.state(Engine.Tiny, states) == ModelState.Ready && app.listen(Engine.Tiny, s) == null) { Note(app.lacks(Engine.Tiny, s) + "."); Button({ languages = true }) { Text("Choose languages") } }
+            if (s.engine == Engine.Nemotron && s.language != SpokenLanguage.Auto && s.language.code !in SpokenLanguage.tested) Note("Nemotron was tested with English and Hindi only. ElevenLabs understands ${s.language.title}.")
             Toggle("Quiet mode", s.quiet, "For whispering. Makes your recording louder before it is written down, so the words come only when you finish.") { v -> app.settings.change { it.copy(quiet = v) } }
-            Toggle("Hindi in English letters", s.englishLetters, "Writes “कल मीटिंग है” as “Kal meeting hai”.") { v -> app.settings.change { it.copy(englishLetters = v) } }
+            Toggle("Hindi in English letters", s.englishLetters, "Writes “कल मीटिंग है” as “Kal meeting hai”. Marathi too.") { v -> app.settings.change { it.copy(englishLetters = v) } }
         }
         Heading("Writing")
         Card {
             Choice("Style", s.mode, s.styles, { (if (it in s.favourites) "★ " else "") + it.title }) { v -> app.settings.change { it.copy(mode = v) } }
             if (s.mode == WritingMode.Natural) Choice("Tone", s.tone, ToneStyle.entries, ToneStyle::title, ToneStyle::note) { v -> app.settings.change { it.copy(tone = v) } }
+            Toggle("Start new paragraphs", s.paragraphs, "Splits a long dictation where the subject changes. Works without internet, with every speech engine.") { v -> app.settings.change { it.copy(paragraphs = v) } }
             Choice("Tidied by", s.cleanup, Cleanup.entries, Cleanup::title, ::where) { v -> app.settings.change { it.copy(cleanup = v) } }
             if (s.cleanup != Cleanup.Local) {
                 Service(app, s, s.cleanup)
                 Wishes(app)
                 Note("If ${s.cleanup.title} can't be reached, or answers your words instead of tidying them, the rules on this phone are used.")
             }
+            Note("To remove your last dictation, say only “scratch that” within 15 seconds.")
             val edits = VoiceEdit.editor(s)
             Choice("Rewrite and translate with", edits, Cleanup.entries, { if (it == Cleanup.Local) "Nobody" else it.title }, { if (it == Cleanup.Local) "Styles then only set capitals, punctuation and layout" else where(it) }) { v -> app.settings.change { it.copy(edits = v) } }
             if (edits != Cleanup.Local && edits != s.cleanup) Service(app, s, edits)
@@ -163,9 +171,9 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
 
 internal const val LEARNING = "When you correct a word right after a dictation, FlowVoice adds it to your dictionary. For this it looks at what you dictated, in the field you dictated into, for up to a minute. Nothing of it is kept but the word."
 
-/** A long list, so it has a search. */
+/** A long list, so it has a search. With `here`, the languages that are ready on this phone come first. */
 @Composable
-private fun Language(value: SpokenLanguage, change: (SpokenLanguage) -> Unit) {
+private fun Language(value: SpokenLanguage, here: ((SpokenLanguage) -> Boolean)?, change: (SpokenLanguage) -> Unit) {
     var open by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     Row(
@@ -176,13 +184,13 @@ private fun Language(value: SpokenLanguage, change: (SpokenLanguage) -> Unit) {
     AlertDialog({ open = false }, { TextButton({ open = false }) { Text("Close") } }, title = { Text("Language") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search languages") }, singleLine = true)
-            val found = remember(query) { (if (query.isBlank()) listOf(SpokenLanguage.Auto) else emptyList()) + SpokenLanguage.find(query) }
+            val found = remember(query) { (if (query.isBlank()) listOf(SpokenLanguage.Auto) else emptyList()) + SpokenLanguage.find(query).let { all -> if (here == null) all else all.sortedBy { !here(it) } } }
             LazyColumn(Modifier.heightIn(max = 380.dp)) {
                 items(found, { it.title }) { item ->
                     Row(
                         Modifier.fillMaxWidth().selectable(item == value, role = Role.RadioButton) { change(item); open = false }.padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) { RadioButton(item == value, null); Column { Text(item.title); Note(item.native.ifEmpty { "FlowVoice finds out by itself" }) } }
+                    ) { RadioButton(item == value, null); Column { Text(item.title); Note(item.native.ifEmpty { "FlowVoice finds out by itself" } + if (here == null || item == SpokenLanguage.Auto || here(item)) "" else " · not downloaded") } }
                 }
             }
         }
@@ -217,12 +225,14 @@ private fun Model(title: String, value: String, known: List<String>, change: (St
         text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)) })
 }
 
+/** With `languages`, the engine is downloaded language by language on a page of its own. */
 @Composable
-private fun EngineRow(app: FlowVoice, engine: Engine, about: String) {
+private fun EngineRow(app: FlowVoice, engine: Engine, about: String, languages: (() -> Unit)? = null) {
     val context = LocalContext.current
     val s by app.settings.flow.collectAsStateWithLifecycle()
+    val states by app.models.states.collectAsStateWithLifecycle()
     var removing by remember { mutableStateOf(false) }
-    val state = if (engine == Engine.ElevenLabs) ModelState.Ready else app.models.state(engine).collectAsStateWithLifecycle().value
+    val state = if (engine == Engine.ElevenLabs) ModelState.Ready else ModelStore.state(engine, states)
     val choose = { app.settings.change { it.copy(engine = engine) } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -232,23 +242,33 @@ private fun EngineRow(app: FlowVoice, engine: Engine, about: String) {
             RadioButton(s.engine == engine, null, enabled = state == ModelState.Ready)
             Column(Modifier.weight(1f)) { Text(engine.title, style = MaterialTheme.typography.titleMedium); Note(about) }
         }
-        val size = if (engine == Engine.ElevenLabs) "" else "${ModelStore.size(engine) / 1_000_000} MB"
-        fun get() { choose(); DownloadService.start(context, engine) }
-        when (state) {
-            ModelState.Absent -> Button(::get) { Text("Download ($size)") }
-            is ModelState.Downloading -> {
-                LinearProgressIndicator({ state.share }, Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Note("Downloading… ${(state.share * 100).toInt()}% of $size. You can leave FlowVoice.", Modifier.weight(1f))
-                    TextButton({ DownloadService.cancel(context, engine) }) { Text("Cancel") }
+        if (languages != null) {
+            val spoken = app.models.spoken(s, states).mapNotNull { Tongues.of(it)?.title }
+            val coming = ModelStore.state(engine, states.filterValues { it != ModelState.Ready }.withDefault { ModelState.Absent })
+            if (spoken.isNotEmpty()) Note("Listens for ${spoken.listed()}.")
+            if (coming is ModelState.Downloading) Note("Downloading… ${(coming.share * 100).toInt()}%")
+            if (state == ModelState.Ready) OutlinedButton(languages) { Text("Languages") } else Button(languages) { Text("Choose languages") }
+        } else if (engine == Engine.Nemotron) {
+            val model = ModelStore.nemotron
+            val size = "${model.size / 1_000_000} MB"
+            fun get() { choose(); DownloadService.start(context, model) }
+            when (state) {
+                ModelState.Absent -> Button(::get) { Text("Download ($size)") }
+                ModelState.Waiting, is ModelState.Downloading -> {
+                    val share = (state as? ModelState.Downloading)?.share ?: 0f
+                    LinearProgressIndicator({ share }, Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Note(if (state == ModelState.Waiting) "Waiting for the other download…" else "Downloading… ${(share * 100).toInt()}% of $size. You can leave FlowVoice.", Modifier.weight(1f))
+                        TextButton({ DownloadService.cancel(context, model) }) { Text("Cancel") }
+                    }
                 }
+                is ModelState.Failed -> { Note(state.message); Button(::get) { Text("Try again") } }
+                ModelState.Ready -> TextButton({ removing = true }) { Text("Remove ($size)") }
             }
-            is ModelState.Failed -> { Note(state.message); Button(::get) { Text("Try again") } }
-            ModelState.Ready -> if (engine != Engine.ElevenLabs) TextButton({ removing = true }) { Text("Remove ($size)") }
         }
     }
     if (removing) Confirm("Remove ${engine.title}?", "You can download it again at any time.", "Remove", { removing = false }) {
-        app.offline.release(); app.models.remove(engine)
+        app.offline.release(); app.models.remove(ModelStore.nemotron)
         app.settings.change { if (it.engine == engine) it.copy(engine = null) else it }
     }
 }

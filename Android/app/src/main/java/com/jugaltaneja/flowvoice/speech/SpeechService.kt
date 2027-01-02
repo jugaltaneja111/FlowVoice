@@ -32,8 +32,8 @@ class SpeechService : Service() {
 
     private fun model(engine: Engine): Recognizer {
         loaded?.let { if (it.first == engine) return it.second; takes.values.forEach { t -> t.take?.close() }; takes.clear(); it.second.close(); loaded = null }
-        val files = ModelStore.files(this, engine) ?: throw Problem("Download ${engine.title} in Settings first")
-        val made = if (engine == Engine.Nemotron) Nemotron(files) else Tiny(files)
+        fun files(model: Model) = ModelStore.files(this, model) ?: throw Problem("Download ${model.title} in Settings first")
+        val made = if (engine == Engine.Nemotron) Nemotron(files(ModelStore.nemotron)) else Tiny(::files)
         loaded = engine to made
         return made
     }

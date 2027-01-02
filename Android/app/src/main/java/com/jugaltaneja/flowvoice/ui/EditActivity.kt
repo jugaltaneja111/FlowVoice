@@ -109,7 +109,7 @@ class EditActivity : ComponentActivity() {
                 if (pcm == null) {
                     problem = app.transcripts.import(from)?.let { "$it." }
                     if (problem == null) { Toast.makeText(app, "FlowVoice is turning the recording into text. It will be in Meetings.", Toast.LENGTH_LONG).show(); finish() }
-                } else when (val end = app.dictations.read(pcm)) { is Outcome.Text -> text = end.text; is Outcome.Failed -> problem = end.message + "."; Outcome.Cancelled -> Unit }
+                } else when (val end = app.dictations.read(pcm)) { is Outcome.Text -> text = end.text; is Outcome.Failed -> problem = end.message + "."; else -> Unit }
             } catch (e: Problem) { problem = e.message + "." }
         }
         val words = text

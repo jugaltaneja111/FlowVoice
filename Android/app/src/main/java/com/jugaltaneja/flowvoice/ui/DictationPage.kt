@@ -2,6 +2,7 @@ package com.jugaltaneja.flowvoice.ui
 
 import android.content.ClipData
 import android.content.Intent
+import android.os.SystemClock
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Microphone
 import com.jugaltaneja.flowvoice.dictation.Outcome
 import com.jugaltaneja.flowvoice.text.Pace
+import com.jugaltaneja.flowvoice.text.Scratch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -105,7 +107,9 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
     LaunchedEffect(opening) { if (opening == Opening.Dictate) scope.launch { list.scrollToItem(1) } }
     LazyColumn(state = list, contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ShortcutCard(); SetupCard(app, openSettings) } }
-        item { Talk(app, history, { insights = true }) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it } }
+        item {
+            Talk(app, history, { insights = true }, { last -> pad.endsWith(last).also { if (it) pad = pad.dropLast(last.length).trimEnd() } }) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it }
+        }
         if (pad.isNotEmpty()) item {
             Card {
                 OutlinedTextField(pad, { pad = it }, Modifier.fillMaxWidth(), label = { Text("Your words") }, minLines = 2, maxLines = 8)
@@ -126,7 +130,7 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
 }
 
 @Composable
-private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit, add: (String) -> Unit) {
+private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit, takeBack: (String) -> Boolean, add: (String) -> Unit) {
     val state by app.dictations.state.collectAsStateWithLifecycle()
     val level by app.dictations.level.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
@@ -134,13 +138,24 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit,
     val words by app.dictations.words.collectAsStateWithLifecycle()
     val opening by app.opening.collectAsStateWithLifecycle()
     val listening = state as? DictationState.Listening
+    /** The last dictation here and when it came, for "scratch that". */
+    var last by remember { mutableStateOf<Pair<String, Long>?>(null) }
     fun start() {
         message = null
-        app.dictations.start { end -> when (end) { is Outcome.Text -> { add(end.text); message = end.note }; is Outcome.Failed -> message = end.message; Outcome.Cancelled -> Unit } }
+        val before = last?.takeIf { SystemClock.elapsedRealtime() - it.second <= Scratch.TIME }?.first
+        last = null
+        app.dictations.start(takesBack = true, likely = before != null) { end ->
+            when (end) {
+                is Outcome.Text -> { add(end.text); last = end.text to SystemClock.elapsedRealtime(); message = end.note }
+                is Outcome.Failed -> message = end.message
+                Outcome.Scratch -> message = if (before == null) "Nothing to remove. Say “scratch that” within 15 seconds of a dictation" else if (takeBack(before)) "Removed" else "Nothing was removed, because the text has changed since"
+                Outcome.Cancelled -> Unit
+            }
+        }
     }
     LaunchedEffect(opening) { if (opening == Opening.Dictate) { app.opening.value = null; if (listening != null) app.dictations.finish() else start() } }
     var clock by remember { mutableLongStateOf(0) }
-    LaunchedEffect(listening?.since) { while (listening != null) { clock = (android.os.SystemClock.elapsedRealtime() - listening.since) / 1000; delay(250) } }
+    LaunchedEffect(listening?.since) { while (listening != null) { clock = (SystemClock.elapsedRealtime() - listening.since) / 1000; delay(250) } }
     Card {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Spacer(Modifier.height(4.dp))

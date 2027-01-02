@@ -11,7 +11,13 @@ if [ ! -d "$source" ]; then
   git -C "$source" checkout --quiet "$commit"
 fi
 [ "$(git -C "$source" rev-parse HEAD)" = "$commit" ]
-mkdir -p "$out/include"
+# FlowVoice adds one thing to it: paragraphs in a text that is already written.
+git -C "$source" checkout --quiet -- src/ffi.rs
+cat "$here/paragraphs.rs" >> "$source/src/ffi.rs"
+# The small model for that (0.8 MB) comes from the same commit and goes into the app.
+mkdir -p "$out/include" "$out/assets"
+gunzip -c "$source/models/tinypar.tpar.gz" > "$out/assets/tinypar.tpar"
+echo "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9  $out/assets/tinypar.tpar" | sha256sum -c --quiet
 cp "$source"/include/*.h "$out/include/"
 bin="$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin)"
 for abi in "$@"; do

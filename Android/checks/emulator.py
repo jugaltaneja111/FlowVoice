@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Uses the app in an Android emulator the way a person would: sets it up, then dictates into other apps through the
-emulator's microphone. Usage: emulator.py <folder with the APKs> <folder with the recordings> <dictation, account, meeting or features>. See .github/workflows/android.yml."""
+emulator's microphone. Usage: emulator.py <folder with the APKs> <folder with the recordings> <dictation, languages, account, meeting, features or editing>. See .github/workflows/android.yml."""
 import base64, glob, http.server, io, json, os, re, subprocess, sys, threading, time, urllib.parse
 import xml.etree.ElementTree as xml
 
@@ -151,7 +151,7 @@ def once(clip, name):
 said = json.load(open(f"{clips}/said.json"))
 def like(heard, clip):
     """How much of what was said is in the text, from 0 to 1. Names and numbers are often written differently."""
-    words = lambda t: re.findall(r"[\w\u0900-\u097f]+", t.lower())
+    words = lambda t: re.findall(r"[\w\u0900-\u097f\u0a80-\u0aff]+", t.lower())
     want, got = words(said[os.path.basename(clip)]), set(words(heard or ""))
     return sum(w in got for w in want) / max(1, len(want))
 english, hindi = f"{clips}/english-1.wav", f"{clips}/hindi-1.wav"
@@ -188,7 +188,7 @@ def instrumented():
     for clip in sorted(glob.glob(f"{clips}/*.wav")):
         adb("push", clip, "/data/local/tmp/clip.wav"); sh(f"cat /data/local/tmp/clip.wav | run-as {APP} sh -c 'cat > files/clips/{os.path.basename(clip)}'")
     for test, what in (("cleanupMatchesTheIPhoneApp", "cleanup gives the iPhone app's answers"), ("keepsWhatIsSaved", "keys, dictionary and history are kept"), ("syncKeepsPhonesTheSame", "synced phones end the same"), ("meetingNotesAndUpgrade", "meeting notes follow the rules and old data is kept"), ("featuresFollowTheRules", "learning, insights, minutes and quiet mode follow the iPhone app's rules"),
-                       ("backupForTheIPhone", "a backup is written"), ("backupFromTheIPhone", "the iPhone app's backup is taken in")) + (("speechModels", "both offline models download and write speech"),) * (level == 34):
+                       ("languagesFollowTheRules", "the language list keeps what was there, and long texts get paragraphs"), ("backupForTheIPhone", "a backup is written"), ("backupFromTheIPhone", "the iPhone app's backup is taken in")) + (("speechModels", "both offline models download and write speech"),) * (level == 34):
         if test == "backupFromTheIPhone" and not through_the_iphone(): continue
         sh("logcat -c")
         out = sh(f"am instrument -w -e class {APP}.Checks#{test} {APP}.test/androidx.test.runner.AndroidJUnitRunner", 900)
@@ -196,6 +196,79 @@ def instrumented():
             if not line.startswith("-----"): log("  ", line)
         if not check(what, "OK (1 test)" in out, "" if "OK (1 test)" in out else out[:900]): log(sh("logcat -d -b crash | tail -40"))
     adb("uninstall", f"{APP}.test"); adb("uninstall", APP)
+
+def bring(language):
+    """Downloads a language from the list, which opens with the phone's own ones."""
+    if find(f"^Download {language}$", 1) is None:
+        for _ in range(6):
+            field = boxes()
+            if field: break
+            scroll()
+        if field: enter(field[0], language.lower())
+    press(f"^Download {language}$"); press("(?i)^allow$", 1)
+    for _ in range(60):
+        seen = words()
+        if not any(re.match("Downloading|Waiting for", w) for w in seen): break
+        time.sleep(2)
+    for _ in range(3): scroll(up=True)
+    ok = reach(f"^{language}$", 4) is not None and reach("^Remove$", 2) is not None; log("  ", language, "is here" if ok else "did not come", [w for w in words()][:12])
+    field = boxes()
+    if field: tap(*middle(field[0])); time.sleep(1); sh("input keyevent 123; " + "input keyevent 67 67 67 67 67 67 67 67 67 67 67 67; input keyevent BACK"); time.sleep(1)
+    for _ in range(3): scroll(up=True)
+    return ok
+
+def say(clip, wait=0.0):
+    """A dictation without looking at the screen afterwards, which would stop the service."""
+    b = appear()
+    if not b: return False
+    tap((b[0] + b[2]) // 2, (b[1] + b[3]) // 2); time.sleep(1.2); speak(clip); time.sleep(4 if level > 34 else .8); b = button() or b
+    tap(int(b[2] - 24 * density()), (b[1] + b[3]) // 2); time.sleep(wait); return True
+
+def many():
+    """Marathi, which comes with Hindi, and Gujarati, which is a download of its own."""
+    opened("Settings"); reach("^Languages$", 4); press("^Languages$"); picture("languages-two")
+    check("the languages in one download are shown together", find("^Marathi$", 2) is not None and find("^One download, 31 MB$", 1) is not None)
+    press("^Marathi$"); picture("languages-marathi"); bring("Gujarati"); picture("languages-gujarati"); back()
+    check("more languages can be turned on", reach("^Listens for English, Hindi, Marathi and Gujarati\\.$", 3) is not None, [w for w in words() if "isten" in w])
+    for clip in (f"{clips}/marathi-1.wav", f"{clips}/gujarati-1.wav", hindi, english):
+        for again in range(3):
+            opened("Dictation"); reach("^Start dictation$", 2); press("^Start dictation$"); speak(clip); time.sleep(2); press("^Stop recording$"); time.sleep(6); heard = [n.get("text") or "" for n in screen()]; best = max(heard, key=lambda t: like(t, clip), default="")
+            if like(best, clip) >= .5: break
+        check(f"finds the language by itself: {os.path.basename(clip)}", like(best, clip) >= .5, f"{like(best, clip):.0%}: {best}")
+    opened("Settings"); reach("^Languages$", 4); press("^Languages$"); reach("^Gujarati$", 6)
+    for _ in range(4):
+        if find("^Remove$", 1) is not None and find("^Gujarati$", 1) is not None: break
+        scroll(far=400)
+    gone = [n for n in screen() if n.get("text") == "Remove"]; place = find("^Gujarati$", 1)
+    below = [n for n in gone if place is not None and middle(n)[1] > middle(place)[1]]
+    if below: tap(*middle(below[0])); time.sleep(1); picture("languages-remove"); press("^Remove$")
+    time.sleep(2); back(); check("a language can be removed", reach("^Listens for English, Hindi and Marathi\\.$", 3) is not None, [w for w in words() if "isten" in w])
+
+def scratch():
+    """Takes back the last dictation, and only that. The page tells what it holds, so the service is left alone."""
+    into = chrome()
+    if not into: return
+    that, text = f"{clips}/scratch.wav", lambda: page.get("words", "")
+    def until(test, seconds=12):
+        for _ in range(seconds * 4):
+            if test(): return True
+            time.sleep(.25)
+        return False
+    def start():
+        orders.append("words.value='Keep this.';words.focus();words.setSelectionRange(99,99)"); time.sleep(1.5); into("words"); time.sleep(2)
+        for again in range(3):
+            if say(english) and until(lambda: len(text()) > 20): return text()
+            log("  nothing was written, try", again + 1); time.sleep(6)
+        return text()
+    first = start(); say(that); gone = until(lambda: text() == "Keep this."); picture("scratched")
+    check("\"scratch that\" takes back the last dictation and nothing else", len(first) > 20 and gone, (first, text()))
+    time.sleep(6); first = start(); sh("input text x"); time.sleep(.5); changed = text(); say(that, 6); picture("scratch-changed")
+    check("text that changed since stays", changed == first + "x" and text() == changed, (changed, text()))
+    time.sleep(6); first = start(); time.sleep(16); say(that, 6); picture("scratch-late"); check("after 15 seconds it stays", len(first) > 20 and text() == first, (first, text()))
+
+def paragraphs():
+    opened("Dictation"); reach("^Start dictation$", 2); press("^Start dictation$"); speak(f"{clips}/long.wav"); time.sleep(2); press("^Stop recording$"); time.sleep(9); picture("paragraphs")
+    best = max((n.get("text") or "" for n in screen()), key=len, default=""); check("a long dictation gets paragraphs", like(best, f"{clips}/long.wav") >= .7 and best.count("\n\n") in (1, 2, 3), best)
 
 def setup():
     log(adb("install", "-r", f"{apks}/app-release.apk", wait=180).strip()[-60:])
@@ -207,13 +280,9 @@ def setup():
     press("^Allow$"); ok = press("(?i)while using the app|only this time|^allow$")
     check("the microphone permission is asked for", ok and "granted=true" in sh(f"dumpsys package {APP} | grep RECORD_AUDIO"))
     press("^Choose$"); picture("settings")
-    press(r"^Download \(7\d MB\)")
-    press("(?i)^allow$", 2)
-    done = False
-    for _ in range(40):
-        if find(r"^Remove \(7\d MB\)", 1) is not None: done = True; break
-        time.sleep(2)
-    check("TinyASR downloads from Settings", done); picture("downloaded")
+    press("^Choose languages$"); picture("languages"); check("languages are listed by name", find("^Download English$", 3) is not None and find("Comes with Russian and Ukrainian", 1) is not None)
+    bring("English"); bring("Hindi"); picture("downloaded"); back()
+    check("TinyASR downloads the chosen languages", reach("^Listens for English and Hindi\\.$", 3) is not None, [w for w in words() if "isten" in w or "ownload" in w])
     press("^Dictation$")
     for again in range(3):
         press("^Start dictation$"); speak(english); time.sleep(2); press("^Stop recording$"); time.sleep(5)
@@ -624,7 +693,7 @@ sh("settings put global window_animation_scale 0; settings put global transition
 steps = {"dictation": [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
-    browser, afterwards], "account": [setup, sign_in, minutes, write, again, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards],
+    browser, afterwards], "languages": [setup, many, paragraphs, scratch, afterwards], "account": [setup, sign_in, minutes, write, again, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards],
     "features": [services_on, live, history, outside, afterwards], "editing": [alone, services_on, select, learn, own, keep, afterwards]}[part]
 for step in steps:
     try: step()

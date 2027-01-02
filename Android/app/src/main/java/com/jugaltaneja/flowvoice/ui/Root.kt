@@ -64,6 +64,7 @@ import com.jugaltaneja.flowvoice.Opening
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.speech.ModelState
+import com.jugaltaneja.flowvoice.speech.ModelStore
 import com.jugaltaneja.flowvoice.typing.AndroidShortcut
 import com.jugaltaneja.flowvoice.typing.FloatingMicService
 import kotlinx.coroutines.delay
@@ -131,7 +132,8 @@ fun SetupCard(app: FlowVoice, openSettings: () -> Unit) {
     val microphone = remember(looks) { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
     val settings by app.settings.flow.collectAsStateWithLifecycle()
     val engine = settings.engine
-    val model = if (engine != null && engine != Engine.ElevenLabs) app.models.state(engine).collectAsStateWithLifecycle().value else null
+    val states by app.models.states.collectAsStateWithLifecycle()
+    val model = if (engine != null && engine != Engine.ElevenLabs) ModelStore.state(engine, states) else null
     val speech = if (engine == Engine.ElevenLabs) remember(looks) { app.secrets.get(Secrets.Name.ElevenLabs).isNotEmpty() } else model == ModelState.Ready
     val button by FloatingMicService.isOn.collectAsStateWithLifecycle()
     if (microphone && speech && button) { TryButton(app); return }
@@ -203,7 +205,7 @@ fun ButtonPermission(app: FlowVoice, close: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("To type into your other apps, FlowVoice needs Android's accessibility permission. Android describes it as full control of the screen, so here is all that FlowVoice does with it:")
-                Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words\n•  reads the text you selected, when you hold the button and choose to edit it\n•  only if you turn on “Learn from my corrections”: looks at what you dictated for up to a minute, to see whether you correct a word")
+                Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words\n•  reads the text you selected, when you hold the button and choose to edit it\n•  when you say only “scratch that”, finds your last dictation before the cursor and removes it\n•  only if you turn on “Learn from my corrections”: looks at what you dictated for up to a minute, to see whether you correct a word")
                 Text("FlowVoice does not keep your screen or send it anywhere. Selected text goes to a text service only when you ask for an edit that needs one. You can turn this off at any time in the same place.")
                 Note("In the next screen, tap FlowVoice button (on some phones it is under Installed apps or Downloaded apps) and switch it on. Leave Shortcut off: that is Android's own icon, and it only turns FlowVoice off and on.")
                 Note("If Android says it is a restricted setting: open App info below, tap ⋮ at the top right, tap Allow restricted settings, then come back here.")

@@ -6,7 +6,7 @@ Dictation in any app: a floating microphone appears over whichever keyboard is o
 
 | Engine | Where | Download |
 | --- | --- | --- |
-| TinyASR | On the phone | about 71 MB |
+| TinyASR | On the phone | 30 to 40 MB for one to six languages, and 6 MB once |
 | Nemotron 3.5 | On the phone | about 680 MB, and about 1 GB of memory while it listens |
 | ElevenLabs Scribe | ElevenLabs, with your own key | none |
 
@@ -24,6 +24,16 @@ TinyASR wrote 81% of the English words in the mixed sentences in English letters
 With ElevenLabs the words can also come while the person speaks (`speech/LiveWords.kt`, off by default). The recording is kept aside meanwhile, and if the connection breaks or the words are not confirmed within four seconds, the whole recording is sent in the usual way. Quiet mode makes a whispered recording louder before it is recognised, so it needs the whole recording and turns live words off.
 
 Privacy Mode leaves every choice as it is and keeps recordings and text on the phone anyway: `FlowVoice.rules()` gives the settings as they may be used, and everything that could send something reads those.
+
+## Languages, paragraphs and "scratch that" (0.4)
+
+TinyASR writes 73 languages, in 37 files. `speech/Tongues.kt` lists them as its makers offer them, and `checks/packs.py` compares sizes, checksums and languages with the files on every build. People download the languages they want from a list, see which ones share a file, and turn on the ones they speak. Only those are candidates when the language is detected, phrase by phrase. At most two language models are in memory at a time. English and Hindi were measured on real recordings (above), and Marathi and Gujarati are tried in the emulator with one recording each. The others are as their makers publish them.
+
+Someone who comes from 0.3 keeps the Hindi and English files and the same behaviour, without a download.
+
+Long dictations are split into paragraphs by TinyASR's small model for that, which is in the app (0.8 MB). FlowVoice recognises a dictation phrase by phrase, so paragraphs are found afterwards in the whole text. The engine's C interface has no call for that, so `paragraphs.rs` adds one when `get-tinyasr.sh` builds it. It works on text from every engine.
+
+"Scratch that", said on its own within 15 seconds of a dictation, removes that dictation. `TextField.takeBack` does so only when the same field still has exactly that text right before the cursor. Within a dictation it goes on working on the words before it.
 
 ## What came from the iPhone app in 0.3
 
@@ -57,7 +67,7 @@ The same account, address and encryption as on iPhone and Windows (see `supabase
 
 ## The accessibility permission
 
-Android lets an app type into other apps only with this permission. FlowVoice uses it to see when a keyboard is open, to check that the field is not a password field, to read the text just before the cursor for spacing, and to type. It reads selected text only when the person holds the button and chooses to edit it, and sends it to a text service only when the edit they pick needs one. While learning is on it looks at a dictation for up to a minute and keeps only a corrected word. It never reads a password field. The app says so before it opens Android's settings.
+Android lets an app type into other apps only with this permission. FlowVoice uses it to see when a keyboard is open, to check that the field is not a password field, to read the text just before the cursor for spacing and for "scratch that", and to type. It reads selected text only when the person holds the button and chooses to edit it, and sends it to a text service only when the edit they pick needs one. While learning is on it looks at a dictation for up to a minute and keeps only a corrected word. It never reads a password field. The app says so before it opens Android's settings.
 
 Android's page for the permission also has a switch called Shortcut. It shows Android's own icon with FlowVoice's logo, and a tap on that icon turns FlowVoice's permission off or on. An app can get those taps instead only by asking for the icon to be on the screen all the time (`flagRequestAccessibilityButton`), so FlowVoice leaves it alone, asks people to keep it off, and says what happened when it is tapped.
 
@@ -66,7 +76,7 @@ Android's page for the permission also has a switch called Shortcut. It shows An
 - `app/src/main/java/.../text` is the iPhone app's cleanup, written again in Kotlin. The shared Swift code builds for Android, but it would add about 22 MB to the app. `Cases` writes down what the Swift code answers, and the checks compare every answer, so a change on one side alone makes them fail. It also reads a backup made on Android with the iPhone app's own types and writes it again for Android to open.
 - `speech` holds the engines. The offline ones run in their own process, which ends after three quiet minutes to give the memory back.
 - `typing` holds the floating button and the text field it types into. `dictation` records and runs a dictation. `meeting`, `calendar` and `sync` are described above. `data` holds settings, keys and everything that is saved. `ui` holds the screens.
-- `get-tinyasr.sh` builds TinyASR from a fixed commit. `checks` uses the app in an emulator.
+- `get-tinyasr.sh` builds TinyASR from a fixed commit, with `paragraphs.rs` added. `checks` uses the app in an emulator.
 
 ## Build
 

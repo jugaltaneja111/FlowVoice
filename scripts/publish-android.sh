@@ -12,7 +12,7 @@ if gh release view "${tag}" > /dev/null 2>&1; then
   exit 0
 fi
 commit="$(value commit)"
-if [ "$(value version)" != "${version}" ] || ! git diff --quiet "${commit}" HEAD -- Android/app Android/build.gradle.kts Android/settings.gradle.kts Android/gradle.properties Android/get-tinyasr.sh; then
+if [ "$(value version)" != "${version}" ] || ! git diff --quiet "${commit}" HEAD -- Android/app Android/build.gradle.kts Android/settings.gradle.kts Android/gradle.properties Android/get-tinyasr.sh Android/paragraphs.rs; then
   echo "::notice::The app has changed since the build in Android/tested.txt, so nothing is published. Test a new build on a phone and name it there."
   exit 0
 fi

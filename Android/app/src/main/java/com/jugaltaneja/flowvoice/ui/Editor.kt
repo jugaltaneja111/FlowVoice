@@ -113,7 +113,7 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
         mine = true
         app.dictations.start(keeps = false, exact = true) { end ->
             mine = false
-            when (end) { is Outcome.Text -> ask(end.text); is Outcome.Failed -> said = end.message + "."; Outcome.Cancelled -> Unit }
+            when (end) { is Outcome.Text -> ask(end.text); is Outcome.Failed -> said = end.message + "."; else -> Unit }
         }
     }
 

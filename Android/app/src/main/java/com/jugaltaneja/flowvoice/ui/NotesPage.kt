@@ -99,7 +99,7 @@ private fun Speak(app: FlowVoice, opened: (String) -> Unit, type: () -> Unit) {
                     problem = end.note
                 }
                 is Outcome.Failed -> problem = end.message
-                Outcome.Cancelled -> Unit
+                else -> Unit
             }
         }
     }

@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.text.InputType
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
@@ -20,7 +21,8 @@ enum class Typed { Yes, Copied, Password }
 /**
  * The text field the person is in, in whichever app is open. FlowVoice looks at whether it is a password field and at the
  * text right before the cursor, to know if a space is needed. It reads the selected text only when the person asks to edit
- * it, and the text around a dictation only while learning from corrections is on. None of it is kept or logged.
+ * it, the text around a dictation only while learning from corrections is on, and a dictation itself again when the person
+ * says "scratch that". None of it is kept or logged.
  */
 class TextField(private val service: AccessibilityService) {
 
@@ -70,9 +72,7 @@ class TextField(private val service: AccessibilityService) {
     suspend fun select(mark: Mark) = withContext(Dispatchers.Default) {
         if (isPassword() != false || owner() != mark.app) return@withContext
         if (Build.VERSION.SDK_INT >= 33 && editor() != null) service.inputMethod?.currentInputConnection?.setSelection(mark.start, mark.end)
-        else focused()?.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, mark.start); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, mark.end)
-        })
+        else focused()?.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range(mark.start, mark.end))
     }
 
     /** Something that stays the same as long as the person is in this field, and differs for any other. */
@@ -80,57 +80,106 @@ class TextField(private val service: AccessibilityService) {
     /** The text on both sides of the cursor in the field at `place`, and how much of it is before the cursor. Null once the person is somewhere else. */
     suspend fun around(place: Any): Pair<String, Int>? = withContext(Dispatchers.Default) { if (place() != place) null else look(4_000, 1_000)?.let { it.text to it.end } }
 
+    /** The last dictation: what was typed, with its space, in which field and when. */
+    class Left(val text: String, val place: Any, val time: Long)
+    @Volatile var left: Left? = null
+        private set
+
+    /** Takes back the last dictation. Only text that is still right before the cursor in the same field, letter for letter, is removed. */
+    suspend fun takeBack(from: Left): Boolean = withContext(Dispatchers.Default) {
+        left = null
+        val size = from.text.length
+        fun seen() = look(size + 4_000, 0)?.takeIf { it.start == it.end && it.text.substring(0, it.start).endsWith(from.text) }
+        if (place() != from.place) return@withContext false
+        val was = seen() ?: return@withContext false
+        if (Build.VERSION.SDK_INT >= 33 && editor() != null) {
+            val link = service.inputMethod?.currentInputConnection ?: return@withContext false
+            val at = mark()?.start
+            link.deleteSurroundingText(size, 0)
+            // The same words may have been said twice, so the whole text or the cursor has to have changed. It is never tried twice.
+            repeat(8) { delay(60); if (look(size + 4_000, 0)?.text != was.text || at != null && mark()?.start == at - size) return@withContext true }
+            return@withContext false
+        }
+        val node = focused() ?: return@withContext false
+        node.refresh()
+        val old = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
+        val end = node.textSelectionStart
+        if (end < size || end > old.length || node.textSelectionEnd != end || !old.startsWith(from.text, end - size)) return@withContext false
+        if (!insideWeb(node) && AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT in node.actionList) {
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, old.removeRange(end - size, end)) })) return@withContext false
+            node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range(end - size, end - size))
+            return@withContext true
+        }
+        // In a web page it is selected and cut. Typing there has used the clipboard already.
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range(end - size, end))
+        repeat(5) {
+            delay(60)
+            node.refresh()
+            if (node.textSelectionStart == end - size && node.textSelectionEnd == end) return@withContext node.performAction(AccessibilityNodeInfo.ACTION_CUT)
+        }
+        false
+    }
+
     /** Puts the text at the cursor, replacing what is selected. An edit goes in exactly as it is, without a space before it. */
     suspend fun type(text: String, exact: Boolean = false): Typed = withContext(Dispatchers.Default) {
+        left = null
         when (isPassword()) {
             true -> return@withContext Typed.Password
             null -> { copy(text); return@withContext Typed.Copied }
             false -> Unit
         }
-        if (Build.VERSION.SDK_INT >= 33 && commit(text, exact)) return@withContext Typed.Yes
-        if (set(text, exact) || paste(text, exact)) Typed.Yes else { copy(text); Typed.Copied }
+        val piece = (if (Build.VERSION.SDK_INT >= 33) commit(text, exact) else null) ?: set(text, exact) ?: paste(text, exact)
+        if (piece == null) { copy(text); return@withContext Typed.Copied }
+        // An edit took the place of other text, which taking it back would not bring back.
+        if (!exact) left = place()?.let { Left(piece, it, SystemClock.elapsedRealtime()) }
+        Typed.Yes
     }
+
+    // Each of these returns what it typed, or null when it did not work.
 
     /** The way a keyboard does it: works in browsers and mail apps, and leaves formatting and the clipboard alone. */
     @RequiresApi(33)
-    private suspend fun commit(text: String, exact: Boolean): Boolean {
-        if (editor() == null) return false
-        val link = service.inputMethod?.currentInputConnection ?: return false
+    private suspend fun commit(text: String, exact: Boolean): String? {
+        if (editor() == null) return null
+        val link = service.inputMethod?.currentInputConnection ?: return null
         fun look(): Pair<String, Int>? = link.getSurroundingText(200, 0, 0)?.let { it.text.toString() to it.selectionStart.coerceIn(0, it.text.length) }
         val was = look()
         val piece = if (!exact && needsSpace(was?.let { (seen, at) -> seen.substring(0, at) })) " $text" else text
         link.commitText(piece, 1, null)
         // Some fields accept the text and do nothing with it. Only an unchanged field is tried in another way, so nothing is typed twice.
-        if (was == null) return true
-        repeat(5) { delay(60); if (look() != was) return true }
-        return false
+        if (was == null) return piece
+        repeat(5) { delay(60); if (look() != was) return piece }
+        return null
     }
 
-    private fun set(text: String, exact: Boolean): Boolean {
-        val node = focused() ?: return false
+    private fun set(text: String, exact: Boolean): String? {
+        val node = focused() ?: return null
         node.refresh()
         // A web page or document may hold more than plain text, which this would flatten.
-        if (insideWeb(node) || AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT !in node.actionList) return false
+        if (insideWeb(node) || AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT !in node.actionList) return null
         val old = if (node.isShowingHintText) "" else node.text?.toString() ?: ""
         val from = node.textSelectionStart.let { if (it < 0) old.length else it.coerceAtMost(old.length) }
         val to = node.textSelectionEnd.let { if (it < 0) old.length else it.coerceAtMost(old.length) }
         val start = minOf(from, to)
         val piece = if (!exact && needsSpace(old.substring(0, start))) " $text" else text
         val whole = old.substring(0, start) + piece + old.substring(maxOf(from, to))
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, whole) })) return false
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, whole) })) return null
         val end = start + piece.length
-        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, end); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
-        })
-        return true
+        node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range(end, end))
+        return piece
     }
 
-    private fun paste(text: String, exact: Boolean): Boolean {
-        val node = focused() ?: return false
+    private fun paste(text: String, exact: Boolean): String? {
+        val node = focused() ?: return null
         val at = node.textSelectionStart
         val before = if (node.isShowingHintText || at <= 0) null else node.text?.let { it.subSequence(0, at.coerceAtMost(it.length)).toString() }
-        copy(if (!exact && needsSpace(before)) " $text" else text)
-        return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        val piece = if (!exact && needsSpace(before)) " $text" else text
+        copy(piece)
+        return if (node.performAction(AccessibilityNodeInfo.ACTION_PASTE)) piece else null
+    }
+
+    private fun range(start: Int, end: Int) = Bundle().apply {
+        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start); putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
     }
 
     fun copy(text: String) {

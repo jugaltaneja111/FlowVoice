@@ -7,8 +7,8 @@ import android.content.ServiceConnection
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.RemoteException
+import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.data.Engine
-import com.jugaltaneja.flowvoice.data.SpokenLanguage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +35,7 @@ class OfflineSpeech(private val context: Context, private val scope: CoroutineSc
     }
 
     /** One dictation, recognised while it is being recorded so the text is nearly ready when the person stops. */
-    inner class Live internal constructor(private val engine: Engine, private val language: SpokenLanguage, private val terms: List<String>) {
+    inner class Live internal constructor(private val engine: Engine, private val language: String, private val terms: List<String>) {
         private val id = numbers.incrementAndGet()
         private var sent = 0
         private var open: ISpeech? = null
@@ -50,7 +50,7 @@ class OfflineSpeech(private val context: Context, private val scope: CoroutineSc
             // What was said before the connection was ready goes first.
             val ready = service.takeIf { it.isCompleted }?.getCompleted() ?: return
             open = ready
-            ready.begin(id, engine.name, language.code, terms.toTypedArray())
+            ready.begin(id, engine.name, language, terms.toTypedArray())
             send(ready, waiting.toByteArray())
             waiting.reset()
         }
@@ -73,18 +73,19 @@ class OfflineSpeech(private val context: Context, private val scope: CoroutineSc
         fun cancel() = quietly { open?.cancel(id) }
     }
 
-    fun start(engine: Engine, language: SpokenLanguage, terms: List<String>): Live {
+    /** `language` is what [FlowVoice.listen] says. */
+    fun start(engine: Engine, language: String, terms: List<String>): Live {
         connect()
         return Live(engine, language, terms)
     }
 
-    suspend fun transcribe(pcm: ByteArray, engine: Engine, language: SpokenLanguage, terms: List<String>): String {
+    suspend fun transcribe(pcm: ByteArray, engine: Engine, language: String, terms: List<String>): String {
         repeat(2) { attempt ->
             connect()
             try {
                 val to = withTimeout(20_000) { service.await() }
                 val id = numbers.incrementAndGet()
-                to.begin(id, engine.name, language.code, terms.toTypedArray())
+                to.begin(id, engine.name, language, terms.toTypedArray())
                 for (from in pcm.indices step PIECE) to.feed(id, pcm.copyOfRange(from, minOf(pcm.size, from + PIECE)))
                 return read(to, id, pcm.size)
             } catch (e: DeadObjectException) {

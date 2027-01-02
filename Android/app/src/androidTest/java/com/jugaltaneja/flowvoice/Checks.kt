@@ -11,8 +11,11 @@ import com.jugaltaneja.flowvoice.data.Dictation
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.MeetingState
 import com.jugaltaneja.flowvoice.data.Secrets
-import com.jugaltaneja.flowvoice.data.SpokenLanguage
+import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.speech.ModelState
+import com.jugaltaneja.flowvoice.speech.ModelStore
+import com.jugaltaneja.flowvoice.speech.Paragraphs
+import com.jugaltaneja.flowvoice.speech.Tongues
 import com.jugaltaneja.flowvoice.speech.Wav
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
 import kotlinx.coroutines.delay
@@ -50,6 +53,38 @@ class Checks {
         }
     }
 
+    /** The language list, what an update keeps, and paragraphs. */
+    @Test fun languagesFollowTheRules() {
+        LanguageChecks.all()
+        val folder = File(app.noBackupFilesDir, "models/Tiny").apply { deleteRecursively(); mkdirs() }
+        // As version 0.3 left them: two language files, and no word in the settings on which languages are spoken.
+        val (hindi, english, french) = listOf("hi", "en", "fr").map { Tongues.of(it)!! }
+        for (part in listOf(hindi, english).flatMap { ModelStore.model(it.pack).let { m -> m.own + m.shared } }) { File(folder, part.name).writeText("x"); File(folder, part.name + ".ok").writeText(part.hash) }
+        try {
+            val store = ModelStore(app)
+            val old = Settings(engine = Engine.Tiny)
+            assertEquals(ModelState.Ready, store.state(Engine.Tiny))
+            assertEquals(listOf("hi", "en"), store.spoken(old))
+            val three = store.turn(old, Tongues.of("mr")!!, true)
+            assertEquals(listOf("hi", "en", "mr"), store.spoken(three))
+            // A language that is still coming is kept in mind, and does not count yet.
+            val coming = store.turn(three, french, true)
+            assertEquals(listOf("hi", "en", "mr") to listOf("hi", "en", "mr", "fr"), store.spoken(coming) to store.chosen(coming))
+            assertEquals("The last one stays on", listOf("en"), store.spoken(listOf("hi", "mr", "en").fold(three) { s, code -> store.turn(s, Tongues.of(code)!!, false) }))
+            store.remove(ModelStore.model(english.pack))
+            assertEquals(listOf("hi", "mr"), store.spoken(store.without(three, english.pack)))
+            assertTrue("A shared file went too early", File(folder, "silero_vad.onnx").exists() && File(folder, "hi-mr-ur.tzf").exists() && !File(folder, "en-ru-uk.tzf").exists())
+            store.remove(ModelStore.model(hindi.pack))
+            assertEquals(null, store.without(three.copy(spoken = listOf("hi")), hindi.pack).engine)
+            assertTrue("Something was left behind", !folder.exists())
+        } finally { folder.deleteRecursively() }
+        val parted = Paragraphs.split(app, LanguageChecks.LONG, "")
+        say("RESULT paragraphs: " + parted.replace("\n", "|"))
+        assertEquals("Words changed", LanguageChecks.LONG, parted.replace("\n\n", " "))
+        assertTrue(parted.contains("your name.\n\nOn a different note") && parted.contains("by Thursday.\n\nFinally"))
+        assertEquals("A short text has no paragraphs", "Hello. How are you?", Paragraphs.split(app, "Hello. How are you?", "en"))
+    }
+
     @Test fun backupForTheIPhone() = BackupChecks(app).write()
     @Test fun backupFromTheIPhone() = runBlocking { say("RESULT backup: " + BackupChecks(app).read()) }
 
@@ -84,14 +119,15 @@ class Checks {
 
     /** Downloads each model as the app does and reads real recordings with it. The emulator is slower than most phones. */
     @Test fun speechModels() = runBlocking {
-        val clips = File(app.filesDir, "clips").listFiles { f -> f.extension == "wav" }!!.sorted()
+        val clips = File(app.filesDir, "clips").listFiles { f -> f.extension == "wav" && ("english" in f.name || "hindi" in f.name) }!!.sorted()
         for (engine in listOf(Engine.Tiny, Engine.Nemotron)) {
-            app.models.install(engine)
-            assertEquals(ModelState.Ready, app.models.state(engine).value)
+            val models = if (engine == Engine.Nemotron) listOf(ModelStore.nemotron) else listOf("hi", "en").map { ModelStore.model(Tongues.of(it)!!.pack) }
+            for (model in models) { app.models.install(model); assertEquals(ModelState.Ready, app.models.state(model)) }
+            val language = app.listen(engine, app.settings.value)!!
             for (clip in clips) {
                 val pcm = clip.readBytes().drop(44).toByteArray()
                 val began = System.nanoTime()
-                val text = app.offline.transcribe(pcm, engine, SpokenLanguage.Auto, listOf("FlowVoice"))
+                val text = app.offline.transcribe(pcm, engine, language, listOf("FlowVoice"))
                 say("RESULT ${engine.title} ${clip.name}: ${"%.1f".format(Wav.seconds(pcm))} s of speech in ${"%.1f".format((System.nanoTime() - began) / 1e9)} s: $text")
                 assertTrue(text.isNotBlank())
             }
@@ -112,7 +148,7 @@ class Checks {
                 app.library.deleteMeeting(meeting.id)
             }
             app.offline.release()
-            app.models.remove(engine)
+            models.forEach(app.models::remove)
         }
     }
 }

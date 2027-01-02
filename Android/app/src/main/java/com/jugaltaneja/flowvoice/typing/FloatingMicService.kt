@@ -18,6 +18,7 @@ import com.jugaltaneja.flowvoice.MainActivity
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Outcome
 import com.jugaltaneja.flowvoice.text.Learner
+import com.jugaltaneja.flowvoice.text.Scratch
 import com.jugaltaneja.flowvoice.text.WritingMode
 import com.jugaltaneja.flowvoice.ui.EditActivity
 import kotlinx.coroutines.CoroutineScope
@@ -93,7 +94,8 @@ class FloatingMicService : AccessibilityService() {
                 if (inPassword()) return@launch
                 endWatch()
                 mine = true
-                app.dictations.start(end = ::end)
+                val last = field.left?.takeIf { SystemClock.elapsedRealtime() - it.time <= Scratch.TIME }
+                app.dictations.start(takesBack = true, likely = last != null) { end(it, last) }
                 if (app.dictations.state.value is DictationState.Listening) buzz()
             }
             is DictationState.Listening -> if (mine) { buzz(); app.dictations.finish() }
@@ -101,7 +103,8 @@ class FloatingMicService : AccessibilityService() {
         }
     }
 
-    private fun end(outcome: Outcome) {
+    /** `last` is the dictation that "scratch that" takes back now. */
+    private fun end(outcome: Outcome, last: TextField.Left?) {
         scope.launch {
             val message = when (outcome) {
                 is Outcome.Text -> when (field.type(outcome.text)) {
@@ -110,6 +113,11 @@ class FloatingMicService : AccessibilityService() {
                     Typed.Password -> "FlowVoice never types in password fields" + if (app.settings.value.saveHistory) ". The text is in your history" else ""
                 }
                 is Outcome.Failed -> outcome.message
+                Outcome.Scratch -> when {
+                    last == null -> "Nothing to remove. Say “scratch that” within 15 seconds of a dictation"
+                    field.takeBack(last) -> "Removed" + if (app.settings.value.saveHistory) ". It is still in your history" else ""
+                    else -> "Nothing was removed, because the text has changed since"
+                }
                 Outcome.Cancelled -> null
             }
             mine = false

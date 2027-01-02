@@ -9,8 +9,8 @@ data class SpokenLanguage(val title: String, val native: String, val iphone: Str
         val Auto = SpokenLanguage("Automatic", "", "en-US")
         /** The iPhone app's list (LanguageCatalog.swift), which ElevenLabs understands. */
         val all: List<SpokenLanguage> by lazy { LIST.split(';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.map { it.split('|').let { (code, name, native) -> SpokenLanguage(name, native, code) } } }
-        /** What the offline engines were tested with. */
-        val offline = setOf("en", "hi")
+        /** What Nemotron was tested with. */
+        val tested = setOf("en", "hi")
 
         /** Versions before 0.3 saved Auto, English or Hindi. */
         fun of(saved: String?): SpokenLanguage = when (saved) {

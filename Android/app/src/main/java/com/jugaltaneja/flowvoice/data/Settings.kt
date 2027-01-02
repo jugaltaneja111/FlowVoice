@@ -26,6 +26,10 @@ data class Settings(
     /** Null until the person picks one. */
     val engine: Engine? = null,
     val language: SpokenLanguage = SpokenLanguage.Auto,
+    /** The languages TinyASR listens for, as it names them (Tongues.kt). Empty until the person picks some. */
+    val spoken: List<String> = emptyList(),
+    /** Starts new paragraphs in a long dictation. */
+    val paragraphs: Boolean = true,
     val englishLetters: Boolean = false,
     val mode: WritingMode = WritingMode.Natural,
     val tone: ToneStyle = ToneStyle.Casual,
@@ -129,6 +133,8 @@ class SettingsStore(context: Context, name: String = "settings") {
             Settings(
                 engine = getString("engine", null)?.let { saved -> Engine.entries.firstOrNull { it.name == saved } },
                 language = SpokenLanguage.of(getString("language", null)),
+                spoken = getString("spoken", null)?.split(',')?.filter { it.isNotEmpty() } ?: d.spoken,
+                paragraphs = getBoolean("paragraphs", d.paragraphs),
                 englishLetters = getBoolean("englishLetters", d.englishLetters),
                 mode = choice("mode", d.mode),
                 tone = choice("tone", d.tone),
@@ -172,6 +178,8 @@ class SettingsStore(context: Context, name: String = "settings") {
     private fun write(s: Settings) = file.edit().apply {
         putString("engine", s.engine?.name)
         putString("language", if (s.language == SpokenLanguage.Auto) "" else s.language.iphone)
+        putString("spoken", s.spoken.joinToString(","))
+        putBoolean("paragraphs", s.paragraphs)
         putBoolean("englishLetters", s.englishLetters)
         putString("mode", s.mode.name)
         putString("tone", s.tone.name)
@@ -210,5 +218,5 @@ class SettingsStore(context: Context, name: String = "settings") {
         putBoolean("buttonTried", s.buttonTried)
     }.apply()
 
-    private companion object { val STAYS = setOf("engine", "foundModels", "permissionExplained", "meetingExplained", "buttonTried", "reminders") }
+    private companion object { val STAYS = setOf("engine", "spoken", "foundModels", "permissionExplained", "meetingExplained", "buttonTried", "reminders") }
 }

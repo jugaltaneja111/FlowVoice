@@ -37,6 +37,9 @@ jobs:
           "$cases" learn < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/learned.tsv
           "$cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
           wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/*
+      - name: TinyASR's downloads are what the app says
+        if: matrix.for == 'phone'
+        run: python3 -I Android/checks/packs.py
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: gradle }
       - name: Build TinyASR
@@ -98,13 +101,14 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 33, 34, 36]
-        part: [dictation, account, meeting, features, editing]
+        part: [dictation, languages, account, meeting, features, editing]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: for-the-emulator, path: /tmp/apks }
       - name: Recordings to speak
         run: |
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q libttspico-utils > /dev/null
           python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography pypdf
           /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
       - name: Start the emulator
