@@ -168,4 +168,75 @@ final class MicTests: XCTestCase {
             }
         }
     }
+
+    /// Downloads TinyASR in Settings, then lets the app read recordings a keyboard left for it, and looks at the keyboard's memory.
+    /// FLOW_SAMPLES is a folder of .wav files, FLOW_GROUP the app group's folder. run.sh gives both.
+    func testTinyASR() throws {
+        continueAfterFailure = true
+        let given = ProcessInfo.processInfo.environment
+        let samples = URL(fileURLWithPath: try XCTUnwrap(given["FLOW_SAMPLES"])), group = URL(fileURLWithPath: try XCTUnwrap(given["FLOW_GROUP"]))
+        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        // A row's label can go on with its value, as in "Transcription, Apple".
+        func row(_ text: String) -> XCUIElement { flow.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch }
+        @discardableResult func reach(_ text: String) -> Bool {
+            _ = row(text).waitForExistence(timeout: 5)
+            for _ in 0..<6 where !(row(text).exists && row(text).isHittable) { flow.swipeUp(velocity: .slow); sleep(1) }
+            return row(text).exists
+        }
+        func settings(_ page: String) {
+            flow.launchArguments = []
+            flow.launch()
+            XCTAssertTrue(flow.buttons["Settings"].firstMatch.waitForExistence(timeout: 30))
+            flow.buttons["Settings"].firstMatch.tap()
+            sleep(2)
+            guard reach(page) else { return XCTFail("No \(page)\n\(flow.debugDescription)") }
+            row(page).tap()
+            sleep(2)
+        }
+        settings("Transcription")
+        picture("t1 before")
+        let download = row("Download TinyASR")
+        guard reach("Download TinyASR") else { return XCTFail("No download\n\(flow.debugDescription)") }
+        XCTAssertTrue(row("Download Nemotron").exists || row("This iPhone").exists)
+        download.tap()
+        sleep(1)
+        picture("t2 downloading")
+        let use = flow.switches["Use TinyASR"].firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 300), "TinyASR did not get ready\n\(flow.debugDescription)")
+        XCTAssertEqual(use.value as? String, "1", "It is not on")
+        picture("t3 ready")
+        for sample in try FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "wav" })
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            flow.terminate()
+            let name = "keyboard-dictation-\(UUID().uuidString).wav"
+            let snapshot = group.appendingPathComponent("dictation-snapshot.json")
+            try? FileManager.default.removeItem(at: snapshot)
+            try FileManager.default.copyItem(at: sample, to: group.appendingPathComponent(name))
+            flow.launchArguments = ["-ipc.keyboard.pendingAudio", name, "-intent.dictation", "YES"]
+            flow.launch()
+            var text = ""
+            for _ in 0..<60 where text.isEmpty {
+                sleep(1)
+                text = (try? String(contentsOf: snapshot, encoding: .utf8)).flatMap { $0.contains("completed") || $0.contains("failed") ? $0 : nil } ?? ""
+            }
+            print("MIC tiny: \(sample.lastPathComponent) \(text)")
+            XCTAssertTrue(text.contains("completed"), sample.lastPathComponent)
+            sleep(2)
+            picture("t4 \(sample.lastPathComponent)")
+        }
+        flow.terminate()
+        settings("Transcription")
+        reach("Last keyboard transcription")
+        picture("t5 after")
+        XCTAssertTrue(flow.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'TinyASR · On device' OR value CONTAINS 'TinyASR · On device'")).firstMatch.exists, "TinyASR was not used")
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        allowFullAccess(XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        XCTAssertTrue(showKeyboard(host).exists, "The FlowVoice keyboard is not showing")
+        sleep(6)
+        picture("t6 keyboard")
+        settings("Diagnostics")
+        reach("Keyboard memory")
+        picture("t7 diagnostics")
+        print("MIC tiny: \(flow.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains("MB") })")
+    }
 }

@@ -40,16 +40,21 @@ final class OfflineSpeechTests: XCTestCase {
     }
 
     func testModelFilesAreFixedAndMissingOnesAreFound() throws {
-        XCTAssertEqual(Set(OfflineModel.files.map(\.path)).count, OfflineModel.files.count)
-        XCTAssertTrue(OfflineModel.files.allSatisfy { $0.sha256.count == 64 && $0.url.absoluteString.contains(OfflineModel.revision) })
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        XCTAssertEqual(OfflineModel.missing(in: folder), OfflineModel.files[0])
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(count: 10).write(to: folder.appendingPathComponent(OfflineModel.files[0].path))
-        XCTAssertEqual(OfflineModel.missing(in: folder), OfflineModel.files[0], "wrong size")
-        try Data(count: Int(OfflineModel.files[0].bytes)).write(to: folder.appendingPathComponent(OfflineModel.files[0].path))
-        XCTAssertEqual(OfflineModel.missing(in: folder), OfflineModel.files[1])
+        for model in OfflineEngine.allCases.map(\.model) {
+            XCTAssertEqual(Set(model.files.map(\.path)).count, model.files.count)
+            XCTAssertTrue(model.files.allSatisfy { $0.sha256.count == 64 && $0.url.absoluteString.contains(model.revision) })
+            XCTAssertTrue(model.files.allSatisfy { $0.isPacked ? $0.downloadBytes < $0.bytes : $0.downloadBytes == $0.bytes })
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            XCTAssertEqual(model.missing(in: folder), model.files[0])
+            let first = folder.appendingPathComponent(model.files[0].path)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(count: 10).write(to: first)
+            XCTAssertEqual(model.missing(in: folder), model.files[0], "wrong size")
+            try Data(count: Int(model.files[0].bytes)).write(to: first)
+            XCTAssertEqual(model.missing(in: folder), model.files[1])
+        }
+        XCTAssertEqual(Set(OfflineEngine.allCases.flatMap { [$0.model.readyKey, $0.model.loadingKey] }).count, 4)
     }
 }
 
@@ -71,9 +76,36 @@ extension OfflineSpeechTests {
         XCTAssertEqual(name(true), "On-device Apple Speech")
         settings.offlineModelInKeyboard = true
         XCTAssertEqual(name(true), "On-device Nemotron")
+        settings.offlineEngine = .tiny
+        XCTAssertEqual(name(false), "On-device TinyASR")
+        XCTAssertEqual(name(true), "On-device TinyASR")
         XCTAssertEqual(try JSONDecoder().decode(FlowVoiceSettings.self, from: JSONEncoder().encode(settings)), settings)
         settings.offlineModel = false
         XCTAssertEqual(name(true), "On-device Apple Speech")
         XCTAssertFalse(try JSONDecoder().decode(FlowVoiceSettings.self, from: Data("{}".utf8)).offlineModel)
+    }
+
+    func testTinyASRLeavesOtherLanguagesToAppleSpeech() {
+        var settings = FlowVoiceSettings()
+        settings.offlineModel = true
+        settings.offlineEngine = .tiny
+        for (code, engine) in [("en-IN", OfflineEngine.tiny), ("hi-IN", .tiny), ("fr-FR", nil), ("mr-IN", nil)] {
+            settings.languageCode = code
+            XCTAssertEqual(settings.activeOfflineModel(forKeyboard: false)?.engine, engine, code)
+        }
+        settings.offlineEngine = .nemotron
+        XCTAssertEqual(settings.activeOfflineModel(forKeyboard: false)?.engine, .nemotron)
+        XCTAssertNil(settings.activeOfflineModel(forKeyboard: true))
+    }
+
+    /// Settings saved by 2.8.1 keep Nemotron, and a name this version doesn't know keeps everything else.
+    func testEarlierAndLaterSettingsStayReadable() throws {
+        func read(_ json: String) throws -> FlowVoiceSettings { try JSONDecoder().decode(FlowVoiceSettings.self, from: Data(json.utf8)) }
+        let earlier = try read(#"{"offlineModel":true,"offlineModelInKeyboard":true,"languageCode":"hi-IN"}"#)
+        XCTAssertEqual(earlier.activeOfflineModel(forKeyboard: true)?.engine, .nemotron)
+        let later = try read(#"{"offlineModel":true,"offlineEngine":"something new","languageCode":"hi-IN","voiceCommands":true}"#)
+        XCTAssertEqual(later.offlineEngine, .nemotron)
+        XCTAssertEqual(later.languageCode, "hi-IN")
+        XCTAssertTrue(later.voiceCommands)
     }
 }

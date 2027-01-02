@@ -19,15 +19,20 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var englishLetters = false
     /// Add words to the dictionary when they are corrected with the keyboard after a dictation.
     public var learnFromCorrections = true
-    /// Use the downloaded model in the app in place of Apple Speech. Turned on only once it is set up.
+    /// Use a downloaded model in the app in place of Apple Speech. Turned on only once it is set up.
     public var offlineModel = false
-    /// Let the app transcribe keyboard recordings with it. A keyboard has too little memory for the model.
+    /// Which downloaded model that is.
+    public var offlineEngine = OfflineEngine.nemotron
+    /// Let the app transcribe keyboard recordings with it. A keyboard has too little memory for the models.
     public var offlineModelInKeyboard = false
     /// The keyboard records through the app, which iOS lets continue while the screen is off.
     public var recordThroughApp = true
     /// How long the app keeps the microphone ready after a dictation. Zero means until it is turned off.
     public var microphoneMinutes = 15
-    public func usesOfflineModel(forKeyboard: Bool) -> Bool { offlineModel && (!forKeyboard || offlineModelInKeyboard) }
+    /// The downloaded model that reads speech, or nil when Apple Speech does.
+    public func activeOfflineModel(forKeyboard: Bool) -> OfflineModel? {
+        offlineModel && (!forKeyboard || offlineModelInKeyboard) && offlineEngine.understands(languageCode) ? offlineEngine.model : nil
+    }
     public var hybridMode: HybridMode
     public var privacyMode: Bool
     public var cloudProvider: CloudProviderKind
@@ -107,6 +112,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         englishLetters = try container.decodeIfPresent(Bool.self, forKey: .englishLetters) ?? false
         learnFromCorrections = try container.decodeIfPresent(Bool.self, forKey: .learnFromCorrections) ?? true
         offlineModel = try container.decodeIfPresent(Bool.self, forKey: .offlineModel) ?? false
+        // A name from a later version must not make all settings unreadable.
+        offlineEngine = (try? container.decodeIfPresent(OfflineEngine.self, forKey: .offlineEngine)) ?? .nemotron
         offlineModelInKeyboard = try container.decodeIfPresent(Bool.self, forKey: .offlineModelInKeyboard) ?? false
         recordThroughApp = try container.decodeIfPresent(Bool.self, forKey: .recordThroughApp) ?? true
         microphoneMinutes = try container.decodeIfPresent(Int.self, forKey: .microphoneMinutes) ?? 15

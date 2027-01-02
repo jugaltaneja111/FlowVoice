@@ -1,8 +1,7 @@
-## iPhone and iPad 2.8.1 (build 42)
+## iPhone and iPad 2.9.0 (build 43)
 
-- **Undo a dictation.** After FlowVoice adds your text, tap **Undo** above the keys to take it out again. Tap **Put back** if you change your mind. Undo stays for 15 seconds, or until you type.
-- **Translate.** Select text, open the keyboard menu and tap **Rewrite → Translate** for English, Hindi or Hinglish. You see the result before it replaces anything.
-- **Proofread.** **Rewrite → Proofread** corrects spelling, grammar and punctuation without changing your style.
-- **What they use.** Translate and Proofread use the text service you chose in FlowVoice, or Apple Intelligence. Apple Intelligence may not support Hindi on your device.
-- **Undo an edit.** After replacing selected text from the keyboard menu, **Undo** brings the old text back.
-- **Your words stay yours.** If Apple Intelligence or a text service answers your text instead of tidying or proofreading it, FlowVoice no longer uses that answer. A dictation keeps your own words, and selected text stays as it was.
+- **TinyASR, a small offline engine.** It understands Hindi, English and a mix of both without internet, and is a 71 MB download. Nemotron is 615 MB. Get it in **Settings → Transcription → Offline: TinyASR**. It turns on when it is ready.
+- **Every iPhone and iPad with iOS 17 can use it.** Nemotron needs 6 GB of memory.
+- **Works for dictation, notes and meetings.** For languages other than Hindi and English, FlowVoice uses Apple Speech.
+- **In the keyboard it works through the app,** like Nemotron, because iPhone keyboards have too little memory for it.
+- **Nothing changes until you choose it.** If you use Nemotron, Apple Speech or ElevenLabs, FlowVoice keeps using it.
