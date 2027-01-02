@@ -207,7 +207,7 @@ internal object PhoneSummary {
         val best = sentences.withIndex().filter { tokens(it.value).size >= 3 }.sortedByDescending { (_, s) -> tokens(s).let { t -> t.sumOf { often[it] ?: 0 }.toDouble() / t.size } }.map { it.value.take(300) }.distinct().take(5)
         val summary = best.take(3).joinToString(" ") { if (it.last() in "!?") it else if (it.any { c -> c in '\u0900'..'\u097F' }) "$it।" else "$it." }
         val tasks = sentences.filter { s -> cues.any { it in s.lowercase() } }.map { Summary.Task(Tidy.sentenceCase(it).take(200), owner.find(it)?.groupValues?.get(1)?.takeIf { name -> name !in notNames } ?: "", "") }
-        return Summary.Result("", summary.ifEmpty { sentences.joinToString(". ").take(300).ifEmpty { "No summary could be made from this recording." } }, best, tasks.distinctBy { it.title }.take(20))
+        return Summary.Result("", summary.ifEmpty { sentences.joinToString(". ").take(300).ifEmpty { "No summary could be made from this recording." } }, best.drop(3), tasks.distinctBy { it.title }.take(20))
     }
 
     fun find(question: String, meetings: List<Minutes>): List<Pair<Minutes, com.jugaltaneja.flowvoice.data.Segment>> {

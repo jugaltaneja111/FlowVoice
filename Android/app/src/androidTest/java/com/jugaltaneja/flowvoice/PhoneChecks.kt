@@ -65,7 +65,7 @@ internal class PhoneChecks(private val context: Context) {
         val half = Meeting(title = "Still going", state = MeetingState.Waiting)
         a.library.save(half, Minutes("Still going", segments = listOf(Segment(speaker = "S", text = "x", start = 0.0, end = 1.0))))
         a.sync(); b.sync()
-        same(b.view, a.view.lines().filter { it.isNotEmpty() }.joinToString("\n"), "the second phone holds the same")
+        same(b.view, a.view, "the second phone holds the same")
         same(b.secrets.get(Secrets.Name.Groq), "gsk-made-up", "the key arrives")
         b.settings.value.let { same(listOf(it.mode, it.region, it.instructions, it.voiceCommands, it.cleanup), listOf(WritingMode.Email, Region.India, "British spelling", true, Cleanup.Local), "settings arrive, and who tidies stays each phone's own") }
         same(b.library.allWords().single().spokenForms.toSet(), setOf("jugaal", "juggle"), "one word with both forms")

@@ -88,8 +88,8 @@ fun MeetingsPage(app: FlowVoice, edges: PaddingValues) {
         if (!app.settings.value.meetingExplained) { asking = true; return }
         val need = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null)
         val missing = need.filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        // The notification is helpful and not needed, so a no to it does not stop the recording.
-        if (Manifest.permission.RECORD_AUDIO in missing || missing.isNotEmpty() && app.library.meetings.value.isEmpty()) allow.launch(missing.toTypedArray()) else record(title)
+        // The notification has the Stop button. A no to it does not stop the recording, and after two Android stops asking.
+        if (missing.isNotEmpty()) allow.launch(missing.toTypedArray()) else record(title)
     }
     LaunchedEffect(opening) {
         when (val now = opening) {

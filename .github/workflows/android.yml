@@ -77,6 +77,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [30, 33, 34, 36]
+        part: [dictation, account, meeting]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -99,5 +100,5 @@ jobs:
           for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
           tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
       - name: Use the app
-        timeout-minutes: 35
-        run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings
+        timeout-minutes: 25
+        run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings ${{ matrix.part }}

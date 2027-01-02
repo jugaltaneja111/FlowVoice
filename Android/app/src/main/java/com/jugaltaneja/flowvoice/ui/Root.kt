@@ -7,11 +7,15 @@ import android.net.Uri
 import android.provider.Settings as Android
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -82,14 +86,18 @@ fun Root(app: FlowVoice) = Look {
             }
         },
     ) { edges ->
-        places.SaveableStateProvider(page) {
-            when (page) {
-                Page.Dictation -> DictationPage(app, edges) { page = Page.Settings }
-                Page.Meetings -> MeetingsPage(app, edges)
-                Page.Notes -> NotesPage(app, edges)
-                Page.Words -> WordsPage(app, edges)
-                Page.Settings -> SettingsPage(app, edges)
+        Box {
+            places.SaveableStateProvider(page) {
+                when (page) {
+                    Page.Dictation -> DictationPage(app, edges) { page = Page.Settings }
+                    Page.Meetings -> MeetingsPage(app, edges)
+                    Page.Notes -> NotesPage(app, edges)
+                    Page.Words -> WordsPage(app, edges)
+                    Page.Settings -> SettingsPage(app, edges)
+                }
             }
+            // Keeps the clock readable while a page scrolls under it.
+            Spacer(Modifier.fillMaxWidth().height(edges.calculateTopPadding()).background(MaterialTheme.colorScheme.background.copy(alpha = .92f)))
         }
     }
 }
