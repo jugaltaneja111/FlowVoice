@@ -140,6 +140,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        isVisible = true
         // A dictation may have been finished while no keyboard was on the screen.
         insertCompletedTextIfNeeded()
         refreshAppearance()
@@ -248,7 +249,7 @@ final class KeyboardViewController: UIInputViewController {
         idleView.onAction = { [weak self] action in self?.begin(action) }
         idleView.lastDictation = { [weak self] in
             guard let self, KeyboardHistoryInbox.enabled, let text = Optional(self.store.loadLastInsertedText()), !text.isEmpty else { return nil }
-            return { [weak self] in self?.type(DictationSessionSnapshot(phase: .completed, finalText: text), waited: 0) }
+            return { [weak self] in self?.insert(DictationSessionSnapshot(phase: .completed, finalText: text), waited: 0) }
         }
         idleView.voiceEditService = { [weak self] in
             self?.voiceEdit().provider?.label
@@ -475,6 +476,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func beginDictation() {
+        // Whoever presses the button sees this keyboard, whatever iOS has said about it.
+        isVisible = true
         stopWatching()
         editTarget = nil
         snapshot = store.loadSnapshot()
@@ -485,7 +488,6 @@ final class KeyboardViewController: UIInputViewController {
             finishDictation()
             return
         }
-
 
         if !hasFullAccess {
             failImmediately(KeyboardLaunchDiagnostics(hasFullAccess: false, appGroupAvailable: AppGroupConstants.isAppGroupAvailable).timeoutMessage)
@@ -817,11 +819,14 @@ final class KeyboardViewController: UIInputViewController {
         switch DictationDelivery.next(snapshot, typed: typed, onScreen: isOnScreen, connected: isConnected, waited: waited) {
         case .nothing: waitingSince = nil
         case .wait: if isOnScreen, waitingSince == nil { waitingSince = Date() }
-        case .type: type(snapshot, waited: waited)
+        case .type:
+            let done = snapshot
+            settle(done)
+            insert(done, waited: waited)
         case .offer:
             let old = snapshot
             settle(old)
-            idleView.showNotice("Dictation not typed yet", action: "Insert", seconds: 60) { [weak self] in self?.type(old, waited: 0) }
+            idleView.showNotice("Dictation not typed yet", action: "Insert", seconds: 60) { [weak self] in self?.insert(old, waited: 0) }
         }
     }
 
@@ -856,12 +861,12 @@ final class KeyboardViewController: UIInputViewController {
         refreshUI()
     }
 
-    private func type(_ done: DictationSessionSnapshot, waited: TimeInterval) {
+    /// For a dictation that is settled already, so this is safe to do again.
+    private func insert(_ done: DictationSessionSnapshot, waited: TimeInterval) {
         let old = look
         let text = KeyboardTranscriptInsertion.decide(snapshot: done, lastInsertedSession: nil, documentContextBeforeInput: old.before).text
         let replaced = old.selected.flatMap { $0.isEmpty ? nil : $0 }
         let connected = isConnected
-        settle(done)
         textDocumentProxy.insertText(text)
         startWatching(text)
         idleView.offerUndo("Text added", of: text, replaced: replaced)
@@ -877,15 +882,16 @@ final class KeyboardViewController: UIInputViewController {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             var report = report
-            report.arrival = DictationDelivery.arrival(of: text, from: old, to: self.look)
-            if report.arrival != .arrived, delays.count > 1 {
+            // A keyboard that has left the screen sees nothing any more.
+            report.arrival = self.isOnScreen ? DictationDelivery.arrival(of: text, from: old, to: self.look) : .unknown
+            if report.arrival != .arrived, self.isOnScreen, delays.count > 1 {
                 return self.checkArrival(of: text, from: old, again: done, report, after: Array(delays.dropFirst()))
             }
             AppGroupConstants.sharedDefaults.set(report.line(), forKey: DeliveryReport.key)
             self.log.notice("Dictation: \(report.line(), privacy: .public)")
             guard report.arrival == .missing, !self.idleView.hasTyped else { return }
             self.stopWatching()
-            self.idleView.showNotice("Text didn’t arrive", action: "Insert again", seconds: 60) { [weak self] in self?.type(done, waited: 0) }
+            self.idleView.showNotice("Text didn’t arrive", action: "Insert again", seconds: 60) { [weak self] in self?.insert(done, waited: 0) }
         }
         checks = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
