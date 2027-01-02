@@ -107,9 +107,14 @@ import FlowVoiceCore
                 Text("कल आना becomes kal aana. Works on this iPhone in every mode except Verbatim, and in new meeting notes. History keeps the original.")
             }
             Section {
+                Toggle("Paragraphs in long dictations", isOn: $model.settings.paragraphs)
+            } footer: {
+                Text("Adds paragraph breaks to text of more than about 300 characters, without internet. Not in Verbatim, and not when the keyboard records by itself.")
+            }
+            Section {
                 Toggle("Voice commands", isOn: $model.settings.voiceCommands)
             } footer: {
-                Text("Start with Flow, then a mode and your message. Try “Flow professional please send the report”. Say “Flow new line”, “Flow new paragraph” or “Flow bullet” alone to insert formatting. Verbatim ignores commands.")
+                Text("Start with Flow, then a mode and your message. Try “Flow professional please send the report”. Say “Flow new line”, “Flow new paragraph” or “Flow bullet” alone to insert formatting. Verbatim ignores commands.\n\nWith or without this, say only “Scratch that” within a minute to take out the last dictation the keyboard typed.")
             }
             Section {
                 ForEach(WritingMode.allCases) { mode in

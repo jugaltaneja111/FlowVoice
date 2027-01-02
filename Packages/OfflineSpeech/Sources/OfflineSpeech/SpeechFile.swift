@@ -6,10 +6,11 @@ import Foundation
 
 /// A downloaded speech model. It stays loaded until `unload()`.
 public protocol OfflineRecognizer: Sendable {
-    func load(from folder: URL) async throws
+    /// `languages` are the chosen ones, for a model that has them apart.
+    func load(from folder: URL, languages: [String]) async throws
     func unload() async
     /// `hints` are names and words that may be said.
-    func transcribe(_ recording: URL, model folder: URL, languageCode: String, hints: [String]) async throws -> TranscriptionResult
+    func transcribe(_ recording: URL, model folder: URL, languageCode: String, languages: [String], hints: [String]) async throws -> TranscriptionResult
 }
 
 public enum SpeechFile {

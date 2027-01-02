@@ -3,58 +3,72 @@ import Foundation
 import os
 import TinyASR
 
-/// Runs TinyASR: one model for English, one for Hindi that also writes the English words in it, and a detector that
-/// picks between them for each phrase. The Android app does the same (Tiny.kt).
+/// Runs TinyASR in the languages that were chosen. A detector picks one of them for each phrase (TinyLanguageChoice),
+/// and the file that holds it is loaded when it is needed.
 public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
+    /// A file takes over 100 MB of memory once loaded, and loads in a moment. So however many languages are on, no more
+    /// are kept than the two that FlowVoice always had.
+    private static let most = 2
     /// TinyASR's calls take a while and share their memory, so all of them run here, one at a time.
     private let queue = DispatchQueue(label: "flowvoice.tinyasr", qos: .userInitiated)
-    // Used only on the queue.
-    private var models: [String: OpaquePointer] = [:]
+    // Used only on the queue. The file used last is at the end.
+    private var models: [(pack: TinyPack, model: OpaquePointer)] = []
     private var detector: OpaquePointer?
+    private var recent: String?
 
     public init() {}
 
     deinit { free() }
 
-    public func load(from folder: URL) async throws {
+    public func load(from folder: URL, languages: [String]) async throws {
         try await run { _ in
             _ = try self.detector(folder)
-            for file in [OfflineModel.hindi, OfflineModel.english] { _ = try self.model(file, folder) }
+            for pack in TinyLanguages.packs(for: languages).prefix(Self.most) { _ = try self.model(pack, folder) }
         }
     }
 
     public func unload() async { try? await run { _ in self.free() } }
 
-    public func transcribe(_ recording: URL, model folder: URL, languageCode: String, hints: [String]) async throws -> TranscriptionResult {
+    public func transcribe(_ recording: URL, model folder: URL, languageCode: String, languages: [String], hints: [String]) async throws -> TranscriptionResult {
         try await run { stopped in
             let samples = try SpeechFile.samples(recording)
-            // TinyASR can write English words in the Hindi model but no Hindi in the English one, so English has to be clear.
-            var language = "hi"
+            // The main language first.
+            let main = languages.first { TinyLanguages.covers([$0], locale: languageCode) }
+            let chosen = (main.map { [$0] } ?? []) + languages.filter { $0 != main }
+            guard !chosen.isEmpty else { throw FlowVoiceAIError.onDeviceUnavailable("No TinyASR language is chosen.") }
+            var choice = TinyLanguageChoice(chosen, recent: self.recent)
             var missed = false
             var segments: [TranscriptionSegmentResult] = []
+            var letters: [String: Int] = [:], text = ""
             for piece in SpeechPieces.split(samples) {
                 if stopped() { throw CancellationError() }
                 let audio = samples[piece].map { Float($0) / 32_768 }
-                guard let heard = try self.detect(audio, folder) else { continue }
-                if heard.certainty >= 0.7 { language = heard.language }
+                guard let heard = try self.detect(audio, among: chosen, folder) else { continue }
+                var language = choice.next(heard: heard.language, certainty: heard.certainty)
                 var words = try self.write(audio, language, hints, folder)
                 if words.isEmpty, audio.count > 32_000 {
                     // Now and then it skips a phrase that has speech in it. Quiet on both sides usually brings the words back.
                     let quiet = [Float](repeating: 0, count: 8_000)
                     words = try self.write(quiet + audio + quiet, language, hints, folder)
-                    if words.isEmpty { words = try self.write(quiet + audio + quiet, language == "hi" ? "en" : "hi", hints, folder) }
+                    if words.isEmpty, let other = choice.other(than: language) {
+                        words = try self.write(quiet + audio + quiet, other, hints, folder)
+                        language = other
+                    }
                     if words.isEmpty { missed = true }
                 }
                 guard !words.isEmpty else { continue }
+                letters[language, default: 0] += words.count
+                text += (text.isEmpty || !TinyLanguages.usesSpaces(language) ? "" : " ") + words
                 segments.append(TranscriptionSegmentResult(text: words, startTime: Double(piece.lowerBound) / 16_000,
                                                            endTime: Double(piece.upperBound) / 16_000))
             }
+            self.recent = choice.sure
             guard !segments.isEmpty else {
                 // Somebody spoke, so this is not an empty recording. Another engine can try it.
                 if missed { throw FlowVoiceAIError.onDeviceUnavailable("TinyASR heard you but could not write it.") }
                 throw FlowVoiceAIError.emptyTranscript
             }
-            return TranscriptionResult(text: segments.map(\.text).joined(separator: " "), segments: segments,
+            return TranscriptionResult(text: text, languageCode: letters.max { $0.value < $1.value }?.key, segments: segments,
                                        engine: .onDevice, providerName: OfflineModel.tiny.providerName)
         }
     }
@@ -71,27 +85,36 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
     }
 
     private func free() {
-        models.values.forEach { tinyasr_free($0) }
-        models = [:]
+        models.forEach { tinyasr_free($0.model) }
+        models = []
+        recent = nil
         tinylid_free(detector)
         detector = nil
         // iOS otherwise keeps counting the freed memory against the app for a while.
         malloc_zone_pressure_relief(nil, 0)
     }
 
-    private func model(_ file: String, _ folder: URL) throws -> OpaquePointer {
-        if let loaded = models[file] { return loaded }
+    private func model(_ pack: TinyPack, _ folder: URL) throws -> OpaquePointer {
+        if let at = models.firstIndex(where: { $0.pack == pack }) {
+            let found = models.remove(at: at)
+            models.append(found)
+            return found.model
+        }
+        while models.count >= Self.most {
+            tinyasr_free(models.removeFirst().model)
+            malloc_zone_pressure_relief(nil, 0)
+        }
         var reason = [CChar](repeating: 0, count: 512)
-        guard let fresh = tinyasr_load_file(folder.appendingPathComponent(file).path, folder.appendingPathComponent(OfflineModel.voices).path,
+        guard let fresh = tinyasr_load_file(folder.appendingPathComponent(pack.file.path).path, folder.appendingPathComponent(OfflineModel.voices).path,
                                             &reason, reason.count) else { throw Self.problem(reason) }
         tinyasr_set_threads(fresh, Self.fastCores)
-        models[file] = fresh
+        models.append((pack, fresh))
         return fresh
     }
 
     private func detector(_ folder: URL) throws -> OpaquePointer {
         if let detector { return detector }
-        let model = try Data(contentsOf: folder.appendingPathComponent(OfflineModel.languages))
+        let model = try Data(contentsOf: folder.appendingPathComponent(OfflineModel.detector))
         let voices = try Data(contentsOf: folder.appendingPathComponent(OfflineModel.voices))
         let fresh = model.withUnsafeBytes { tinylid_load($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         guard let fresh, voices.withUnsafeBytes({ tinylid_set_vad(fresh, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) == 0 else {
@@ -103,10 +126,10 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
     }
 
     /// Nil when nobody spoke.
-    private func detect(_ audio: [Float], _ folder: URL) throws -> (language: String, certainty: Float)? {
+    private func detect(_ audio: [Float], among languages: [String], _ folder: URL) throws -> (language: String, certainty: Float)? {
         var language = [CChar](repeating: 0, count: 32)
         var certainty: Float = 0
-        guard tinylid_detect(try detector(folder), audio, audio.count, "en,hi", &language, language.count, &certainty) == 1 else { return nil }
+        guard tinylid_detect(try detector(folder), audio, audio.count, languages.joined(separator: ","), &language, language.count, &certainty) == 1 else { return nil }
         return (Self.text(language), certainty)
     }
 
@@ -117,7 +140,8 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
 
     private func write(_ audio: [Float], _ language: String, _ hints: [String], _ folder: URL) throws -> String {
         var reason = [CChar](repeating: 0, count: 512)
-        let model = try model(language == "en" ? OfflineModel.english : OfflineModel.hindi, folder)
+        guard let pack = TinyLanguages.pack(of: language) else { throw FlowVoiceAIError.onDeviceUnavailable("TinyASR doesn’t know \(language).") }
+        let model = try model(pack, folder)
         guard let file = tinyasr_file_new(model, language, 0, &reason, reason.count) else { throw Self.problem(reason) }
         defer { tinyasr_file_free(file) }
         if !hints.isEmpty { tinyasr_file_set_context(file, nil, hints.joined(separator: " "), nil, 0) }

@@ -202,6 +202,12 @@ public enum LanguageCatalog {
         return all.first(where: { $0.code == defaultLanguageCode }) ?? all[0]
     }
 
+    /// "eng", "en-IN" and "en" are all "en". Speech services name languages in different ways.
+    public static func twoLetters(_ code: String?) -> String? {
+        guard let base = code?.lowercased().prefix(while: { $0.isLetter }), !base.isEmpty else { return nil }
+        return base.count == 3 ? Locale.LanguageCode(String(base)).identifier(.alpha2) ?? String(base) : String(base)
+    }
+
     public static func whisperCode(for code: String) -> String {
         language(for: code).whisperCode
     }

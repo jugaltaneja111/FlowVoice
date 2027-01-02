@@ -1,35 +1,85 @@
 name: Languages trial
-# Temporary: gathers what the language list needs. Nothing is published, and this file is removed afterwards.
+# Temporary: builds and measures the language list. Nothing is published, and this file is removed afterwards.
 on:
   push:
     branches: [claude/ios-languages]
-    paths: [.github/workflows/languages-trial.yml]
 permissions:
   contents: read
+concurrency:
+  group: languages-trial
+  cancel-in-progress: true
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
-  files:
-    runs-on: ubuntu-24.04
+  unit:
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - name: The model files as they are downloaded
-        run: |
-          base=https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e
-          mkdir /tmp/m; cd /tmp/m
-          curl -fsSL "$base/models.json" -o models.json
-          grep -o 'models/[^"/]*\.gz' models.json | sort -u | sed 's#models/##' > names
-          xargs -P 6 -I{} curl -fsSL --retry 3 "$base/models/{}" -o {} < names
-          while read f; do gunzip -c "$f" > raw; echo "FILE $f $(stat -c %s "$f") $(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s raw) $(sha256sum raw | cut -d' ' -f1)"; done < names
-  clips:
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [en, hi, mr, gu, ta, te, bn, ur, pa, kn, ml, fr]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - &get
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: |
+          set -o pipefail
+          cd Packages/FlowVoiceCore && swift test 2>&1 | grep -E "error|failed|Executed"
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - *get
+      - &xcodegen
+        name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
+      - run: |
+          set -o pipefail
+          bash scripts/get-tinyasr.sh && xcodegen generate > /dev/null
+          xcodebuild -project FlowVoice.xcodeproj -scheme FlowVoice -configuration Release -destination "generic/platform=iOS" -derivedDataPath build/release \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" -skipMacroValidation -skipPackagePluginValidation build 2>&1 | grep -E "error:|warning: .*(FlowVoice|Tiny|Offline|Keyboard)|BUILD" | sort -u | head -60
+  speech:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - *get
+      - run: |
+          set -o pipefail
+          bash scripts/get-tinyasr.sh
+          (cd Packages/OfflineSpeech && swift build -c release --product OfflineSpeechCheck 2>&1 | grep -E "error|warning: var|Compiling|Build" | tail -30)
+          check="$(cd Packages/OfflineSpeech && swift build -c release --show-bin-path)/OfflineSpeechCheck"
           python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
-          /tmp/env/bin/python -I Trial/material.py ${{ matrix.language }} 14
+          for l in en hi mr gu ta; do /tmp/env/bin/python -I Trial/material.py $l 50 /tmp/clips/$l & done; wait
+          for l in en hi mr gu ta; do
+            for set in en,hi en,hi,mr en,hi,mr,gu,ta; do
+              case ",$set," in *",$l,"*) ;; *) continue ;; esac
+              "$check" tiny /tmp/tiny /tmp/clips/$l /tmp/$l.tsv languages=$set | grep speech
+              /tmp/env/bin/python -I Trial/score.py "$l among $set" /tmp/clips/$l /tmp/$l.tsv
+            done
+          done
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: iPhone, test: testTinyASR}
+          - {device: iPad, test: testTinyASR}
+          - {device: iPhone, test: testScratchThat}
+          - {device: iPad, test: testScratchThat}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - *get
+      - *xcodegen
+      - name: Recordings
+        if: matrix.test == 'testTinyASR'
+        run: |
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
+          mkdir /tmp/samples
+          for l in en hi mr gu; do /tmp/env/bin/python -I Trial/material.py $l 1 /tmp/clips/$l; cp /tmp/clips/$l/000.wav /tmp/samples/$l.wav; cat /tmp/clips/$l/said.json; echo; done
+          say -o /tmp/samples/long.wav --file-format=WAVE --data-format=LEI16@16000 "Hi Priya, I went through the draft last night and I think it is nearly ready. The opening section reads well and the numbers match the sheet you sent. I only changed two words in the summary. On the venue, the hall near the station is free on the fourteenth. They want a deposit by Friday and the rest after the event. I asked about parking and they have space for forty cars. Finally, please remind everyone to send their travel plans. We need them before we book the rooms. If anyone is bringing family, they should say so now."
+      - run: SAMPLES=/tmp/samples SHOW="[tx][0-9].*" bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }}
+      - if: always()
+        run: grep -E 'MIC tiny|MIC scratch|error:' pictures/test.log | cut -c1-900

@@ -2,7 +2,7 @@ import FlowVoiceCore
 import Foundation
 import OfflineSpeech
 
-// OfflineSpeechCheck <nemotron|tiny> <model folder> <recordings> <output> [whole]
+// OfflineSpeechCheck <nemotron|tiny> <model folder> <recordings> <output> [whole] [languages=en,hi]
 // "whole" compares Nemotron against input that isn't split at pauses.
 let arguments = CommandLine.arguments
 guard arguments.count >= 5, let engine = OfflineEngine(rawValue: arguments[1]) else {
@@ -18,9 +18,11 @@ func memory() -> String {
     return "\(usage.ri_phys_footprint >> 20) MB, at most \(usage.ri_lifetime_max_phys_footprint >> 20) MB"
 }
 
+let languages = arguments.first { $0.hasPrefix("languages=") }.map { $0.dropFirst(10).split(separator: ",").map(String.init) } ?? ["en", "hi"]
+let files = engine.model.files(for: languages)
 let folder = URL(fileURLWithPath: arguments[2])
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-for file in engine.model.files {
+for file in files {
     let place = folder.appendingPathComponent(file.path)
     if FileManager.default.fileExists(atPath: place.path) { continue }
     try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -28,12 +30,12 @@ for file in engine.model.files {
     guard try SpeechFile.sha256(temporary) == file.sha256 else { print("Wrong checksum: \(file.path)"); exit(1) }
     if file.isPacked { try SpeechFile.unpack(temporary, to: place) } else { try FileManager.default.moveItem(at: temporary, to: place) }
 }
-if let missing = engine.model.missing(in: folder) { print("Model incomplete: \(missing.path)"); exit(1) }
+if let missing = OfflineModel.missing(files, in: folder) { print("Model incomplete: \(missing.path)"); exit(1) }
 
 let model: any OfflineRecognizer = engine == .tiny ? TinySpeechModel() : OfflineSpeechModel(splitsAtPauses: !arguments.contains("whole"))
 print("RESULT \(engine) memory before loading: \(memory())")
 var start = Date()
-try await model.load(from: folder)
+try await model.load(from: folder, languages: languages)
 print("RESULT \(engine) loaded in \(String(format: "%.2f", Date().timeIntervalSince(start))) s, memory \(memory())")
 // Loads only what a recording needs from here on, so one language shows its own memory.
 await model.unload()
@@ -44,7 +46,7 @@ let recordings = try FileManager.default.contentsOfDirectory(at: URL(fileURLWith
 for url in recordings.filter({ ["wav", "m4a"].contains($0.pathExtension) }).sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
     start = Date()
     var text = ""
-    do { text = try await model.transcribe(url, model: folder, languageCode: "en-IN", hints: []).text }
+    do { text = try await model.transcribe(url, model: folder, languageCode: "en-IN", languages: languages, hints: []).text }
     catch FlowVoiceAIError.emptyTranscript {}
     catch { print("\(url.lastPathComponent): \(error.localizedDescription)") }
     let took = Date().timeIntervalSince(start)

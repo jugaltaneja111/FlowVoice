@@ -12,7 +12,7 @@ public actor OfflineSpeechModel: OfflineRecognizer {
     public init(splitsAtPauses: Bool = true) { self.splitsAtPauses = splitsAtPauses }
 
     /// The first load on a device also prepares the model for its chip and can take a few minutes.
-    public func load(from folder: URL) async throws {
+    public func load(from folder: URL, languages: [String] = []) async throws {
         try await exclusively { _ = try await self.loaded(folder) }
     }
 
@@ -23,7 +23,7 @@ public actor OfflineSpeechModel: OfflineRecognizer {
         }
     }
 
-    public func transcribe(_ recording: URL, model folder: URL, languageCode: String, hints: [String]) async throws -> TranscriptionResult {
+    public func transcribe(_ recording: URL, model folder: URL, languageCode: String, languages: [String] = [], hints: [String]) async throws -> TranscriptionResult {
         try await exclusively {
             let samples = try SpeechFile.samples(recording)
             guard !samples.isEmpty else { throw FlowVoiceAIError.emptyTranscript }

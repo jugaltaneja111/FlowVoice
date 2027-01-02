@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: run.sh <output folder> <iPhone|iPad> <test name>
 # testTinyASR also needs SAMPLES, a folder of .wav recordings for the app to read.
-# testDictationArrives "speaks" a sentence made with the Mac's own voice; BOXES names the text boxes to try.
+# testDictationArrives and testScratchThat "speak" sentences made with the Mac's own voice; BOXES names the text boxes to try.
 # One test for each simulator: it becomes very slow after a while of recording.
 set -uo pipefail
 kind="${2:-iPad}"
@@ -23,7 +23,7 @@ xcodegen generate --spec project.yml
 xcodebuild build-for-testing -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -quiet CODE_SIGN_IDENTITY=- &
 one=$!
 flags=()
-[ "${test}" = testDictationArrives ] && flags=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MICCHECK')
+[[ "${test}" = testDictationArrives || "${test}" = testScratchThat ]] && flags=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MICCHECK')
 xcodebuild build -project "${root}/FlowVoice.xcodeproj" -scheme FlowVoice -configuration Release -destination "id=${device}" -derivedDataPath flow -quiet \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES -skipMacroValidation -skipPackagePluginValidation ${flags[@]+"${flags[@]}"} || exit 1
 wait "${one}" || exit 1
@@ -47,10 +47,14 @@ xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/nul
 xcrun simctl ui "${device}" appearance dark
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 group="$(xcrun simctl get_app_container "${device}" "${app}" group.com.jugaltaneja.flowvoice)"
-if [ "${test}" = testDictationArrives ]; then
-  say -o "${out}/spoken.wav" --file-format=WAVE --data-format=LEI16@16000 "Please send the invoice to the office tomorrow morning."
-  python3 -I -c 'import sys,wave; w=wave.open(sys.argv[1]); open(sys.argv[2],"wb").write(w.readframes(w.getnframes())); print("Spoken:", w.getnframes()/w.getframerate(), "s")' "${out}/spoken.wav" "${group}/mic-check.pcm"
-fi
+speak() {
+  say -o "${out}/spoken.wav" --file-format=WAVE --data-format=LEI16@16000 "$2"
+  python3 -I -c 'import sys,wave; w=wave.open(sys.argv[1]); open(sys.argv[2],"wb").write(w.readframes(w.getnframes())); print("Spoken:", w.getnframes()/w.getframerate(), "s")' "${out}/spoken.wav" "${group}/$1"
+}
+case "${test}" in
+  testDictationArrives) speak mic-check.pcm "Please send the invoice to the office tomorrow morning." ;;
+  testScratchThat) speak sentence.pcm "Please send the invoice to the office tomorrow morning."; speak scratch.pcm "Scratch that." ;;
+esac
 export TEST_RUNNER_FLOW_BOXES="${BOXES:-plain view refocus renew web}"
 export TEST_RUNNER_FLOW_GROUP="${group}" TEST_RUNNER_FLOW_SAMPLES="${SAMPLES:-}"
 # What iOS would count against the app and the keyboard.

@@ -128,6 +128,63 @@ final class MicTests: XCTestCase {
         }
     }
 
+    /// "Scratch that" alone takes out the last dictation, and nothing else.
+    func testScratchThat() throws {
+        continueAfterFailure = true
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        let group = URL(fileURLWithPath: try XCTUnwrap(ProcessInfo.processInfo.environment["FLOW_GROUP"]))
+        allowFullAccess(XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        useTinyASR(flow)
+        host.launchArguments = ["-box", "plain"]
+        XCTAssertTrue(showKeyboard(host).exists, "No FlowVoice keyboard")
+        let mic = host.buttons.matching(NSPredicate(format: "label == 'Dictate' AND identifier != 'dictation'")).firstMatch
+        func typed() -> String { host.staticTexts["typed"].exists ? host.staticTexts["typed"].label : "" }
+        func notice(_ text: String) -> XCUIElement { host.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        func say(_ name: String) {
+            try? FileManager.default.removeItem(at: group.appendingPathComponent("mic-check.pcm"))
+            try? FileManager.default.copyItem(at: group.appendingPathComponent(name), to: group.appendingPathComponent("mic-check.pcm"))
+            guard mic.waitForExistence(timeout: 15) else { return XCTFail("No microphone") }
+            mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let insert = host.buttons["Insert"].firstMatch
+            for turn in 1...120 where !(insert.exists && insert.isHittable) { Thread.sleep(forTimeInterval: 0.5); if turn % 10 == 0 { leaveAppleKeyboard(host) } }
+            guard insert.exists, insert.isHittable else { picture("x not listening"); return XCTFail("Not listening") }
+            sleep(1)
+            insert.tap()
+            for _ in 1...60 where !(mic.exists && mic.isHittable) { Thread.sleep(forTimeInterval: 0.5) }
+            sleep(2)
+        }
+        say("sentence.pcm")
+        XCTAssertTrue(typed().contains("office"), typed())
+        say("scratch.pcm")
+        picture("x1 scratched")
+        print("MIC scratch: after the first '\(typed())' removed=\(notice("Removed").exists)")
+        XCTAssertFalse(typed().lowercased().contains("office"), typed())
+        XCTAssertFalse(typed().lowercased().contains("scratch"), typed())
+        // Two dictations: only the second goes.
+        say("sentence.pcm")
+        say("sentence.pcm")
+        XCTAssertEqual(typed().components(separatedBy: "office").count, 3, typed())
+        say("scratch.pcm")
+        print("MIC scratch: one of two '\(typed())'")
+        XCTAssertEqual(typed().components(separatedBy: "office").count, 2, typed())
+        // Something was typed since, so nothing may go.
+        say("sentence.pcm")
+        let key = host.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'a' AND identifier != 'field' AND identifier != 'typed'")).firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        let before = typed()
+        say("scratch.pcm")
+        picture("x2 kept")
+        print("MIC scratch: kept '\(typed())'")
+        XCTAssertEqual(typed(), before)
+        let offer = notice("No dictation to remove")
+        XCTAssertTrue(offer.exists)
+        if offer.exists { offer.tap(); sleep(2) }
+        XCTAssertTrue(typed().contains("Scratch that"), typed())
+        picture("x3 typed it")
+    }
+
     /// Fields that take only numbers get large keys, and everything else stays as it was.
     func testNumberPad() {
         continueAfterFailure = true
@@ -327,10 +384,34 @@ final class MicTests: XCTestCase {
             row(page).tap()
             sleep(2)
         }
+        // A language's row says in its value whether it is on, on its way, or what it costs.
+        func language(_ name: String) -> XCUIElement { flow.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch }
+        func find(_ name: String) -> XCUIElement {
+            for _ in 0..<14 where !(language(name).exists && language(name).isHittable) { flow.swipeUp(velocity: .slow) }
+            return language(name)
+        }
+        func languages() { reach("Languages,"); row("Languages,").tap(); sleep(2) }
+        func back() { flow.navigationBars.buttons.element(boundBy: 0).tap(); sleep(2) }
+        func wait(_ name: String, _ value: String, _ seconds: Int) {
+            for _ in 0..<seconds where language(name).value as? String != value { sleep(1) }
+            XCTAssertEqual(language(name).value as? String, value, name)
+        }
         settings("Transcription")
         picture("t1 before")
+        XCTAssertTrue(reach("Languages,"))
+        languages()
+        picture("t2 choose")
+        XCTAssertEqual(language("English").value as? String, "On")
+        find("Hindi").tap()
+        sleep(1)
+        flow.swipeDown(velocity: .fast); flow.swipeDown(velocity: .fast); flow.swipeDown(velocity: .fast)
+        sleep(1)
+        XCTAssertEqual(language("Hindi").value as? String, "On")
+        picture("t2 two chosen")
+        back()
         let download = row("Download TinyASR")
         guard reach("Download TinyASR") else { return XCTFail("No download\n\(flow.debugDescription)") }
+        XCTAssertTrue(download.label.contains("71"), download.label)
         XCTAssertTrue(row("Download Nemotron").exists || row("This iPhone").exists)
         download.tap()
         sleep(1)
@@ -339,6 +420,20 @@ final class MicTests: XCTestCase {
         XCTAssertTrue(use.waitForExistence(timeout: 300), "TinyASR did not get ready\n\(flow.debugDescription)")
         XCTAssertEqual(use.value as? String, "1", "It is not on")
         picture("t3 ready")
+        languages()
+        // Gujarati has to be downloaded. Marathi is in the Hindi file.
+        let gujarati = find("Gujarati")
+        print("MIC tiny: Gujarati costs \(gujarati.value as? String ?? "nothing said")")
+        gujarati.tap()
+        picture("t3 adding")
+        let marathi = find("Marathi")
+        XCTAssertEqual(marathi.value as? String, "No extra download")
+        marathi.tap()
+        sleep(1)
+        flow.swipeDown(velocity: .fast); flow.swipeDown(velocity: .fast); flow.swipeDown(velocity: .fast); flow.swipeDown(velocity: .fast)
+        wait("Marathi", "On", 5)
+        wait("Gujarati", "On", 120)
+        picture("t3 four languages")
         for sample in try FileManager.default.contentsOfDirectory(at: samples, includingPropertiesForKeys: nil).filter({ $0.pathExtension == "wav" })
             .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             flow.terminate()
@@ -360,6 +455,16 @@ final class MicTests: XCTestCase {
         }
         flow.terminate()
         settings("Transcription")
+        languages()
+        // Without the file, its language goes too. The file that holds the others stays.
+        let remove = flow.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove Gujarati'")).firstMatch
+        for _ in 0..<30 where !(remove.exists && remove.isHittable) { flow.swipeUp(velocity: .fast) }
+        picture("t5 downloaded")
+        if remove.exists { remove.tap(); sleep(1); flow.buttons["Remove"].firstMatch.tap(); sleep(2) } else { XCTFail("No Remove") }
+        XCTAssertFalse(remove.exists)
+        back()
+        XCTAssertFalse(row("Languages,").label.contains("Gujarati"), row("Languages,").label)
+        XCTAssertTrue(row("Languages,").label.contains("Marathi"), row("Languages,").label)
         reach("Last keyboard transcription")
         picture("t5 after")
         XCTAssertTrue(flow.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'TinyASR · On device' OR value CONTAINS 'TinyASR · On device'")).firstMatch.exists, "TinyASR was not used")

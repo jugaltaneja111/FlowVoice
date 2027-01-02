@@ -41,18 +41,19 @@ final class OfflineSpeechTests: XCTestCase {
 
     func testModelFilesAreFixedAndMissingOnesAreFound() throws {
         for model in OfflineEngine.allCases.map(\.model) {
-            XCTAssertEqual(Set(model.files.map(\.path)).count, model.files.count)
-            XCTAssertTrue(model.files.allSatisfy { $0.sha256.count == 64 && $0.url.absoluteString.contains(model.revision) })
-            XCTAssertTrue(model.files.allSatisfy { $0.isPacked ? $0.downloadBytes < $0.bytes : $0.downloadBytes == $0.bytes })
+            let files = model.files(for: ["en", "hi"])
+            XCTAssertEqual(Set(files.map(\.path)).count, files.count)
+            XCTAssertTrue(files.allSatisfy { $0.sha256.count == 64 && $0.url.absoluteString.contains(model.revision) })
+            XCTAssertTrue(files.allSatisfy { $0.isPacked ? $0.downloadBytes < $0.bytes : $0.downloadBytes == $0.bytes })
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: folder) }
-            XCTAssertEqual(model.missing(in: folder), model.files[0])
-            let first = folder.appendingPathComponent(model.files[0].path)
+            XCTAssertEqual(OfflineModel.missing(files, in: folder), files[0])
+            let first = folder.appendingPathComponent(files[0].path)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(count: 10).write(to: first)
-            XCTAssertEqual(model.missing(in: folder), model.files[0], "wrong size")
-            try Data(count: Int(model.files[0].bytes)).write(to: first)
-            XCTAssertEqual(model.missing(in: folder), model.files[1])
+            XCTAssertEqual(OfflineModel.missing(files, in: folder), files[0], "wrong size")
+            try Data(count: Int(files[0].bytes)).write(to: first)
+            XCTAssertEqual(OfflineModel.missing(files, in: folder), files[1])
         }
         XCTAssertEqual(Set(OfflineEngine.allCases.flatMap { [$0.model.readyKey, $0.model.loadingKey] }).count, 4)
     }
@@ -93,6 +94,11 @@ extension OfflineSpeechTests {
             settings.languageCode = code
             XCTAssertEqual(settings.activeOfflineModel(forKeyboard: false)?.engine, engine, code)
         }
+        settings.offlineLanguages = ["mr", "fr"]
+        for (code, engine) in [("en-IN", nil), ("hi-IN", nil), ("fr-CA", OfflineEngine.tiny), ("mr-IN", .tiny)] {
+            settings.languageCode = code
+            XCTAssertEqual(settings.activeOfflineModel(forKeyboard: false)?.engine, engine, code)
+        }
         settings.offlineEngine = .nemotron
         XCTAssertEqual(settings.activeOfflineModel(forKeyboard: false)?.engine, .nemotron)
         XCTAssertNil(settings.activeOfflineModel(forKeyboard: true))
@@ -103,6 +109,10 @@ extension OfflineSpeechTests {
         func read(_ json: String) throws -> FlowVoiceSettings { try JSONDecoder().decode(FlowVoiceSettings.self, from: Data(json.utf8)) }
         let earlier = try read(#"{"offlineModel":true,"offlineModelInKeyboard":true,"languageCode":"hi-IN"}"#)
         XCTAssertEqual(earlier.activeOfflineModel(forKeyboard: true)?.engine, .nemotron)
+        XCTAssertNil(earlier.offlineLanguages)
+        XCTAssertEqual(earlier.tinyLanguages, ["en", "hi"])
+        XCTAssertTrue(earlier.paragraphs)
+        XCTAssertEqual(try read(#"{"offlineLanguages":["xx"]}"#).tinyLanguages, ["en", "hi"])
         let later = try read(#"{"offlineModel":true,"offlineEngine":"something new","languageCode":"hi-IN","voiceCommands":true}"#)
         XCTAssertEqual(later.offlineEngine, .nemotron)
         XCTAssertEqual(later.languageCode, "hi-IN")

@@ -23,6 +23,14 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var offlineModel = false
     /// Which downloaded model that is.
     public var offlineEngine = OfflineEngine.nemotron
+    /// The languages TinyASR listens for, by its own codes. Nil until they are chosen; up to 2.10.0 there were only two.
+    public var offlineLanguages: [String]?
+    public var tinyLanguages: [String] {
+        let known = (offlineLanguages ?? ["en", "hi"]).filter { TinyLanguages.language($0) != nil }
+        return known.isEmpty ? ["en", "hi"] : known
+    }
+    /// Break long dictations into paragraphs.
+    public var paragraphs = true
     /// Let the app transcribe keyboard recordings with it. A keyboard has too little memory for the models.
     public var offlineModelInKeyboard = false
     /// The keyboard records through the app, which iOS lets continue while the screen is off.
@@ -31,7 +39,11 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
     public var microphoneMinutes = 15
     /// The downloaded model that reads speech, or nil when Apple Speech does.
     public func activeOfflineModel(forKeyboard: Bool) -> OfflineModel? {
-        offlineModel && (!forKeyboard || offlineModelInKeyboard) && offlineEngine.understands(languageCode) ? offlineEngine.model : nil
+        offlineModel && (!forKeyboard || offlineModelInKeyboard) && offlineEngineReads(languageCode) ? offlineEngine.model : nil
+    }
+    /// Apple Speech reads a language that isn't among TinyASR's chosen ones.
+    public func offlineEngineReads(_ languageCode: String) -> Bool {
+        offlineEngine == .nemotron || TinyLanguages.covers(tinyLanguages, locale: languageCode)
     }
     public var hybridMode: HybridMode
     public var privacyMode: Bool
@@ -114,6 +126,8 @@ public struct FlowVoiceSettings: Codable, Hashable, Sendable {
         offlineModel = try container.decodeIfPresent(Bool.self, forKey: .offlineModel) ?? false
         // A name from a later version must not make all settings unreadable.
         offlineEngine = (try? container.decodeIfPresent(OfflineEngine.self, forKey: .offlineEngine)) ?? .nemotron
+        offlineLanguages = (try? container.decodeIfPresent([String].self, forKey: .offlineLanguages)) ?? nil
+        paragraphs = try container.decodeIfPresent(Bool.self, forKey: .paragraphs) ?? true
         offlineModelInKeyboard = try container.decodeIfPresent(Bool.self, forKey: .offlineModelInKeyboard) ?? false
         recordThroughApp = try container.decodeIfPresent(Bool.self, forKey: .recordThroughApp) ?? true
         microphoneMinutes = try container.decodeIfPresent(Int.self, forKey: .microphoneMinutes) ?? 15
@@ -236,6 +250,8 @@ public struct WritingPlan: Sendable {
                 }
             }
         }
+        // Cleanup would take the words for a correction inside this dictation. The keyboard acts on them.
+        if selected != .verbatim, ScratchThat.isCommand(source) { literal = ScratchThat.words }
         self.mode = selected
         self.text = source
         self.commandResult = literal

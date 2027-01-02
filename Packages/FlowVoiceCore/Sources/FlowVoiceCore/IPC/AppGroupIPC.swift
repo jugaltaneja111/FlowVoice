@@ -261,6 +261,7 @@ public final class AppGroupStore: @unchecked Sendable {
         public static let command = "ipc.dictation.command"
         public static let lastInsertedText = "ipc.dictation.lastInsertedText"
         public static let lastInsertedSession = "ipc.dictation.lastInsertedSession"
+        public static let typed = "ipc.dictation.typed"
         public static let keyboardInstalledHint = "ipc.keyboard.seen"
         public static let audioLevel = "ipc.dictation.audioLevel"
         public static let inputRouteName = "ipc.dictation.inputRouteName"
@@ -410,6 +411,16 @@ public final class AppGroupStore: @unchecked Sendable {
 
     public func loadLastInsertedText() -> String {
         defaults.string(forKey: Key.lastInsertedText) ?? ""
+    }
+
+    /// Kept only for taking the dictation out again, and only while history is on.
+    public func saveTyped(_ typed: ScratchThat.Typed?) {
+        if let typed, KeyboardHistoryInbox.enabled, let data = try? JSONEncoder().encode(typed) { defaults.set(data, forKey: Key.typed) }
+        else { defaults.removeObject(forKey: Key.typed) }
+    }
+
+    public func loadTyped() -> ScratchThat.Typed? {
+        defaults.data(forKey: Key.typed).flatMap { try? JSONDecoder().decode(ScratchThat.Typed.self, from: $0) }
     }
 
     public func saveLastInsertedSession(_ sessionID: UUID) {

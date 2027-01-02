@@ -9,7 +9,7 @@ struct OfflineModelSection: View {
     init(_ store: OfflineModelStore) { self.store = store }
 
     private var name: String { store.model.name }
-    private var size: String { ByteCountFormatter.string(fromByteCount: store.model.totalBytes, countStyle: .file) }
+    private var size: String { ByteCountFormatter.string(fromByteCount: store.downloadBytes, countStyle: .file) }
     private var isOn: Binding<Bool> {
         Binding(get: { store.isOn(app.settings) }, set: { store.turn($0, &app.settings) })
     }
@@ -26,7 +26,7 @@ struct OfflineModelSection: View {
             Text(store.model.engine == .tiny ? "Offline: TinyASR" : "Offline: Nemotron")
         } footer: {
             switch store.model.engine {
-            case .tiny: Text("Small and quick. Understands Hindi, English and a mix of both without internet, and finds the language itself. For other languages FlowVoice uses Apple Speech. ElevenLabs falls back to it too. TinyASR and its models: Apache 2.0.")
+            case .tiny: Text("Small and quick, without internet. Choose from \(TinyLanguages.all.count) languages, and it finds out which of yours you are speaking, also in a mix of Hindi and English. ElevenLabs falls back to it too. TinyASR and its models: Apache 2.0.")
             case .nemotron: Text("NVIDIA Nemotron 3.5 understands Hindi, English and a mix of both without internet, and finds the language itself. ElevenLabs falls back to it too. Model licence: OpenMDW 1.1. Runs with FluidAudio, Apache 2.0.")
             }
         }
@@ -37,9 +37,19 @@ struct OfflineModelSection: View {
         }
     }
 
+    /// Only TinyASR has its languages apart.
+    @ViewBuilder private var languages: some View {
+        if store.model.engine == .tiny {
+            NavigationLink { TinyLanguagesView(store) } label: {
+                LabeledContent("Languages") { Text(store.chosen.compactMap { TinyLanguages.language($0)?.name }.joined(separator: ", ")) }
+            }
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch store.state {
         case .absent:
+            languages
             Button("Download \(name) (\(size))") { store.install() }
             Text("Use Wi-Fi. You can leave FlowVoice while it downloads. It turns on when it is ready.")
                 .font(.footnote).foregroundStyle(FlowTheme.secondary)
@@ -53,10 +63,16 @@ struct OfflineModelSection: View {
             }
         case .ready:
             Toggle("Use \(name)", isOn: isOn)
+            languages
             if isOn.wrappedValue {
-                if !store.model.engine.understands(app.settings.languageCode) {
-                    Text("\(LanguageCatalog.language(for: app.settings.languageCode).name) is set above, so Apple Speech is used.")
-                        .font(.footnote).foregroundStyle(FlowTheme.secondary)
+                if !app.settings.offlineEngineReads(app.settings.languageCode) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(LanguageCatalog.language(for: app.settings.languageCode).name) is set above, so Apple Speech is used.")
+                            .font(.footnote).foregroundStyle(FlowTheme.secondary)
+                        if let first = store.chosen.lazy.compactMap(TinyLanguages.language).first(where: { !$0.localeCode.isEmpty }) {
+                            Button("Set \(first.name) instead") { app.settings.languageCode = first.localeCode }
+                        }
+                    }
                 }
                 Toggle(isOn: $app.settings.offlineModelInKeyboard) {
                     VStack(alignment: .leading, spacing: 3) {

@@ -10,6 +10,8 @@ import FlowVoiceCore
 @MainActor
 enum KeyboardHost {
     private static var last = ""
+    /// The app and its process, as far as iOS said.
+    static var current: String? { last.isEmpty ? nil : last }
 
     static func register() {
         guard let client else { return }

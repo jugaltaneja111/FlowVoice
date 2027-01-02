@@ -33,6 +33,9 @@ final class KeyboardViewController: UIInputViewController {
     private let urlOpener = KeyboardURLOpener()
     private let directDictation = KeyboardDirectDictation()
 
+    /// For "scratch that". It belongs to the process, because iOS can make a new keyboard between two dictations.
+    private static var typed: ScratchThat.Typed?
+
     // Learning from corrections. The text around the cursor is compared in memory and never stored.
     private var dictated: String?
     private var watch: SpellingLearner.Session?
@@ -242,7 +245,9 @@ final class KeyboardViewController: UIInputViewController {
             self?.checks?.cancel()
             self?.watch = nil
             self?.dictated = nil
+            self?.forgetTyped()
         }
+        idleView.onType = { [weak self] in self?.forgetTyped() }
         idleView.onVoiceEdit = { [weak self] in
             self?.beginVoiceEdit()
         }
@@ -641,7 +646,7 @@ final class KeyboardViewController: UIInputViewController {
                 AppGroupConstants.sharedDefaults.set(provider, forKey: KeyboardSpeechOutcome.lastProviderKey)
                 let sessionID = snapshot.sessionID
                 insertDirectResult(cleaned)
-                if KeyboardHistoryInbox.enabled, !WritingPlan.isFormatting(cleaned) {
+                if KeyboardHistoryInbox.enabled, !ScratchThat.isCommand(cleaned), !WritingPlan.isFormatting(cleaned) {
                     let row = DictationRecordDTO(id: sessionID, rawText: raw, cleanedText: cleaned,
                         languageCode: settings.languageCode, tone: settings.defaultTone,
                         engine: provider.hasPrefix("ElevenLabs") ? .cloud : .onDevice,
@@ -849,10 +854,13 @@ final class KeyboardViewController: UIInputViewController {
         case .wait: if isOnScreen, waitingSince == nil { waitingSince = Date() }
         case .type:
             let done = snapshot
-            settle(done)
-            insert(done, waited: waited)
+            if scratches(done) { scratch(done) } else {
+                settle(done)
+                insert(done, waited: waited)
+            }
         case .offer:
             let old = snapshot
+            if scratches(old) { return settle(old, isDictation: false) }
             settle(old)
             idleView.showNotice("Dictation not typed yet", action: "Insert", seconds: 60) { [weak self] in self?.insert(old, waited: 0) }
         }
@@ -874,11 +882,11 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     /// This dictation has been dealt with, here or in another keyboard.
-    private func settle(_ done: DictationSessionSnapshot) {
+    private func settle(_ done: DictationSessionSnapshot, isDictation: Bool = true) {
         waitingSince = nil
         lastInsertedSession = done.sessionID
         store.saveLastInsertedSession(done.sessionID)
-        store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? done.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
+        if isDictation { store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? done.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "") }
         var next = done
         next.phase = .idle
         next.partialText = ""
@@ -896,10 +904,36 @@ final class KeyboardViewController: UIInputViewController {
         let replaced = old.selected.flatMap { $0.isEmpty ? nil : $0 }
         let connected = isConnected
         textDocumentProxy.insertText(text)
+        let last = ScratchThat.Typed(text: text, replaced: replaced, app: KeyboardHost.current)
+        Self.typed = last
+        store.saveTyped(last)
         startWatching(text)
         idleView.offerUndo("Text added", of: text, replaced: replaced)
         idleView.refreshFromDocument()
         checkArrival(of: text, from: old, again: done, .init(arrival: .unknown, waited: waited, connected: connected, keyboards: Self.alive.allObjects.count))
+    }
+
+    // MARK: Scratch that
+    private func scratches(_ done: DictationSessionSnapshot) -> Bool {
+        displaySettings.writingMode != .verbatim && ScratchThat.isCommand(done.finalText)
+    }
+
+    private func forgetTyped() {
+        guard Self.typed != nil || store.loadTyped() != nil else { return }
+        Self.typed = nil
+        store.saveTyped(nil)
+    }
+
+    /// Takes out the last dictation, but only when it still stands in front of the cursor and nothing was typed since.
+    private func scratch(_ done: DictationSessionSnapshot) {
+        settle(done, isDictation: false)
+        let typed = Self.typed ?? store.loadTyped()
+        let selected = textDocumentProxy.selectedText ?? ""
+        guard let typed, selected.isEmpty, ScratchThat.canRemove(typed, app: KeyboardHost.current, before: textDocumentProxy.documentContextBeforeInput ?? "") else {
+            idleView.showNotice("No dictation to remove", action: "Type it", seconds: 10) { [weak self] in self?.insert(done, waited: 0) }
+            return
+        }
+        idleView.undo(typed.text, replaced: typed.replaced)
     }
 
     /// Looks a few times whether the text box has the dictation, because apps report it late. When it clearly does not,

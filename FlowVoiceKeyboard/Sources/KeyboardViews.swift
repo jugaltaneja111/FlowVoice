@@ -110,6 +110,8 @@ final class KeyboardIdleView: UIView {
     private var undoTimer: Timer?
     /// Called just before dictated text is taken out again.
     var onUndo: (() -> Void)?
+    /// A key changed the text.
+    var onType: (() -> Void)?
 
     // Typing
     private let checker = UITextChecker()
@@ -338,7 +340,9 @@ final class KeyboardIdleView: UIView {
     private func handle(_ effect: KeyEffect) {
         switch effect {
         case .press, .tick: break
-        default: endUndo()
+        default:
+            endUndo()
+            onType?()
         }
         if isSearchingEmoji, let panel = emojiPanel {
             switch effect {
@@ -685,7 +689,8 @@ final class KeyboardIdleView: UIView {
     /// Something was typed since the last dictation.
     var hasTyped: Bool { !offersUndo }
 
-    private func undo(_ text: String, replaced: String?) {
+    /// Takes out text that was just added, as far as it is still in front of the cursor.
+    func undo(_ text: String, replaced: String?) {
         onUndo?()
         var steps = TextUndo(text)
         undoTimer?.invalidate()

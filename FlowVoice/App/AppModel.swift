@@ -4,6 +4,7 @@ import SwiftUI
 import AVFoundation
 import UIKit
 import FlowVoiceCore
+import OfflineSpeech
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -430,7 +431,8 @@ final class AppModel: ObservableObject {
                 context: ipcStore.loadCommand()?.context ?? settings.defaultContext,
                 keyboard: true
             )
-            guard persistDictation(
+            // "Scratch that" is for the keyboard to act on, so it is no dictation to keep.
+            guard ScratchThat.isCommand(processed.cleaned) || persistDictation(
                 raw: processed.raw,
                 cleaned: processed.cleaned,
                 duration: duration,
@@ -614,7 +616,10 @@ final class AppModel: ObservableObject {
         let selected = keyboard ? settingsStore.load() : settings
         let plan = WritingPlan(transcription.text, mode: (keyboard ? KeyboardAutomation.current() : nil) ?? selected.writingMode, commands: selected.voiceCommands && (keyboard || context != .notes), englishLetters: selected.englishLetters,
                                tone: tone, context: context)
-        let cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
+        var cleaned = await plan.cleanLocally(dictionary: dictionaryEntries(), snippets: snippets(), language: languageCode, instructions: selected.writingInstructions)
+        if selected.paragraphs, plan.mode != .verbatim, plan.commandResult == nil {
+            cleaned = Paragraphs.add(to: cleaned, language: LanguageCatalog.twoLetters(transcription.languageCode) ?? languageCode)
+        }
         if keyboard {
             AppGroupConstants.sharedDefaults.set(transcription.engine == .cloud ? "ElevenLabs · Batch"
                 : OfflineEngine.allCases.contains { $0.model.providerName == transcription.providerName } ? transcription.providerName : "Apple Speech · On device", forKey: KeyboardSpeechOutcome.lastProviderKey)
