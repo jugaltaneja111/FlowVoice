@@ -59,11 +59,13 @@ DEALINGS IN THE SOFTWARE.
 
 The app includes [FluidAudio](https://github.com/FluidInference/FluidAudio) 0.18.8 by FluidInference, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
 
-It also includes [TinyASR](https://github.com/dkaraush/tinyasr), built from source by `scripts/get-tinyasr.sh`, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+It also includes [TinyASR](https://github.com/dkaraush/tinyasr), built from source by `scripts/get-tinyasr.sh`, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). FlowVoice adds one function to it, in `scripts/tinyasr`, and includes its paragraph model, tinypar.
+
+The rules for “Scratch that” follow [PitchFlow](https://github.com/pitchfloworg/pitchflow), MIT License, Copyright (c) 2026 PitchFlow Contributors. The licence text is the MIT text above.
 
 Speech models are downloaded only when they are chosen:
 
-- [TinyASR's models](https://huggingface.co/TelegramMessenger/TinyASR) for English and Hindi and its language detector, under the Apache License 2.0. They were trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0). With them comes [Silero VAD](https://github.com/snakers4/silero-vad), MIT License, Copyright (c) 2020-present Silero Team. The licence text is the MIT text above.
+- [TinyASR's models](https://huggingface.co/TelegramMessenger/TinyASR) for the languages that are chosen and its language detector, under the Apache License 2.0. They were trained mainly on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0). With them comes [Silero VAD](https://github.com/snakers4/silero-vad), MIT License, Copyright (c) 2020-present Silero Team. The licence text is the MIT text above.
 - [NVIDIA Nemotron 3.5 ASR 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) in the [Core ML conversion by FluidInference](https://huggingface.co/FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML), under [OpenMDW 1.1](https://openmdw.ai/license/1-1/).
 
 The Windows models are listed in [Windows/README.md](Windows/README.md#model-storage).
