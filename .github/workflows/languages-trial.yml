@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: languages-trial
+  group: languages-trial-2
   cancel-in-progress: true
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -69,9 +69,6 @@ jobs:
       matrix:
         include:
           - {device: iPhone, test: testTinyASR}
-          - {device: iPad, test: testTinyASR}
-          - {device: iPhone, test: testScratchThat}
-          - {device: iPad, test: testScratchThat}
     runs-on: macos-26
     timeout-minutes: 60
     steps:

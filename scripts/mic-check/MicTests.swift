@@ -389,7 +389,12 @@ final class MicTests: XCTestCase {
         // A language's row says in its value whether it is on, on its way, or what it costs.
         func language(_ name: String) -> XCUIElement { flow.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch }
         func find(_ name: String) -> XCUIElement {
-            for _ in 0..<14 where !(language(name).exists && language(name).isHittable) { flow.swipeUp(velocity: .slow) }
+            // A swipe can slide past the row, so the list is dragged, first down and then back.
+            for turn in 0..<60 where !(language(name).exists && language(name).isHittable) {
+                let (from, to) = turn < 30 ? (0.7, 0.3) : (0.3, 0.7)
+                flow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: from))
+                    .press(forDuration: 0.05, thenDragTo: flow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: to)), withVelocity: .default, thenHoldForDuration: 0.1)
+            }
             return language(name)
         }
         func languages() { reach("Languages,"); row("Languages,").tap(); sleep(2) }
