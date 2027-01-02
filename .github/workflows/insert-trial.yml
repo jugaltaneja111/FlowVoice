@@ -37,6 +37,8 @@ jobs:
               for f in pictures/*amount*.png pictures/light-whole.png pictures/light-numbers.png; do sips -Z 620 -s format jpeg -s formatOptions 35 "$f" --out /tmp/s.jpg > /dev/null; echo "PICTURE $(basename $f .png) $(base64 -i /tmp/s.jpg)"; done ;;
             old) git show 1fc21bb:FlowVoiceKeyboard/Sources/KeyboardViewController.swift > FlowVoiceKeyboard/Sources/KeyboardViewController.swift
               bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }} ;;
+            trace) git show feec208:FlowVoiceKeyboard/Sources/KeyboardViewController.swift > FlowVoiceKeyboard/Sources/KeyboardViewController.swift
+              bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }} ;;
             new) bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }} ;;
           esac
   check:
@@ -45,14 +47,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - {what: old, device: iPhone, test: testDictationArrives, boxes: "plain"}
-          - {what: new, device: iPhone, test: testDictationArrives, boxes: "plain"}
-          - {what: new, device: iPhone, test: testNumberPad}
-          - {what: keys, device: iPhone}
-          - {what: new, device: iPad, test: testDictationArrives, boxes: "renew web"}
-          - {what: new, device: iPad, test: testNumberPad}
-          - {what: keys, device: iPad}
-          - {what: new, device: iPhone, test: testDictationArrives, boxes: "refocus renew web"}
+          - {what: trace, device: iPhone, test: testDictationArrives, boxes: "plain"}
+          - {what: trace, device: iPhone, test: testDictationArrives, boxes: "plain view"}
+          - {what: new, device: iPhone, test: testDictationArrives, boxes: "plain view"}
     runs-on: macos-26
     timeout-minutes: 70
     steps: *start
