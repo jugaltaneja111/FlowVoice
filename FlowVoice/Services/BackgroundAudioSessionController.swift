@@ -94,11 +94,13 @@ final class BackgroundAudioSessionController: ObservableObject {
         arm(minutes: idleMinutes())
     }
 
-    func beginCapture(_ recording: OpenRecording, in folder: URL) throws {
+    /// `earlier` is what the keyboard recorded before the app took over.
+    func beginCapture(_ recording: OpenRecording, in folder: URL, after earlier: Data? = nil) throws {
         dropTakenRecording()
         guard isListening, !isCapturing else { throw CocoaError(.fileWriteUnknown) }
         if !tap.isRunning { try tap.start() }
         let file = try RecordingFile(url: folder.appendingPathComponent(recording.fileName))
+        if let earlier { file.append(earlier) }
         self.file = file
         open = recording
         // Lets the keyboard finish the recording if iOS ends the app.

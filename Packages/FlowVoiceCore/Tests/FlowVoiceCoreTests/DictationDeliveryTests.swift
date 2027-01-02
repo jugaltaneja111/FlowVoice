@@ -78,6 +78,25 @@ final class DictationDeliveryTests: XCTestCase {
         XCTAssertEqual(DictationFlow.appOpened(snapshot: .init(phase: .processing), command: command, done: nil, routeName: "Mic").phase, .processing)
     }
 
+    func testWordsSaidBeforeTheAppOpenedAreKept() throws {
+        let folder = FileManager.default.temporaryDirectory
+        let first = try RecordingFile(url: folder.appendingPathComponent(RecordingFile.newName()))
+        let second = try RecordingFile(url: folder.appendingPathComponent(RecordingFile.newName()))
+        defer { [first, second].forEach { try? FileManager.default.removeItem(at: $0.url) } }
+        first.append(Data(count: 32_000))
+        XCTAssertNil(RecordingFile.spoken(in: first.url), "Only silence")
+        var loud = Data()
+        for i in 0..<16_000 { withUnsafeBytes(of: Int16(sin(Double(i) / 8) * 9_000).littleEndian) { loud.append(contentsOf: $0) } }
+        first.append(loud)
+        // The keyboard has not closed its file yet.
+        let spoken = try XCTUnwrap(RecordingFile.spoken(in: first.url))
+        XCTAssertEqual(spoken.count, 64_000)
+        second.append(spoken)
+        second.append(loud)
+        XCTAssertEqual(second.seconds, 3, accuracy: 0.001)
+        XCTAssertNil(RecordingFile.spoken(in: folder.appendingPathComponent("none.wav")))
+    }
+
     func testListeningWithNobodyRecordingIsNoticed() throws {
         let name = "capture-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
