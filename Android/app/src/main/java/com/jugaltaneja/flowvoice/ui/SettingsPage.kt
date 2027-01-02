@@ -121,7 +121,7 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
                 Wishes(app)
                 Note("If ${s.cleanup.title} can't be reached, or answers your words instead of tidying them, the rules on this phone are used.")
             }
-            Note("To remove your last dictation, say only “scratch that” within 15 seconds.")
+            Note("To remove your last dictation, say only “scratch that” within a minute.")
             val edits = VoiceEdit.editor(s)
             Choice("Rewrite and translate with", edits, Cleanup.entries, { if (it == Cleanup.Local) "Nobody" else it.title }, { if (it == Cleanup.Local) "Styles then only set capitals, punctuation and layout" else where(it) }) { v -> app.settings.change { it.copy(edits = v) } }
             if (edits != Cleanup.Local && edits != s.cleanup) Service(app, s, edits)

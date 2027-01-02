@@ -33,7 +33,7 @@ Someone who comes from 0.3 keeps the Hindi and English files and the same behavi
 
 Long dictations are split into paragraphs by TinyASR's small model for that, which is in the app (0.8 MB). FlowVoice recognises a dictation phrase by phrase, so paragraphs are found afterwards in the whole text. The engine's C interface has no call for that, so `paragraphs.rs` adds one when `get-tinyasr.sh` builds it. It works on text from every engine.
 
-"Scratch that", said on its own within 15 seconds of a dictation, removes that dictation. `TextField.takeBack` does so only when the same field still has exactly that text right before the cursor. Within a dictation it goes on working on the words before it.
+"Scratch that", said on its own within a minute of a dictation, removes that dictation. `TextField.takeBack` does so only when the same field still has exactly that text right before the cursor. Within a dictation it goes on working on the words before it.
 
 ## What came from the iPhone app in 0.3
 

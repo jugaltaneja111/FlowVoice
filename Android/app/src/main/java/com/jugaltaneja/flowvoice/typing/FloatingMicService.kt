@@ -114,7 +114,7 @@ class FloatingMicService : AccessibilityService() {
                 }
                 is Outcome.Failed -> outcome.message
                 Outcome.Scratch -> when {
-                    last == null -> "Nothing to remove. Say “scratch that” within 15 seconds of a dictation"
+                    last == null -> "Nothing to remove. Say “scratch that” within a minute of a dictation"
                     field.takeBack(last) -> "Removed" + if (app.settings.value.saveHistory) ". It is still in your history" else ""
                     else -> "Nothing was removed, because the text has changed since"
                 }

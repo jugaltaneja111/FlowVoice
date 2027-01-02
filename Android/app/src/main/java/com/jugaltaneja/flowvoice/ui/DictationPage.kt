@@ -148,7 +148,7 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit,
             when (end) {
                 is Outcome.Text -> { add(end.text); last = end.text to SystemClock.elapsedRealtime(); message = end.note }
                 is Outcome.Failed -> message = end.message
-                Outcome.Scratch -> message = if (before == null) "Nothing to remove. Say “scratch that” within 15 seconds of a dictation" else if (takeBack(before)) "Removed" else "Nothing was removed, because the text has changed since"
+                Outcome.Scratch -> message = if (before == null) "Nothing to remove. Say “scratch that” within a minute of a dictation" else if (takeBack(before)) "Removed" else "Nothing was removed, because the text has changed since"
                 Outcome.Cancelled -> Unit
             }
         }

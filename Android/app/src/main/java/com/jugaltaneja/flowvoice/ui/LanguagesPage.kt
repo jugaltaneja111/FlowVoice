@@ -77,7 +77,7 @@ fun LanguagesPage(app: FlowVoice, edges: PaddingValues, close: () -> Unit) {
         items(here, { it.id }) { Downloaded(app, it, states.getValue(it.id), spoken) }
         item { Heading(if (here.isEmpty()) "All languages" else "More languages") }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search languages") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = CircleShape) }
-        if (here.isEmpty()) item { Note("The first download also brings ${ModelStore.sharedSize / 1_000_000} MB that every language needs.", Modifier.padding(horizontal = 4.dp)) }
+        if (here.isEmpty()) item { Note("The first download also brings ${megabytes(ModelStore.sharedSize)} MB that every language needs.", Modifier.padding(horizontal = 4.dp)) }
         if (more.isEmpty()) item { Note(if (query.isBlank()) "You have them all." else "No other language matches “${query.trim()}”.", Modifier.padding(4.dp)) }
         items(more, { "get " + it.code }) { tongue ->
             Card {
@@ -85,7 +85,7 @@ fun LanguagesPage(app: FlowVoice, edges: PaddingValues, close: () -> Unit) {
                     val others = tongue.pack.tongues.filter { it !== tongue }.map { it.title }
                     Column(Modifier.weight(1f)) {
                         Text(tongue.title, style = MaterialTheme.typography.titleMedium)
-                        Note("${tongue.native} · ${tongue.pack.size / 1_000_000} MB" + if (others.isEmpty()) "" else ". Comes with ${others.listed()}")
+                        Note((if (tongue.native == tongue.title) "" else "\u2068${tongue.native}\u2069 · ") + "${megabytes(tongue.pack.size)} MB" + if (others.isEmpty()) "" else ". Comes with ${others.listed()}")
                     }
                     IconButton({ get(tongue) }) { Icon(Icons.Outlined.FileDownload, "Download ${tongue.title}", tint = MaterialTheme.colorScheme.primary) }
                 }
@@ -94,24 +94,27 @@ fun LanguagesPage(app: FlowVoice, edges: PaddingValues, close: () -> Unit) {
     }
 }
 
+private fun megabytes(bytes: Long) = (bytes + 500_000) / 1_000_000
+
 /** One download and the languages in it. */
 @Composable
 private fun Downloaded(app: FlowVoice, pack: Pack, state: ModelState, spoken: List<String>) {
     val context = LocalContext.current
     val model = ModelStore.model(pack)
-    val size = "${pack.size / 1_000_000} MB"
+    val size = "${megabytes(pack.size)} MB"
     var removing by remember { mutableStateOf(false) }
     Card {
         when (state) {
             ModelState.Ready -> {
                 for (tongue in pack.tongues) {
                     val code = spoken.firstOrNull { Tongues.base(it) == tongue.code }
-                    Toggle(tongue.title, code != null, tongue.native) { on -> app.settings.change { app.models.turn(it, tongue, on) } }
+                    Toggle(tongue.title, code != null, tongue.native.takeIf { it != tongue.title }) { on -> app.settings.change { app.models.turn(it, tongue, on) } }
                     if (code != null && spoken.size == 1) Note("The only language that is on. Turn on another one before you turn this off.")
                     if (code != null && tongue.forms.isNotEmpty()) Choice(if (tongue.code == "ar" || tongue.code == "ku") "Dialect" else "Writing", tongue.forms.first { it.code == code }, tongue.forms, { it.title }) { form ->
                         app.settings.change { s -> s.copy(spoken = app.models.chosen(s).map { if (it == code) form.code else it }) }
                     }
                 }
+                if (listOf("hi", "mr").all { code -> pack.tongues.any { it.code == code } && spoken.any { Tongues.base(it) == code } }) Note("Hindi and Marathi sound alike, so FlowVoice can take one for the other. For a long text in one of them, pick it under Language in Settings.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Note(if (pack.tongues.size > 1) "One download, $size" else size, Modifier.weight(1f))
                     TextButton({ removing = true }) { Text("Remove") }

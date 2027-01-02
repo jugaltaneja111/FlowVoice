@@ -226,8 +226,8 @@ def say(clip, wait=0.0):
 
 def many():
     """Marathi, which comes with Hindi, and Gujarati, which is a download of its own."""
-    opened("Settings"); reach("^Languages$", 4); press("^Languages$"); picture("languages-two")
-    check("the languages in one download are shown together", find("^Marathi$", 2) is not None and find("^One download, 31 MB$", 1) is not None)
+    microphone(False); opened("Settings"); reach("^Languages$", 4); press("^Languages$"); picture("languages-two")
+    check("the languages in one download are shown together", find("^Marathi$", 2) is not None and find("^One download, 32 MB$", 1) is not None)
     press("^Marathi$"); picture("languages-marathi"); bring("Gujarati"); picture("languages-gujarati"); back()
     check("more languages can be turned on", reach("^Listens for English, Hindi, Marathi and Gujarati\\.$", 3) is not None, [w for w in words() if "isten" in w])
     for clip in (f"{clips}/marathi-1.wav", f"{clips}/gujarati-1.wav", hindi, english):
@@ -246,7 +246,7 @@ def many():
 
 def scratch():
     """Takes back the last dictation, and only that. The page tells what it holds, so the service is left alone."""
-    into = chrome()
+    microphone(True); into = chrome()
     if not into: return
     that, text = f"{clips}/scratch.wav", lambda: page.get("words", "")
     def until(test, seconds=12):
@@ -264,7 +264,7 @@ def scratch():
     check("\"scratch that\" takes back the last dictation and nothing else", len(first) > 20 and gone, (first, text()))
     time.sleep(6); first = start(); sh("input text x"); time.sleep(.5); changed = text(); say(that, 6); picture("scratch-changed")
     check("text that changed since stays", changed == first + "x" and text() == changed, (changed, text()))
-    time.sleep(6); first = start(); time.sleep(16); say(that, 6); picture("scratch-late"); check("after 15 seconds it stays", len(first) > 20 and text() == first, (first, text()))
+    time.sleep(6); first = start(); time.sleep(61); say(that, 6); picture("scratch-late"); check("after a minute it stays", len(first) > 20 and text() == first, (first, text()))
 
 def paragraphs():
     opened("Dictation"); reach("^Start dictation$", 2); press("^Start dictation$"); speak(f"{clips}/long.wav"); time.sleep(2); press("^Stop recording$"); time.sleep(9); picture("paragraphs")
