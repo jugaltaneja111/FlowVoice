@@ -28,7 +28,7 @@ struct TinyLanguagesView: View {
                 Section {
                     ForEach(mine) { row($0) }
                 } header: { Text("Your languages") } footer: {
-                    Text("FlowVoice finds out which of these you are speaking. The fewer there are, the surer it is, so tick only what you speak.")
+                    Text("FlowVoice finds out which of these you are speaking. The fewer there are, the surer it is, so tick only what you speak. One always stays on.")
                 }
             }
             if store.state != .ready, query.isEmpty { firstDownload }
@@ -105,8 +105,6 @@ struct TinyLanguagesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // The last one stays on.
-        .disabled(on && chosen.count == 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(language.name)
         .accessibilityValue(progress.map { "Downloading, \(Int($0 * 100))%" } ?? (on ? "On" : pack.map(extra) ?? ""))
