@@ -1,0 +1,35 @@
+name: Languages trial
+# Temporary: gathers what the language list needs. Nothing is published, and this file is removed afterwards.
+on:
+  push:
+    branches: [claude/ios-languages]
+    paths: [.github/workflows/languages-trial.yml]
+permissions:
+  contents: read
+jobs:
+  files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: The model files as they are downloaded
+        run: |
+          base=https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e
+          mkdir /tmp/m; cd /tmp/m
+          curl -fsSL "$base/models.json" -o models.json
+          grep -o 'models/[^"/]*\.gz' models.json | sort -u | sed 's#models/##' > names
+          xargs -P 6 -I{} curl -fsSL --retry 3 "$base/models/{}" -o {} < names
+          while read f; do gunzip -c "$f" > raw; echo "FILE $f $(stat -c %s "$f") $(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s raw) $(sha256sum raw | cut -d' ' -f1)"; done < names
+  clips:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [en, hi, mr, gu, ta, te, bn, ur, pa, kn, ml, fr]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
+          /tmp/env/bin/python -I Trial/material.py ${{ matrix.language }} 14
