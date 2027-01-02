@@ -170,10 +170,11 @@ class FloatingMicService : AccessibilityService() {
         watching?.cancel()
         session = null
         watching = scope.launch {
+            val place = field.place() ?: return@launch
             val start = SystemClock.elapsedRealtime()
             fun seconds() = (SystemClock.elapsedRealtime() - start) / 1000.0
             while (seconds() < 60) {
-                val seen = field.around()
+                val seen = field.around(place)
                 val now = session
                 if (now == null) {
                     val part = seen?.let { (all, at) -> Learner.visible(text, all.substring(0, at)) }.orEmpty()
@@ -229,7 +230,8 @@ class FloatingMicService : AccessibilityService() {
         /** The selected text that the edit window was opened for. */
         var picked: String? = null
             private set
-        fun putBack(source: String, result: String) { picked = null; service?.putBack(source, result) }
+        /** False when the button has been turned off meanwhile. */
+        fun putBack(source: String, result: String): Boolean { picked = null; return service?.putBack(source, result) != null }
         /** Whether the person has turned the button on in Android's settings. */
         val isOn: StateFlow<Boolean> = running
     }

@@ -28,8 +28,9 @@ jobs:
         run: |
           mkdir -p Android/app/src/androidTest/assets
           python3 Android/checks/archive_form.py
-          swift build --package-path Android/Cases --scratch-path /tmp/cases --static-swift-stdlib 2>&1 | tail -12
-          cases="$(swift build --package-path Android/Cases --scratch-path /tmp/cases --static-swift-stdlib --show-bin-path)/cases"; mkdir -p /tmp/out; cp "$cases" /tmp/out/cases
+          swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -12
+          cases="$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases"; mkdir -p /tmp/out/swift; cp "$cases" /tmp/out/swift/
+          ldd "$cases" | awk '$3 ~ /swift/ {print $3}' | xargs cp -t /tmp/out/swift/
           "$cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
           cp Android/Cases/meeting.json Android/app/src/androidTest/assets/meeting.json
           "$cases" learn < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/learned.tsv

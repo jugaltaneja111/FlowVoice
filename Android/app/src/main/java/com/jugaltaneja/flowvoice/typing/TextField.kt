@@ -52,8 +52,10 @@ class TextField(private val service: AccessibilityService) {
 
     /** The selected text, or null when nothing is selected. */
     suspend fun selected(): String? = withContext(Dispatchers.Default) { look(0, 0)?.let { it.text.substring(it.start, it.end) }?.takeIf { it.isNotBlank() } }
-    /** The text on both sides of the cursor, and how much of it is before the cursor. */
-    suspend fun around(): Pair<String, Int>? = withContext(Dispatchers.Default) { look(4_000, 1_000)?.let { it.text to it.end } }
+    /** Something that stays the same as long as the person is in this field, and differs for any other. */
+    suspend fun place(): Any? = withContext(Dispatchers.Default) { focused() ?: if (Build.VERSION.SDK_INT >= 33) editor()?.let { it.packageName to it.fieldId } else null }
+    /** The text on both sides of the cursor in the field at `place`, and how much of it is before the cursor. Null once the person is somewhere else. */
+    suspend fun around(place: Any): Pair<String, Int>? = withContext(Dispatchers.Default) { if (place() != place) null else look(4_000, 1_000)?.let { it.text to it.end } }
 
     /** Puts the text at the cursor, replacing what is selected. An edit goes in exactly as it is, without a space before it. */
     suspend fun type(text: String, exact: Boolean = false): Typed = withContext(Dispatchers.Default) {

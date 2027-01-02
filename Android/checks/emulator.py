@@ -166,8 +166,8 @@ def through_the_iphone():
     passphrase = "tëst पासफ्रेज़ 12"
     try:
         sealed = subprocess.run(["adb", "exec-out", f"run-as {APP} cat files/android.fvbackup"], capture_output=True, timeout=60).stdout
-        plain = backup.open_(sealed, passphrase); os.chmod(f"{apks}/cases", 0o755)
-        p = subprocess.run([f"{apks}/cases", "archive"], input=plain, capture_output=True, timeout=60); said = p.stderr.decode().strip()
+        plain = backup.open_(sealed, passphrase); os.chmod(f"{apks}/swift/cases", 0o755)
+        p = subprocess.run([f"{apks}/swift/cases", "archive"], input=plain, capture_output=True, timeout=60, env={**os.environ, "LD_LIBRARY_PATH": f"{apks}/swift"}); said = p.stderr.decode().strip()
         ok = p.returncode == 0 and "1 meetings, 1 notes, 1 words, 1 snippets, 2 dictations, 1 recordings, style WhatsApp, tone veryCasual, region unitedStates" in said
         if check("the iPhone app's code reads Android's backup", ok, said[-800:]):
             open("/tmp/iphone.fvbackup", "wb").write(backup.seal(p.stdout, passphrase)); adb("push", "/tmp/iphone.fvbackup", "/data/local/tmp/b"); sh(f"cat /data/local/tmp/b | run-as {APP} sh -c 'cat > files/iphone.fvbackup'")

@@ -73,7 +73,8 @@ class EditActivity : ComponentActivity() {
             Look(app) {
                 Sheet(::finish) {
                     if (sound != null) Voice(app, sound) else Edit(app, source!!, if (!writable) null else { text ->
-                        if (picked) FloatingMicService.putBack(source, text) else setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, text))
+                        if (picked) { if (!FloatingMicService.putBack(source, text)) { copy(text); Toast.makeText(app, "Copied. Paste it over the text.", Toast.LENGTH_LONG).show() } }
+                        else setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, text))
                         finish()
                     })
                 }
