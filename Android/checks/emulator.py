@@ -483,7 +483,10 @@ def services_on():
     press("^Test$"); check("the ElevenLabs key is checked", find("^Account verified", 4) is not None, services.problems); picture("elevenlabs")
     reach("^Look for newer models$"); press("^Look for newer models$"); check("newer models are found", find("^Found 3\\.$", 4) is not None)
     press("^Words as you speak$"); press("^Model for live words$"); check("live models are offered apart from the others", find("^scribe_v4_live$", 2) is not None and find("^scribe_v4_test$", 1) is None); press("^Close$")
-    reach("^Translate and edit with$"); press("^Translate and edit with$"); press("^Custom service$"); reach("^Learn from my corrections$"); scroll(up=True, far=300)
+    reach("^Translate and edit with$"); press("^Translate and edit with$"); press("^Custom service$"); reach("^Learn from my corrections$")
+    for _ in range(4):
+        if find("^Address$", 1) is not None: break
+        scroll(up=True, far=300)
     field = [n for n in boxes()]; picture("text-service")
     if field: enter(field[0], "http://10.0.2.2:8788/v1")
     press("^Choose from its list$"); press("^test-model$"); check("a model is picked from the service's own list", any(a == ("models", "text") for a in services.asked) and find("^test-model$", 3) is not None)
@@ -556,7 +559,17 @@ def keep():
     try: all = plistlib.loads(backup.open_(data, "correct-horse-battery")); ok = all["version"] == 1 and len(all["dictationRecordRows"]) >= 1 and all["dictionaryEntryRows"][0]["term"] == "zyntra" and services.KEY not in str(all)
     except Exception as e: all, ok = repr(e), False
     check("a backup is saved, encrypted and without keys", ok, str(all)[:600]); time.sleep(1)
-    press("^Open one$"); time.sleep(6); press("^FlowVoice-.*\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
+    press("^Open one$"); time.sleep(6); name = "^FlowVoice-.*\\.fvbackup$"; ok = False
+    for way in range(4): # Android 11's own window does not take every tap.
+        node = find(name, 4 if way == 0 else 1)
+        if node is not None:
+            x, y = middle(node); y -= int((0, 70, 0, 70)[way] * density())
+            if way < 2: tap(x, y)
+            else: sh(f"input swipe {x} {y} {x} {y} 120")
+            time.sleep(4)
+        if find(name, 1) is None: break
+        log("  the file is still to be picked, way", way)
+    picture("backup-picked"); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
     for _ in range(4): scroll(up=True)
     check("it opens again and adds nothing twice", ok and find("^Added 0\\.", 5) is not None, [w for w in words() if len(w) > 30][:3]); picture("backup-done"); back()
 
