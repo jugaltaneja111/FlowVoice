@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: run.sh <output folder> <iPhone|iPad> <test name>
 # testTinyASR also needs SAMPLES, a folder of .wav recordings for the app to read.
+# testDictationArrives "speaks" a sentence made with the Mac's own voice; BOXES names the text boxes to try.
 # One test for each simulator: it becomes very slow after a while of recording.
 set -uo pipefail
 kind="${2:-iPad}"
@@ -21,8 +22,10 @@ xcodegen generate --spec project.yml
 (cd "${root}" && xcodegen generate)
 xcodebuild build-for-testing -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -quiet CODE_SIGN_IDENTITY=- &
 one=$!
+flags=()
+[ "${test}" = testDictationArrives ] && flags=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) MICCHECK')
 xcodebuild build -project "${root}/FlowVoice.xcodeproj" -scheme FlowVoice -configuration Release -destination "id=${device}" -derivedDataPath flow -quiet \
-  CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES -skipMacroValidation -skipPackagePluginValidation || exit 1
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES -skipMacroValidation -skipPackagePluginValidation ${flags[@]+"${flags[@]}"} || exit 1
 wait "${one}" || exit 1
 flow="$(find flow/Build/Products -name FlowVoice.app -type d | head -n 1)"
 codesign -d --entitlements - "${flow}/PlugIns/FlowVoiceKeyboard.appex" 2>&1 | tail -5
@@ -44,6 +47,11 @@ xcrun simctl boot "${device}"; xcrun simctl bootstatus "${device}" -b > /dev/nul
 xcrun simctl ui "${device}" appearance dark
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 group="$(xcrun simctl get_app_container "${device}" "${app}" group.com.jugaltaneja.flowvoice)"
+if [ "${test}" = testDictationArrives ]; then
+  say -o "${out}/spoken.wav" --file-format=WAVE --data-format=LEI16@16000 "Please send the invoice to the office tomorrow morning."
+  python3 -I -c 'import sys,wave; w=wave.open(sys.argv[1]); open(sys.argv[2],"wb").write(w.readframes(w.getnframes())); print("Spoken:", w.getnframes()/w.getframerate(), "s")' "${out}/spoken.wav" "${group}/mic-check.pcm"
+fi
+export TEST_RUNNER_FLOW_BOXES="${BOXES:-plain view refocus renew web}"
 export TEST_RUNNER_FLOW_GROUP="${group}" TEST_RUNNER_FLOW_SAMPLES="${SAMPLES:-}"
 # What iOS would count against the app and the keyboard.
 (while sleep 1; do for p in $(pgrep -f "FlowVoice(Keyboard)?.app(ex)?/FlowVoice"); do
@@ -52,11 +60,11 @@ watch=$!
 xcodebuild test-without-building -only-testing:"MicCheckTests/MicTests/${test}" -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -resultBundlePath "${out}/result.xcresult" > "${out}/test.log" 2>&1
 status=$?
 kill "${watch}"; echo "Most memory:"; for name in FlowVoice FlowVoiceKeyboard; do grep "^${name} " "${out}/memory.txt" | sort -t: -k2 -h | uniq | tail -2; done
-grep -E "MIC [0-9bst]|MIC alert|error:|passed|failed" "${out}/test.log"
+grep -E "MIC [0-9bdst]|MIC alert|error:|passed|failed" "${out}/test.log"
 xcrun xcresulttool export attachments --path "${out}/result.xcresult" --output-path "${out}/pictures"
 sqlite3 "${db}" "select service,client,client_type,auth_value from access where client like '%flowvoice%'"
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1
-xcrun simctl spawn "${device}" log show --last 20m --style compact --predicate 'subsystem == "com.jugaltaneja.flowvoice"' | tee "${out}/return.log" | cut -c1-200
+xcrun simctl spawn "${device}" log show --last 40m --style compact --predicate 'subsystem == "com.jugaltaneja.flowvoice"' | tee "${out}/return.log" | cut -c1-260
 cp "${HOME}"/Library/Logs/DiagnosticReports/*FlowVoice* "${out}/" 2>/dev/null && echo "A crash report was written"
 rm -rf "${out}/result.xcresult"
 exit "${status}"

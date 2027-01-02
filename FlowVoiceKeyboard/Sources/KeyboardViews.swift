@@ -895,6 +895,7 @@ final class KeyboardListeningView: UIView {
         }
         cancelButton.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
         doneButton.addTarget(self, action: #selector(doneTapped), for: .touchUpInside)
+        doneButton.accessibilityLabel = "Insert"
 
         statusLabel.font = .systemFont(ofSize: 20, weight: .semibold)
         statusLabel.textAlignment = .center

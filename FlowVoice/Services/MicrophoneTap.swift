@@ -53,6 +53,10 @@ final class MicrophoneTap: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         self.file = file
         currentLevel = 0
+        #if MICCHECK
+        // A simulator hears nothing, so scripts/mic-check leaves a recording to be "spoken". Never in the app that is shipped.
+        if let file, let spoken = AppGroupConstants.containerURL.flatMap({ try? Data(contentsOf: $0.appendingPathComponent("mic-check.pcm")) }) { file.append(spoken) }
+        #endif
     }
 
     private func receive(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter, _ target: AVAudioFormat) {

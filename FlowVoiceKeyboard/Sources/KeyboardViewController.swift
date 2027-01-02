@@ -44,6 +44,13 @@ final class KeyboardViewController: UIInputViewController {
     private var openingSince: Date?
     private var isVisible = false
     private var ticks = 0
+    // TRIAL
+    private static var made = 0
+    private static let alive = NSHashTable<KeyboardViewController>.weakObjects()
+    private lazy var number: Int = { Self.made += 1; return Self.made }()
+    private func trial(_ what: String) {
+        log.notice("TRIAL \(what, privacy: .public) #\(self.number) of \(Self.alive.allObjects.count) alive pid \(ProcessInfo.processInfo.processIdentifier) visible \(self.isVisible) window \(self.viewIfLoaded?.window != nil) hasText \(self.textDocumentProxy.hasText) before \(self.textDocumentProxy.documentContextBeforeInput?.count ?? -1) doc \(self.textDocumentProxy.documentIdentifier.uuidString.prefix(4), privacy: .public)")
+    }
     private var lastTheme: KeyboardTheme?
     private var confirmingTheme = false
 
@@ -66,6 +73,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        Self.alive.add(self); trial("load")
         store.markKeyboardSeen()
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
@@ -124,6 +132,7 @@ final class KeyboardViewController: UIInputViewController {
         store.saveKeyboardFullAccess(hasFullAccess)
         settings = settingsStore.load()
         isVisible = true
+        trial("willAppear")
         KeyboardHost.register()
         if !usingDirectCapture { snapshot = store.loadSnapshot() }
         useWords()
@@ -135,6 +144,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        trial("didAppear")
         refreshAppearance()
         idleView.refreshFromDocument()
         refreshUI()
@@ -183,6 +193,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isVisible = false
+        trial("willDisappear")
         // The app did open, or the person left. Do not start recording here later.
         if isOpeningApp { AppOpening.end() }
         isOpeningApp = false
@@ -191,6 +202,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     deinit {
+        log.notice("TRIAL deinit")
         pollTimer?.invalidate()
         pathMonitor.cancel()
     }
@@ -807,12 +819,15 @@ final class KeyboardViewController: UIInputViewController {
             lastInsertedSession: persisted,
             documentContextBeforeInput: textDocumentProxy.documentContextBeforeInput
         )
+        if snapshot.phase == .completed { trial("completed should \(decision.shouldInsert) did \(didInsertFinalResult) session \(snapshot.sessionID.uuidString.prefix(4)) last \(persisted?.uuidString.prefix(4) ?? "-")") }
         guard decision.shouldInsert, !didInsertFinalResult else { return }
         didInsertFinalResult = true
         lastInsertedSession = decision.sessionID
         store.saveLastInsertedSession(decision.sessionID)
         let selected = textDocumentProxy.selectedText.flatMap { $0.isEmpty ? nil : $0 }
+        trial("insert session \(decision.sessionID.uuidString.prefix(4))")
         textDocumentProxy.insertText(decision.text)
+        for wait in [0.0, 0.1, 0.5, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.trial("after \(wait)") } }
         startWatching(decision.text)
         store.saveLastInsertedText(KeyboardHistoryInbox.enabled ? snapshot.finalText.trimmingCharacters(in: .whitespacesAndNewlines) : "")
         var next = snapshot

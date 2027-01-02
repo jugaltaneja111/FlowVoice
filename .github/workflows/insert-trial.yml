@@ -1,0 +1,43 @@
+name: Insert trial
+on:
+  push:
+    branches: [claude/ios-insert-numpad]
+permissions:
+  contents: read
+concurrency:
+  group: insert-trial
+  cancel-in-progress: true
+jobs:
+  mic:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {device: iPhone, test: testDictationArrives, boxes: "plain refocus"}
+          - {device: iPhone, test: testDictationArrives, boxes: "renew web"}
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: What is on this runner
+        run: ls -d /Applications/Xcode*; xcrun simctl list runtimes
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
+      - name: Dictate
+        env:
+          BOXES: ${{ matrix.boxes }}
+        run: bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mic-${{ strategy.job-index }}
+          path: pictures

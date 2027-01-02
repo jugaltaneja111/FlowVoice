@@ -57,6 +57,7 @@ final class MicTests: XCTestCase {
             let field = host.descendants(matching: .any)["field"].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 20))
             sleep(3)
+            if host.keyboards.count == 0, !menu.exists { field.tap(); sleep(2) }
             if !menu.exists {
                 let next = host.buttons["Next keyboard"].firstMatch
                 if next.exists { next.tap() }
@@ -65,6 +66,66 @@ final class MicTests: XCTestCase {
             print("MIC 0: attempt \(attempt) FlowVoice=\(menu.exists)")
         }
         return menu
+    }
+
+    /// Dictates through the app into several kinds of text box, and expects each dictation to be typed once.
+    /// run.sh leaves a recording that the app takes for speech. TinyASR reads it.
+    func testDictationArrives() {
+        continueAfterFailure = true
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        let flow = XCUIApplication(bundleIdentifier: "com.jugaltaneja.flowvoice")
+        allowFullAccess(XCUIApplication(bundleIdentifier: "com.apple.springboard"))
+        useTinyASR(flow)
+        let boxes = (ProcessInfo.processInfo.environment["FLOW_BOXES"] ?? "plain view refocus renew web").split(separator: " ").map(String.init)
+        for box in boxes {
+            // Each box starts with a FlowVoice that is closed, so the first dictation opens it.
+            flow.terminate()
+            host.terminate()
+            sleep(10)
+            host.launchArguments = ["-box", box]
+            XCTAssertTrue(showKeyboard(host).exists, "\(box): no FlowVoice keyboard")
+            let mic = host.buttons.matching(NSPredicate(format: "label == 'Dictate' AND identifier != 'dictation'")).firstMatch
+            func words() -> Int { host.staticTexts["typed"].label.lowercased().components(separatedBy: "invoice").count - 1 }
+            // The second dictation stays in the host. During the third, the person leaves while it is transcribed.
+            for round in 1...3 {
+                guard mic.waitForExistence(timeout: 10) else { XCTFail("\(box) \(round): no microphone"); picture("d \(box) \(round) no mic"); break }
+                mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                if round == 1 { _ = flow.wait(for: .runningForeground, timeout: 20); sleep(2) }
+                let insert = host.buttons["Insert"].firstMatch
+                var ready = false
+                for _ in 0..<40 where !ready { ready = insert.exists && insert.isHittable; if !ready { Thread.sleep(forTimeInterval: 0.5) } }
+                picture("d \(box) \(round) listening")
+                guard ready else { XCTFail("\(box) \(round): not listening"); host.activate(); break }
+                sleep(2)
+                insert.tap()
+                if round == 3 { XCUIDevice.shared.press(.home); sleep(8); host.activate() }
+                for _ in 0..<40 where words() < round { Thread.sleep(forTimeInterval: 0.5) }
+                sleep(2)
+                picture("d \(box) \(round) typed")
+                print("MIC dictation: \(box) round \(round) typed \(words()) times, text: \(host.staticTexts["typed"].label)")
+                XCTAssertEqual(words(), round, "\(box), dictation \(round)")
+            }
+        }
+    }
+
+    /// Downloads TinyASR in Settings, which also turns it on.
+    private func useTinyASR(_ flow: XCUIApplication) {
+        func row(_ text: String) -> XCUIElement { flow.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch }
+        func reach(_ text: String) {
+            _ = row(text).waitForExistence(timeout: 5)
+            for _ in 0..<6 where !(row(text).exists && row(text).isHittable) { flow.swipeUp(velocity: .slow); sleep(1) }
+        }
+        flow.launch()
+        _ = flow.buttons["Settings"].firstMatch.waitForExistence(timeout: 30)
+        flow.buttons["Settings"].firstMatch.tap()
+        sleep(2)
+        for name in ["Transcription", "Download TinyASR"] {
+            reach(name)
+            guard row(name).exists else { return XCTFail("No \(name)\n\(flow.debugDescription)") }
+            row(name).tap()
+            sleep(2)
+        }
+        XCTAssertTrue(flow.switches["Use TinyASR"].firstMatch.waitForExistence(timeout: 300), "TinyASR did not get ready")
     }
 
     /// The switch in the app, then a dictation that must not open the app.
