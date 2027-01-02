@@ -2,14 +2,26 @@
 
 Exit the old version from the tray and install over it. No account is needed. Google sign-in is optional. It lets you turn on encrypted sync in Settings, Account. Without sync, history and notes stay on this PC.
 
-Local speech models detect the language when the language code is blank. A fixed code such as hi makes Nemotron fail on English. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
+TinyASR listens only for the languages switched on under Models → Languages. The other local models detect the language when the language code is blank. A fixed code such as hi makes Nemotron fail on English. Clear a previously saved code in Settings → Speech for unrestricted detection. One-word recordings can be misidentified.
 
 ## First offline run
 
-1. Open Models and download Nemotron for Hindi, English and mixed speech. It often writes English words in Hindi script. Hinglish writes everything in English letters and is slower. Parakeet covers English and European languages. Whisper Small is no longer offered but keeps working if you already have it. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
+1. Open Models → Languages and download the languages you speak. TinyASR reads them, and dictation uses it at once if nothing else is set up. Nemotron is a larger alternative for Hindi, English and mixed speech. It often writes English words in Hindi script. Hinglish writes everything in English letters and is slower. Parakeet covers English and European languages. Whisper Small is no longer offered but keeps working if you already have it. Download Qwen separately for rewriting or translation. Wait for verification and choose Test locally. A speech test uses synthetic silence to check loading, not accuracy.
 2. Open Settings → Speech. Pick an installed engine and an optional second local engine. Turn on Offline only and choose Local or Qwen. Save. With ElevenLabs selected as primary, audio goes to ElevenLabs before any fallback. With local speech and cloud cleanup selected, text can leave the PC. Offline only blocks both.
 3. Disconnect, try a short dictation in Notepad and inspect the original in History. Test hold, toggle, Scratchpad, mixed Hindi and English, then switch appearance. Try the same phrase after a few minutes to compare cold and warm response.
 4. To translate, install Qwen and choose a target in Speech settings, or open a history entry and select a target for that rewrite. Verbatim skips rewriting. Long text is rewritten in parts that end at a sentence. Check names and numbers before using any generated text. Meetings use the same service only for their summary. Parakeet processes long audio in blocks of up to 25 seconds, cut at the quietest point.
+
+## Languages
+
+TinyASR is one small engine with a separate model for each language or group of related ones. Models → Languages lists 73 languages in 37 downloads of about 30 to 40 MB. Languages of Windows, the keyboards and the country come first.
+
+- A download can hold several languages, such as Hindi, Marathi and Urdu. It is downloaded once, and each language in it has its own switch.
+- FlowVoice listens only for the languages that are on. With more than one, a language detector picks for each phrase, so the language can change after a pause. Fewer languages mean fewer mix-ups. A phrase that could be either is read as Hindi when Hindi is on, because that model also writes English words.
+- Hindi and Marathi can be written with English words in English letters, or all in their own script. Serbian, Uzbek, Chinese, Japanese, Norwegian, Arabic and Kurdish have choices too.
+- Dictionary spellings are given to TinyASR as hints. Nothing leaves the PC.
+- Removing a download removes all the languages in it. Downloads are checked when they arrive and again when they are loaded. They do not sync, because each device keeps its own files.
+
+The list is in `Speech/Languages.cs`. To add a language or a newer file, add its line there with both sizes and checksums, then run the *languages* job of the Windows workflow, which downloads, loads and removes every one of them.
 
 ## Meeting notes
 
@@ -57,9 +69,15 @@ These choices stay on this PC. FlowVoice follows Esc only while you dictate, and
 
 ## Correcting yourself, and saying "press enter"
 
-Settings → Speech → Tidy my self-corrections is on at first. "Thursday, no, Wednesday" becomes "Wednesday", and "कल, नहीं, परसों आना" becomes "परसों आना". Rules on this PC change the text only when a day, date, number, code or name clearly stands in for the one before it in the same sentence, or when a sentence starts again after words such as "no wait". Everything else stays as you said it. OpenAI, Groq, a custom service or Qwen can also settle less plain ones. "Scratch that", said on its own, removes the sentence before it. Verbatim and meeting notes are never changed, and History keeps the original.
+Settings → Speech → Tidy my self-corrections is on at first. "Thursday, no, Wednesday" becomes "Wednesday", and "कल, नहीं, परसों आना" becomes "परसों आना". Rules on this PC change the text only when a day, date, number, code or name clearly stands in for the one before it in the same sentence, or when a sentence starts again after words such as "no wait". Everything else stays as you said it. OpenAI, Groq, a custom service or Qwen can also settle less plain ones. "Scratch that", said on its own within a dictation, removes the sentence before it. Verbatim and meeting notes are never changed, and History keeps the original.
+
+"Scratch that" as a whole dictation takes back the one before it, in the same field and within a minute of it. FlowVoice first selects the text right before the cursor and compares it with what it typed. Only an exact match is deleted, so if you have typed something after it, clicked elsewhere or changed it, nothing is removed and the bar says why. Ctrl+Alt+Shift+V types it again, and History keeps it. It does not work in terminals, in Verbatim, or in fields that other apps cannot read. Switch it off in Settings → Speech.
 
 Say "press enter" to send is off at first. When a dictation ends with "press enter", "enter dabao" or "प्रेस एंटर", the words are left out and Enter is pressed once. FlowVoice presses it only when it could read the field before, sees your text in it now, and the field still has the focus. It never does so in a terminal, in Verbatim, or in fields that other apps cannot read, such as Google Docs. "Then press enter" is taken as text.
+
+## Paragraphs
+
+Settings → Speech → Split long dictations into paragraphs is on at first. From about 300 characters, a small model on this PC places line breaks where the subject changes. It works with every engine, ElevenLabs included, and changes no words. Text with a spoken "new line", Verbatim and WhatsApp style stay as they are. It also needs "Paste into web editors and terminals", because line breaks cannot be typed safely in many apps.
 
 ## When an AI model reaches its limit
 
@@ -74,7 +92,7 @@ Style lets you pick a writing style for personal messages, work messages and ema
 Fix a misheard word right after FlowVoice inserts it and the word is added to your Dictionary. The floating bar shows what was learned, with Undo. Editing an entry in History or Scratchpad works too. Entries learned this way are marked on the Dictionary page.
 
 - A misheard word that is not a real word, such as nemotrun, is replaced with your spelling from then on.
-- A real word, such as juggle for Jugal, is kept as a spelling hint the first time, because you may mean it next time. Hints help ElevenLabs only. Correct it again and it is replaced too, unless it is an everyday word such as cloud. Add those by hand if you want them.
+- A real word, such as juggle for Jugal, is kept as a spelling hint the first time, because you may mean it next time. Hints help ElevenLabs and TinyASR. Correct it again and it is replaced too, unless it is an everyday word such as cloud. Add those by hand if you want them.
 - Swapping everyday words, changing numbers, grammar changes and rewrites are ignored. So is one common Hindi spelling for another, such as yeh and ye.
 - Change a learned word back and the entry is removed.
 
@@ -82,7 +100,7 @@ FlowVoice reads only the field it inserted into, on this PC, for up to a minute 
 
 ## Dictionary hints
 
-Correct spellings from the Dictionary page are sent to ElevenLabs as hints. ElevenLabs adds 20% to its transcription price when hints are used. Switch this off in Settings → Speech. Local models do not use hints, but dictionary corrections still apply to their text.
+Correct spellings from the Dictionary page are sent to ElevenLabs as hints. ElevenLabs adds 20% to its transcription price when hints are used. Switch this off in Settings → Speech. TinyASR always gets the same spellings, on this PC. The other local models do not use hints, but dictionary corrections still apply to their text.
 
 ## Google Calendar sign-in
 
@@ -95,7 +113,8 @@ The Google client ID and client secret are built into the app and can be read fr
 | `App` | Start-up, storage, shortcuts, the floating bar and the look |
 | `Pages` | One file for each page of the window |
 | `Meetings` | Recording, speakers, notes, calendar and call detection |
-| `Speech` | Speech engines and models |
+| `Speech` | Speech engines, models and the list of languages |
+| `Tiny` | FlowVoice's addition to TinyASR. The library and its helper files are built into it by `GetTinyAsr.ps1` |
 | `Text` | Cleanup, voice edits, spelling and Hindi in English letters |
 | `Typing` | Putting text into other apps. Run the browser checks after any change |
 | `Sync` | Account and sync |
@@ -108,12 +127,13 @@ Files used when building, such as `Setup.iss`, stay in this folder.
 
 Files stay under %LOCALAPPDATA%\FlowVoice\Models until removed. The installer contains the Windows runtimes. Downloads use pinned Hugging Face revisions and SHA-256 checks. The worker rechecks each file before loading. Closing the app or three idle minutes releases loaded models. The Qwen Vulkan switch is optional and retries on CPU. Startup, explicit downloads, authentication and connection tests are separate from offline audio and text processing.
 
+- [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), Apache 2.0. The library is built from [its source](https://github.com/dkaraush/tinyasr) at a fixed commit, and comes with the app together with [Silero VAD](https://github.com/snakers4/silero-vad) (MIT), the language detector and the paragraph model.
 - [NVIDIA Nemotron 3.5 ASR 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b), [sherpa-onnx INT8 conversion](https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11), [OpenMDW 1.1](https://openmdw.ai/license/1-1/).
 - [Whisper Hindi2Hinglish Apex](https://huggingface.co/Oriserve/Whisper-Hindi2Hinglish-Apex), [Q5 conversion](https://huggingface.co/Marquestra/Whisper-Hindi2Hinglish-Apex-GGML), Apache 2.0, via Whisper.net.
 - [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), [sherpa-onnx INT8 conversion](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - [Qwen 3.5 4B](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF) Q4_K_M via LLamaSharp.
 
-On Windows 11 x64 with the .NET 10 SDK, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
+On Windows 11 x64 with the .NET 10 SDK, Git, [Rust](https://rustup.rs) and the Visual Studio C++ build tools, extract the repository and run Windows\Build.cmd. It publishes a self-contained folder under %LOCALAPPDATA%\FlowVoicePreview, runs local checks and launches the unsigned app. Keep the app folder together. Quit via the tray before rebuilding.
 
 Test on a non-sensitive Notepad document first. Hold Ctrl+Shift+D while speaking, then release any part of the shortcut to finish. Settings → Shortcuts also offers press-to-toggle. The floating mic stays click-to-toggle. Automatic insertion requires the same accessible focused edit or document control. Unicode input may fail in some apps. Web editors and multiline text use temporary clipboard paste by default, with restoration for plain text. Disable it in Settings for Unicode typing only. If focus cannot be verified or a rich clipboard must be preserved, use Copy in the floating bar. No Enter key is sent, unless you switch on Say "press enter" to send. A sent input event does not guarantee the editor accepted it. Use the history if input is rejected. Hover just above the taskbar to expand the control. The tray is available if the shortcut is already taken.
 

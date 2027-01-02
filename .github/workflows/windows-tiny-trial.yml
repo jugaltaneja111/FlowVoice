@@ -3,7 +3,7 @@ name: Windows TinyASR trial
 on:
   push:
     branches: [claude/windows-tinyasr]
-    paths: [.github/workflows/windows-tiny-trial.yml, Windows/Trial/**]
+    paths: [.github/workflows/windows-tiny-trial.yml, Windows/**]
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
-      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview -v q
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
       - shell: pwsh
         run: |
           python -m venv $env:RUNNER_TEMP\env; $py="$env:RUNNER_TEMP\env\Scripts\python.exe"; & $py -m pip install --quiet numpy soundfile
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 10.0.x }
-      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview -v q
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
       - shell: powershell
         run: |
           Add-Type -AssemblyName System.Speech

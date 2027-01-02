@@ -6,7 +6,9 @@ $commit='82df8aaa266baacd80f54f80459028dd24e55b31' # the same as scripts/get-tin
 $rust='1.100.1'
 $out=Join-Path $PSScriptRoot 'Tiny'
 $added=Join-Path $out 'paragraphs.rs'
-$mark="$commit $rust $((Get-FileHash $added -Algorithm SHA256).Hash)"
+# Get-FileHash is missing when this runs from PowerShell 7.
+function Hash([string]$path){$file=[IO.File]::OpenRead($path);try{[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($file)).Replace('-','').ToLowerInvariant()}finally{$file.Dispose()}}
+$mark="$commit $rust $(Hash $added)"
 $done=Join-Path $out 'built.txt'
 $files=@{
   'silero_vad.onnx'='f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31'
@@ -39,7 +41,7 @@ Copy-Item "$source\LICENSE" "$out\TinyASR.LICENSE.txt" -Force
 foreach($name in $files.Keys){
   $from=[IO.File]::OpenRead("$source\models\$name.gz");$to=[IO.File]::Create("$out\$name")
   try{$unpack=New-Object IO.Compression.GZipStream($from,[IO.Compression.CompressionMode]::Decompress);$unpack.CopyTo($to);$unpack.Dispose()}finally{$to.Dispose();$from.Dispose()}
-  if((Get-FileHash "$out\$name" -Algorithm SHA256).Hash -ne $files[$name]){Remove-Item "$out\$name";throw "$name is not the expected file"}
+  if((Hash "$out\$name") -ne $files[$name]){Remove-Item "$out\$name";throw "$name is not the expected file"}
 }
 Set-Content $done $mark
 Write-Host "TinyASR built: $((Get-Item "$out\tinyasr.dll").Length) bytes"
