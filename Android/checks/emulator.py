@@ -376,7 +376,7 @@ def browser():
 def afterwards():
     opened("Dictation"); sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); picture("history")
     sh("input swipe 540 1600 540 500 400"); time.sleep(1) # Looking at the screen brings the set-up card back, which pushes the history down.
-    check("dictations are in the history", any(re.search(r"· \d+ words", n.get("text") or "") for n in screen()))
+    check("dictations are in the history", reach(r"· \d+ words", 4) is not None) # Long dictations in "Your words" push it further down.
     press("^Words$"); picture("dictionary")
     sh("cmd uimode night yes"); time.sleep(2); press("^Settings$"); picture("settings-dark"); sh("cmd uimode night no")
     log(sh(f"dumpsys meminfo {APP} | grep -E 'TOTAL PSS|TOTAL:' ; dumpsys meminfo {APP}:speech | grep -E 'TOTAL PSS|TOTAL:'"))
@@ -604,7 +604,9 @@ def select(text="the meeting are tomorrow"):
 def alone():
     """Styles without a text service, on a phone where nothing is set up yet."""
     log(adb("install", "-r", "-g", f"{apks}/app-release.apk", wait=180).strip()[-60:])
-    sh("input keyevent HOME"); sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT 'Can you send the report tomorrow?' " + APP); time.sleep(4)
+    for _ in range(4): # A new emulator may put its home screen over the window.
+        sh("input keyevent HOME"); sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT 'Can you send the report tomorrow?' " + APP); time.sleep(4)
+        if find("^Professional$", 2) is not None: break
     press("^Professional$"); said = find("^No change\\. Without a text service", 4) is not None; picture("edit-alone")
     press("^Email$"); check("without a text service a style says what it can do", said and find("^Hello,", 4) is not None and find("^Email · capitals", 2) is not None); press("^Close$")
 
