@@ -126,8 +126,18 @@ class Library(private val context: Context, name: String = "library.db") : SQLit
 
     suspend fun save(item: Dictation) = edit(Kind.History) { write(item) }
     suspend fun delete(id: String) = edit(Kind.History) { recording(id).delete(); remove(Kind.History, id) }
+    suspend fun deleteOlder(than: Long) = edit(Kind.History) { writableDatabase.delete("dictation", "created<? AND problem IS NULL", arrayOf(than.toString())) }
+    /** How many that would be. A dictation that still waits to be written is never among them. */
+    suspend fun older(than: Long): Int = withContext(Dispatchers.IO) { readableDatabase.query("dictation", arrayOf("id"), "created<? AND problem IS NULL", arrayOf(than.toString()), null, null, null).use { it.count } }
     suspend fun deleteAll() = edit(Kind.History) { recordings.deleteRecursively(); writableDatabase.delete("dictation", null, null) }
     suspend fun save(entry: DictionaryEntry) = edit(Kind.Words) { write(entry) }
+    suspend fun changeWords(work: (List<DictionaryEntry>) -> List<DictionaryEntry>) = edit(Kind.Words) {
+        val old = allWords()
+        val new = work(old)
+        new.filter { it !in old }.forEach(::write)
+        val kept = new.map { it.id }.toSet()
+        old.filter { it.id !in kept }.forEach { remove(Kind.Words, it.id) }
+    }
     suspend fun deleteWord(id: String) = edit(Kind.Words) { remove(Kind.Words, id) }
     suspend fun save(snippet: Snippet) = edit(Kind.Snippets) { write(snippet) }
     suspend fun deleteSnippet(id: String) = edit(Kind.Snippets) { remove(Kind.Snippets, id) }
@@ -163,6 +173,17 @@ class Library(private val context: Context, name: String = "library.db") : SQLit
     suspend fun tidySounds() = withContext(Dispatchers.IO) {
         val used = allMeetings().mapNotNull { it.audio }.toSet()
         sounds.listFiles()?.filter { it.name !in used && it.lastModified() < System.currentTimeMillis() - 86_400_000 }?.forEach { it.delete() }
+    }
+
+    /** What recordings take up, and those that belong to nothing any more, for example after the app was stopped in the middle. */
+    class Storage(val meetings: Long, val dictations: Long, val loose: List<File>)
+    suspend fun storage(): Storage = withContext(Dispatchers.IO) {
+        val meetings = sounds.listFiles().orEmpty().toList()
+        val waiting = recordings.listFiles().orEmpty().toList()
+        val used = allMeetings().mapNotNull { it.audio }.toSet()
+        val kept = allHistory().filter { it.problem != null }.map { "${it.id}.pcm" }.toSet()
+        val old = System.currentTimeMillis() - 60_000
+        Storage(meetings.sumOf { it.length() }, waiting.sumOf { it.length() }, (meetings.filter { it.name !in used } + waiting.filter { it.name !in kept }).filter { it.lastModified() < old }.sortedByDescending { it.lastModified() })
     }
 
     private companion object { val MEETING = arrayOf("id", "created", "title", "seconds", "state", "problem", "audio", "done", "named") }

@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
 /** What a notification asked the app to show. */
 sealed interface Opening {
     data class Meeting(val id: String) : Opening
-    /** Starts recording at once only when the person pressed FlowVoice's own reminder. */
-    data class Record(val title: String, val start: Boolean) : Opening
+    /** Starts recording at once only when the person pressed FlowVoice's own reminder or shortcut. */
+    data class Record(val title: String?, val start: Boolean) : Opening
+    data object Settings : Opening
+    /** From FlowVoice's own shortcut, tile or widget: starts at once. */
+    data object Dictate : Opening
+    data object Note : Opening
 }

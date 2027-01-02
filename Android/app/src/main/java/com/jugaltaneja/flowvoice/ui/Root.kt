@@ -11,11 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -56,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.Opening
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.speech.ModelState
@@ -68,12 +73,25 @@ private enum class Page(val title: String, val icon: ImageVector) {
     Words("Words", Icons.AutoMirrored.Outlined.MenuBook), Settings("Settings", Icons.Outlined.Settings)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Root(app: FlowVoice) = Look {
+fun Root(app: FlowVoice) = Look(app) {
     var page by rememberSaveable { mutableStateOf(Page.Dictation) }
     val opening by app.opening.collectAsStateWithLifecycle()
-    LaunchedEffect(opening) { if (opening != null) page = Page.Meetings }
+    LaunchedEffect(opening) {
+        when (opening) {
+            null -> Unit
+            is Opening.Meeting, is Opening.Record -> page = Page.Meetings
+            Opening.Settings -> { page = Page.Settings; app.opening.value = null }
+            Opening.Dictate -> page = Page.Dictation
+            Opening.Note -> page = Page.Notes
+        }
+    }
     LaunchedEffect(Unit) { app.opened() }
+    // Someone who closes the keyboard has finished typing. A field that stays chosen would open it again at the next visit.
+    val keyboard = WindowInsets.isImeVisible
+    val focus = LocalFocusManager.current
+    LaunchedEffect(keyboard) { if (!keyboard) focus.clearFocus() }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { app.sync.quietly(); delay(60_000) } } }
     // A page keeps its place, such as an open meeting, while another page is looked at.
@@ -146,7 +164,7 @@ private fun TryButton(app: FlowVoice) {
         Text("Try the floating microphone", style = MaterialTheme.typography.titleMedium)
         Text("Tap the box below. When the keyboard opens, a purple microphone appears above it. Tap that, speak, then tap the tick.")
         OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth(), placeholder = { Text("Tap here") }, minLines = 2, maxLines = 6)
-        Note("It works the same way in WhatsApp, Gmail and your other apps. It is hidden while no keyboard is open.")
+        Note("It works the same way in WhatsApp, Gmail and your other apps. Hold it to change the writing style or edit selected text. It is hidden while no keyboard is open.")
         Button({ app.settings.change { it.copy(buttonTried = true) }; show = false }) { Text("Done") }
     }
 }
@@ -185,8 +203,8 @@ fun ButtonPermission(app: FlowVoice, close: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("To type into your other apps, FlowVoice needs Android's accessibility permission. Android describes it as full control of the screen, so here is all that FlowVoice does with it:")
-                Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words")
-                Text("FlowVoice does not save or send anything from your screen. You can turn this off at any time in the same place.")
+                Text("•  sees when a keyboard is open, to show the button\n•  checks that you are not in a password field, and never types there\n•  reads the text just before the cursor, to get the spacing right\n•  types your words\n•  reads the text you selected, when you hold the button and choose to edit it\n•  only if you turn on “Learn from my corrections”: looks at what you dictated for up to a minute, to see whether you correct a word")
+                Text("FlowVoice does not keep your screen or send it anywhere. Selected text goes to a text service only when you ask for an edit that needs one. You can turn this off at any time in the same place.")
                 Note("In the next screen, tap FlowVoice button (on some phones it is under Installed apps or Downloaded apps) and switch it on. Leave Shortcut off: that is Android's own icon, and it only turns FlowVoice off and on.")
                 Note("If Android says it is a restricted setting: open App info below, tap ⋮ at the top right, tap Allow restricted settings, then come back here.")
             }

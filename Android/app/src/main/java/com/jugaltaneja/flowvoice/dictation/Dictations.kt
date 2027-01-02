@@ -12,8 +12,10 @@ import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.speech.ElevenLabs
+import com.jugaltaneja.flowvoice.speech.LiveWords
 import com.jugaltaneja.flowvoice.speech.OfflineSpeech
 import com.jugaltaneja.flowvoice.speech.Problem
+import com.jugaltaneja.flowvoice.speech.Quiet
 import com.jugaltaneja.flowvoice.speech.Wav
 import com.jugaltaneja.flowvoice.text.Writing
 import kotlinx.coroutines.CancellationException
@@ -44,12 +46,17 @@ class Dictations(private val app: FlowVoice) {
     private val loud = MutableStateFlow(0f)
     val state: StateFlow<DictationState> = now
     val level: StateFlow<Float> = loud
+    /** What ElevenLabs has understood so far, while the person is still speaking. */
+    private val coming = MutableStateFlow("")
+    val words: StateFlow<String> = coming
 
     private var microphone: Microphone? = null
     private var live: OfflineSpeech.Live? = null
+    private var online: LiveWords? = null
     private var work: Job? = null
     private var onEnd: (Outcome) -> Unit = {}
     private var history = true
+    private var raw = false
     private val sounds by lazy { app.getSystemService(AudioManager::class.java) }
     // Pauses music and podcasts, which carry on afterwards.
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
@@ -58,9 +65,10 @@ class Dictations(private val app: FlowVoice) {
 
     /** What stops a dictation from starting, or null. */
     fun missing(): String? {
-        val settings = app.settings.value
+        val settings = app.rules()
         return when {
             app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> "Open FlowVoice and allow the microphone"
+            settings.engine == null && settings.privacy && app.settings.value.engine != null -> "Privacy Mode is on. Open FlowVoice and download an offline speech engine"
             settings.engine == null -> "Open FlowVoice and choose a speech engine"
             settings.engine == Engine.ElevenLabs && app.secrets.get(Secrets.Name.ElevenLabs).isEmpty() && backup(settings) == null -> "Open FlowVoice and enter your ElevenLabs key"
             settings.engine != Engine.ElevenLabs && !app.models.isReady(settings.engine) -> "${settings.engine.title} is not downloaded yet. Open FlowVoice"
@@ -68,18 +76,28 @@ class Dictations(private val app: FlowVoice) {
         }
     }
 
-    /** With `keeps`, the dictation joins the history when the person keeps one. A quick note is saved as a note instead. */
-    fun start(keeps: Boolean = true, end: (Outcome) -> Unit) {
+    /**
+     * With `keeps`, the dictation joins the history when the person keeps one. A quick note is saved as a note instead.
+     * With `exact`, the words come back as they were heard, and a recording that fails is not kept: for a spoken instruction.
+     */
+    fun start(keeps: Boolean = true, exact: Boolean = false, end: (Outcome) -> Unit) {
         if (now.value != DictationState.Idle) return
         if (app.recorder.busy) { end(Outcome.Failed("A meeting is being recorded. Stop it first")); return }
         missing()?.let { end(Outcome.Failed(it)); return }
-        val settings = app.settings.value
+        val settings = app.rules()
         val mine: Microphone
+        coming.value = ""
         try {
-            if (settings.engine != null && settings.engine != Engine.ElevenLabs) live = app.offline.start(settings.engine, settings.language, terms())
+            // A whispered recording is made louder as a whole, so nothing is recognised before it ends.
+            if (!settings.quiet) {
+                val key = app.secrets.get(Secrets.Name.ElevenLabs)
+                if (settings.engine != null && settings.engine != Engine.ElevenLabs) live = app.offline.start(settings.engine, settings.language, terms())
+                else if (settings.liveWords && key.isNotEmpty()) online = LiveWords(key, settings, app.library.dictionary.value) { coming.value = it }
+            }
             val listener = live
+            val words = online
             mine = Microphone(
-                onSound = { listener?.feed(it) },
+                onSound = { listener?.feed(it); words?.feed(it) },
                 onLevel = { loud.value = it },
                 onSilence = { kind -> app.scope.launch { (now.value as? DictationState.Listening)?.let { now.value = it.copy(silence = kind) } } },
                 onLimit = { app.scope.launch { finish() } },
@@ -90,12 +108,13 @@ class Dictations(private val app: FlowVoice) {
         microphone = mine
         onEnd = end
         history = keeps
+        raw = exact
         now.value = DictationState.Listening(SystemClock.elapsedRealtime())
     }
 
     fun cancel() {
         when (now.value) {
-            is DictationState.Listening -> { microphone?.stop(); live?.cancel(); drop(); end(Outcome.Cancelled) }
+            is DictationState.Listening -> { microphone?.stop(); live?.cancel(); online?.cancel(); drop(); end(Outcome.Cancelled) }
             DictationState.Working -> work?.cancel()
             DictationState.Idle -> Unit
         }
@@ -107,31 +126,34 @@ class Dictations(private val app: FlowVoice) {
         loud.value = 0f
         val recorder = microphone
         val listener = live
+        val words = online
         microphone = null
         live = null
+        online = null
         work = app.scope.launch {
             val outcome = try {
                 val pcm = withContext(Dispatchers.IO) { recorder?.stop() ?: ByteArray(0) }
                 sounds.abandonAudioFocusRequest(focus)
                 when {
-                    listening.silence == Microphone.Silence.Blocked -> { listener?.cancel(); Outcome.Failed("Android gave the microphone to another app. Try again") }
-                    listening.silence == Microphone.Silence.NoSound -> { listener?.cancel(); Outcome.Failed("The microphone sent no sound") }
-                    Wav.seconds(pcm) < .4 -> { listener?.cancel(); Outcome.Failed("That was too short") }
-                    else -> transcribe(pcm, listener)
+                    listening.silence == Microphone.Silence.Blocked -> { listener?.cancel(); words?.cancel(); Outcome.Failed("Android gave the microphone to another app. Try again") }
+                    listening.silence == Microphone.Silence.NoSound -> { listener?.cancel(); words?.cancel(); Outcome.Failed("The microphone sent no sound") }
+                    Wav.seconds(pcm) < .4 -> { listener?.cancel(); words?.cancel(); Outcome.Failed("That was too short") }
+                    else -> transcribe(pcm, listener, words)
                 }
-            } catch (e: CancellationException) { Outcome.Cancelled }
+            } catch (e: CancellationException) { words?.cancel(); Outcome.Cancelled }
             end(outcome)
         }
     }
 
-    private suspend fun transcribe(pcm: ByteArray, listener: OfflineSpeech.Live?): Outcome {
+    private suspend fun transcribe(pcm: ByteArray, listener: OfflineSpeech.Live?, words: LiveWords?): Outcome {
         val item = Dictation(seconds = Wav.seconds(pcm), heard = "", text = "", engine = "")
         return try {
-            val (done, note) = process(item, pcm, listener)
+            val (done, note) = process(item, pcm, listener, words, raw)
             if (done.text.isBlank() && !Writing.isFormatting(done.text)) return Outcome.Failed("No speech heard")
             if (history && app.settings.value.saveHistory && !Writing.isFormatting(done.text)) app.library.save(done)
             Outcome.Text(done.text, note, done)
         } catch (e: Problem) {
+            if (raw) return Outcome.Failed(e.message!!)
             keep(item, pcm, e.message!!)
             Outcome.Failed("${e.message}. The recording is kept in FlowVoice")
         }
@@ -150,7 +172,7 @@ class Dictations(private val app: FlowVoice) {
         return try {
             val file = app.library.recording(item.id)
             val pcm = withContext(Dispatchers.IO) { if (file.exists()) file.readBytes() else null } ?: return "The recording is no longer there"
-            val (done, _) = process(item, pcm, null)
+            val (done, _) = process(item, pcm)
             if (done.text.isBlank()) return "No speech heard"
             app.library.save(done.copy(problem = null))
             withContext(Dispatchers.IO) { file.delete() }
@@ -158,15 +180,36 @@ class Dictations(private val app: FlowVoice) {
         } catch (e: Problem) { e.message } finally { now.value = DictationState.Idle }
     }
 
-    private suspend fun process(item: Dictation, pcm: ByteArray, listener: OfflineSpeech.Live?): Pair<Dictation, String?> {
-        val settings = app.settings.value
+    /** A recording from another app, as text. It does not join the history. */
+    suspend fun read(pcm: ByteArray): Outcome {
+        missing()?.let { if (app.rules().engine == null) return Outcome.Failed(it) }
+        if (now.value != DictationState.Idle) return Outcome.Failed("Finish the current dictation first")
+        now.value = DictationState.Working
+        return try {
+            val (done, note) = process(Dictation(seconds = Wav.seconds(pcm), heard = "", text = "", engine = ""), pcm)
+            if (done.text.isBlank()) Outcome.Failed("No speech heard") else Outcome.Text(done.text, note, done)
+        } catch (e: Problem) { Outcome.Failed(e.message!!) } finally { now.value = DictationState.Idle }
+    }
+
+    /** Tidies the words of an old dictation again, with the style chosen now. */
+    suspend fun tidy(item: Dictation): String? {
+        val settings = app.rules()
+        val clean = withContext(Dispatchers.Default) { Writing.clean(item.heard, settings, app.words(), app.secrets) }
+        if (clean.text.isBlank() || Writing.isFormatting(clean.text)) return "Nothing was left after tidying, so the text stays as it was"
+        app.library.save(item.copy(text = clean.text, tone = settings.tone.name.replaceFirstChar { it.lowercase() }))
+        return clean.note
+    }
+
+    private suspend fun process(item: Dictation, recorded: ByteArray, listener: OfflineSpeech.Live? = null, words: LiveWords? = null, exact: Boolean = false): Pair<Dictation, String?> {
+        val settings = app.rules()
+        val pcm = if (settings.quiet) withContext(Dispatchers.Default) { Quiet.louder(recorded) } else recorded
         var engine = settings.engine ?: throw Problem("Choose a speech engine in Settings")
         var note: String? = null
         val heard = if (engine == Engine.ElevenLabs) {
             try {
                 val key = app.secrets.get(Secrets.Name.ElevenLabs)
                 if (key.isEmpty()) throw Problem("There is no ElevenLabs key")
-                ElevenLabs.transcribe(pcm, key, settings, app.library.dictionary.value)
+                words?.finish() ?: ElevenLabs.transcribe(pcm, key, settings, app.library.dictionary.value)
             } catch (e: Problem) {
                 engine = backup(settings) ?: throw e
                 note = "${e.message}, so ${engine.title} was used"
@@ -174,6 +217,7 @@ class Dictations(private val app: FlowVoice) {
             }
         } else listener?.finish(pcm) ?: app.offline.transcribe(pcm, engine, settings.language, terms())
         if (heard.isBlank()) return item to note
+        if (exact) return item.copy(heard = heard, text = heard.trim(), engine = engine.title) to note
         val clean = withContext(Dispatchers.Default) { Writing.clean(heard, settings, app.words(), app.secrets) }
         return item.copy(heard = heard, text = clean.text, engine = engine.title, language = settings.language.iphone, tone = settings.tone.name.replaceFirstChar { it.lowercase() }) to (note ?: clean.note)
     }
@@ -181,10 +225,11 @@ class Dictations(private val app: FlowVoice) {
     private fun backup(settings: Settings) = listOf(Engine.Nemotron, Engine.Tiny).firstOrNull { it != settings.engine && app.models.isReady(it) }
     private fun terms() = app.library.dictionary.value.map { it.term }
 
-    private fun drop() { microphone = null; live = null; loud.value = 0f; sounds.abandonAudioFocusRequest(focus) }
+    private fun drop() { microphone = null; live = null; online = null; coming.value = ""; loud.value = 0f; sounds.abandonAudioFocusRequest(focus) }
     private fun end(outcome: Outcome) {
         now.value = DictationState.Idle
         loud.value = 0f
+        coming.value = ""
         val tell = onEnd
         onEnd = {}
         tell(outcome)

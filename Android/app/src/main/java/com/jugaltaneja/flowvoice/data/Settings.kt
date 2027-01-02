@@ -12,12 +12,7 @@ enum class Engine(val title: String) { Tiny("TinyASR"), Nemotron("Nemotron 3.5")
 /** Who tidies a dictation. The rules on this phone are the default; a text service is used only when chosen. */
 enum class Cleanup(val title: String) { Local("On this phone"), OpenAI("OpenAI"), Groq("Groq"), Custom("Custom service") }
 
-enum class SpokenLanguage(val title: String, val code: String) {
-    Auto("Automatic", ""), English("English", "en"), Hindi("Hindi", "hi");
-
-    /** As the iPhone app names languages in shared history and meetings. */
-    val iphone: String get() = if (this == Hindi) "hi-IN" else "en-US"
-}
+enum class Appearance(val title: String) { System("Same as the phone"), Light("Light"), Dark("Dark") }
 
 enum class Region(val title: String, val host: String) {
     Global("Global", "api.elevenlabs.io"),
@@ -39,6 +34,11 @@ data class Settings(
     val groqModel: String = "openai/gpt-oss-120b",
     val region: Region = Region.Global,
     val scribeModel: String = "scribe_v3",
+    /** Sends the sound to ElevenLabs while the person speaks, and shows the words as they come. */
+    val liveWords: Boolean = false,
+    val liveModel: String = "scribe_v3_live",
+    /** Model names ElevenLabs listed for this key. */
+    val foundModels: List<String> = emptyList(),
     /** Sends dictionary words to ElevenLabs as hints. Off by default, as on iPhone, because it costs more. */
     val keyterms: Boolean = false,
     /** Lets ElevenLabs leave out "um" and false starts. */
@@ -52,6 +52,21 @@ data class Settings(
     val customModel: String = "",
     /** Who writes meeting summaries. Local uses rules on this phone. */
     val summaries: Cleanup = Cleanup.Local,
+    /** Who translates, proofreads and edits selected text. Null follows the service chosen for cleanup or summaries. */
+    val edits: Cleanup? = null,
+    /** Keeps every recording and text on this phone, whatever else is chosen. */
+    val privacy: Boolean = false,
+    /** Makes whispered speech louder before it is recognised. */
+    val quiet: Boolean = false,
+    /** Adds a word to the dictionary when the person corrects it after a dictation. */
+    val learn: Boolean = false,
+    /** Styles shown first. */
+    val favourites: Set<WritingMode> = emptySet(),
+    val appearance: Appearance = Appearance.System,
+    /** Words a day, or 0 for no goal. */
+    val dailyGoal: Int = 0,
+    /** Words a minute the person types, for the time saved. */
+    val typingSpeed: Int = 40,
     /** Summaries in English, whatever was spoken. */
     val englishSummaries: Boolean = true,
     /** Asks ElevenLabs who said what in meetings. */
@@ -69,7 +84,9 @@ data class Settings(
     val permissionExplained: Boolean = false,
     /** The floating button has typed something once, or the person closed the card that shows how it works. */
     val buttonTried: Boolean = false,
-)
+) {
+    val styles: List<WritingMode> get() = WritingMode.entries.sortedBy { it !in favourites }
+}
 
 class SettingsStore(context: Context, name: String = "settings") {
     private val file: SharedPreferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -84,6 +101,25 @@ class SettingsStore(context: Context, name: String = "settings") {
         state.value = next
     }
 
+    /** Every choice as it is stored, for a backup. What the person agreed to on this phone is not a choice to carry over, and neither is a list of models. */
+    fun export(): Map<String, Any> = file.all.filterKeys { it !in STAYS }.mapNotNull { (key, value) -> when (value) { is Set<*> -> key to value.map { it.toString() }.sorted(); null -> null; else -> key to value } }.toMap()
+    /** Takes over choices from a backup. Anything of another kind than this version stores is left out. */
+    @Synchronized
+    fun import(values: Map<String, Any>) {
+        // Every key is stored after this, so each value has something to be compared with.
+        write(state.value)
+        val now = file.all
+        file.edit().apply {
+            for ((key, value) in values) if (key !in STAYS) when {
+                value is Boolean && now[key] is Boolean -> putBoolean(key, value)
+                value is Long && now[key] is Int -> putInt(key, value.toInt())
+                value is String && (now[key] is String || key == "edits") -> putString(key, value)
+                value is List<*> && now[key] is Set<*> -> putStringSet(key, value.map { it.toString() }.toSet())
+            }
+        }.commit()
+        state.value = read()
+    }
+
     private inline fun <reified T : Enum<T>> SharedPreferences.choice(key: String, fallback: T): T =
         getString(key, null)?.let { saved -> enumValues<T>().firstOrNull { it.name == saved } } ?: fallback
 
@@ -92,7 +128,7 @@ class SettingsStore(context: Context, name: String = "settings") {
         return with(file) {
             Settings(
                 engine = getString("engine", null)?.let { saved -> Engine.entries.firstOrNull { it.name == saved } },
-                language = choice("language", d.language),
+                language = SpokenLanguage.of(getString("language", null)),
                 englishLetters = getBoolean("englishLetters", d.englishLetters),
                 mode = choice("mode", d.mode),
                 tone = choice("tone", d.tone),
@@ -101,6 +137,17 @@ class SettingsStore(context: Context, name: String = "settings") {
                 groqModel = getString("groqModel", null) ?: d.groqModel,
                 region = choice("region", d.region),
                 scribeModel = getString("scribeModel", null) ?: d.scribeModel,
+                liveWords = getBoolean("liveWords", d.liveWords),
+                liveModel = getString("liveModel", null) ?: d.liveModel,
+                foundModels = getString("foundModels", null)?.split('\n')?.filter { it.isNotEmpty() } ?: d.foundModels,
+                edits = getString("edits", null)?.let { saved -> Cleanup.entries.firstOrNull { it.name == saved } },
+                privacy = getBoolean("privacy", d.privacy),
+                quiet = getBoolean("quiet", d.quiet),
+                learn = getBoolean("learn", d.learn),
+                favourites = getStringSet("favourites", null)?.mapNotNull { saved -> WritingMode.entries.firstOrNull { it.name == saved } }?.toSet() ?: d.favourites,
+                appearance = choice("appearance", d.appearance),
+                dailyGoal = getInt("dailyGoal", d.dailyGoal),
+                typingSpeed = getInt("typingSpeed", d.typingSpeed),
                 keyterms = getBoolean("keyterms", d.keyterms),
                 showButton = getBoolean("showButton", d.showButton),
                 fillers = getBoolean("fillers", d.fillers),
@@ -124,7 +171,7 @@ class SettingsStore(context: Context, name: String = "settings") {
 
     private fun write(s: Settings) = file.edit().apply {
         putString("engine", s.engine?.name)
-        putString("language", s.language.name)
+        putString("language", if (s.language == SpokenLanguage.Auto) "" else s.language.iphone)
         putBoolean("englishLetters", s.englishLetters)
         putString("mode", s.mode.name)
         putString("tone", s.tone.name)
@@ -133,6 +180,17 @@ class SettingsStore(context: Context, name: String = "settings") {
         putString("groqModel", s.groqModel)
         putString("region", s.region.name)
         putString("scribeModel", s.scribeModel)
+        putBoolean("liveWords", s.liveWords)
+        putString("liveModel", s.liveModel)
+        putString("foundModels", s.foundModels.joinToString("\n"))
+        putString("edits", s.edits?.name)
+        putBoolean("privacy", s.privacy)
+        putBoolean("quiet", s.quiet)
+        putBoolean("learn", s.learn)
+        putStringSet("favourites", s.favourites.map { it.name }.toSet())
+        putString("appearance", s.appearance.name)
+        putInt("dailyGoal", s.dailyGoal)
+        putInt("typingSpeed", s.typingSpeed)
         putBoolean("keyterms", s.keyterms)
         putBoolean("showButton", s.showButton)
         putBoolean("fillers", s.fillers)
@@ -151,4 +209,6 @@ class SettingsStore(context: Context, name: String = "settings") {
         putBoolean("permissionExplained", s.permissionExplained)
         putBoolean("buttonTried", s.buttonTried)
     }.apply()
+
+    private companion object { val STAYS = setOf("engine", "foundModels", "permissionExplained", "meetingExplained", "buttonTried", "reminders") }
 }

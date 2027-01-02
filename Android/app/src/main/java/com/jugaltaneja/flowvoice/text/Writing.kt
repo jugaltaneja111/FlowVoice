@@ -113,12 +113,14 @@ object CleanReply {
         return if (reply.isEmpty()) 0.0 else reply.count { it.take(3) in known } / reply.size.toDouble()
     }
 
+    /** The model talks about itself or the task, and the text did not. */
+    fun isRefusal(text: String, reply: String) = talk.containsMatchIn(plain(reply)) && !talk.containsMatchIn(plain(text)) && shared(words(text), words(reply)) < .75
+
     fun isEdit(dictation: String, reply: String): Boolean {
         val said = words(dictation)
         val got = words(reply)
         if (got.isEmpty()) return said.isEmpty()
-        val shared = shared(said, got)
-        if (talk.containsMatchIn(plain(reply)) && !talk.containsMatchIn(plain(dictation)) && shared < .75) return false
-        return got.size <= said.size * 1.6 + 12 && (got.size < 4 || shared >= .3)
+        if (isRefusal(dictation, reply)) return false
+        return got.size <= said.size * 1.6 + 12 && (got.size < 4 || shared(said, got) >= .3)
     }
 }

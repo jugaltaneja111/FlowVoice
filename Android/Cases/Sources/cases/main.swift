@@ -22,6 +22,107 @@ if CommandLine.arguments.contains("meeting") {
     exit(0)
 }
 
+// A backup as the iPhone app stores it, before it is encrypted. The rows are the ones in FlowVoice/Models/DataSafetyView.swift, which
+// belongs to the app and cannot be built here. checks/archive_form.py makes sure that they stay the same.
+struct MeetingRow: Codable {
+    let id: UUID
+    let title: String
+    let createdAt: Date
+    let durationSeconds: TimeInterval
+    let audioFileName: String?
+    let summary: String
+    let takeaways: [String]
+    let processingState: String
+    let languageCode: String
+    let segments: [TranscriptSegmentRow]
+    let actionItems: [ActionItemRow]
+    let highlights: [MeetingHighlightRow]
+}
+struct TranscriptSegmentRow: Codable {
+    let id: UUID
+    let speakerLabel: String
+    let text: String
+    let startTime: TimeInterval
+    let endTime: TimeInterval
+}
+struct ActionItemRow: Codable {
+    let id: UUID
+    let title: String
+    let owner: String?
+    let dueDate: Date?
+    let isCompleted: Bool
+    let sourceExcerpt: String
+}
+struct MeetingHighlightRow: Codable {
+    let id: UUID
+    let timestamp: TimeInterval
+    let note: String
+}
+struct QuickNoteRow: Codable {
+    let id: UUID
+    let title: String
+    let rawText: String
+    let cleanedText: String
+    let createdAt: Date
+    let durationSeconds: TimeInterval
+}
+struct DictionaryEntryRow: Codable {
+    let id: UUID
+    let term: String
+    let spokenForms: [String]
+    let notes: String
+    let createdAt: Date
+}
+struct VoiceSnippetRow: Codable {
+    let id: UUID
+    let triggerPhrase: String
+    let templateText: String
+    let createdAt: Date
+}
+struct DictationRecordRow: Codable {
+    let id: UUID
+    let rawText: String
+    let cleanedText: String
+    let languageCode: String
+    let toneRaw: String
+    let engineRaw: String
+    let durationSeconds: TimeInterval
+    let wordCount: Int
+    let createdAt: Date
+}
+struct VoiceArchive: Codable {
+    let version: Int
+    let settings: FlowVoiceSettings
+    let recordings: [UUID: Data]
+    let meetingRows: [MeetingRow]
+    let quickNoteRows: [QuickNoteRow]
+    let dictionaryEntryRows: [DictionaryEntryRow]
+    let voiceSnippetRows: [VoiceSnippetRow]
+    let dictationRecordRows: [DictationRecordRow]
+}
+if CommandLine.arguments.contains("archive") {
+    let archive = try PropertyListDecoder().decode(VoiceArchive.self, from: FileHandle.standardInput.readDataToEndOfFile())
+    let s = archive.settings
+    FileHandle.standardError.write(Data("version \(archive.version), \(archive.meetingRows.count) meetings, \(archive.quickNoteRows.count) notes, \(archive.dictionaryEntryRows.count) words, \(archive.voiceSnippetRows.count) snippets, \(archive.dictationRecordRows.count) dictations, \(archive.recordings.count) recordings, style \(s.writingMode.rawValue), tone \(s.defaultTone.rawValue), region \(s.elevenLabs.region.rawValue), favourites \(s.favourites.map(\.rawValue))\n".utf8))
+    FileHandle.standardOutput.write(try PropertyListEncoder().encode(archive))
+    exit(0)
+}
+
+// What is learned when one word is corrected to another. LearnerChecks.kt compares its own answers.
+if CommandLine.arguments.contains("learn") {
+    var words: [String] = [], seen = Set<String>()
+    while let said = readLine() { for word in said.split(separator: " ").map(String.init) where seen.insert(word).inserted { words.append(word) } }
+    let rules = SpellingLearner.rules(dictionary)
+    for (i, word) in words.enumerated() {
+        let next = words[(i + 1) % words.count]
+        for (from, to) in [(word, next), (next, word), (word, word.uppercased()), (String(word.dropLast()), word), (word + " " + next, word + next)] {
+            let lesson = SpellingLearner.lesson(.init(from, to), rules: rules, learned: { $0 == "juggle" })
+            print([from, to, lesson.map { $0.message + "|" + $0.phrase } ?? "-"].joined(separator: "\t"))
+        }
+    }
+    exit(0)
+}
+
 let replies = ["", "I'm sorry, but I can't help with that.", "Please provide the text you'd like me to edit.", "Sure, here is a long list of things that you could do about it today and tomorrow and next week if you like that idea at all.", "OK"]
 
 func style(_ said: String, _ mode: WritingMode, _ tone: ToneStyle, _ letters: Bool = false, _ snippets: [VoiceSnippetDTO] = [], commands: Bool = false) -> String {

@@ -3,9 +3,13 @@ package com.jugaltaneja.flowvoice
 import android.app.Application
 import android.content.Context
 import com.jugaltaneja.flowvoice.calendar.Reminders
+import com.jugaltaneja.flowvoice.data.Cleanup
+import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Library
 import com.jugaltaneja.flowvoice.data.Secrets
+import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.data.SettingsStore
+import com.jugaltaneja.flowvoice.dictation.Aloud
 import com.jugaltaneja.flowvoice.dictation.Dictations
 import com.jugaltaneja.flowvoice.meeting.Recorder
 import com.jugaltaneja.flowvoice.meeting.Transcripts
@@ -13,6 +17,7 @@ import com.jugaltaneja.flowvoice.speech.ModelStore
 import com.jugaltaneja.flowvoice.speech.OfflineSpeech
 import com.jugaltaneja.flowvoice.sync.Account
 import com.jugaltaneja.flowvoice.sync.AccountSync
+import com.jugaltaneja.flowvoice.text.Learning
 import com.jugaltaneja.flowvoice.text.Vocabulary
 import com.jugaltaneja.flowvoice.text.WordTable
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +36,8 @@ class FlowVoice : Application() {
     val models by lazy { ModelStore(this) }
     val offline by lazy { OfflineSpeech(this, scope) }
     val dictations by lazy { Dictations(this) }
+    val aloud by lazy { Aloud(this) }
+    val learning by lazy { Learning(this) }
     val recorder by lazy { Recorder(this) }
     val transcripts by lazy { Transcripts(this) }
     val account by lazy { Account(this) }
@@ -39,6 +46,13 @@ class FlowVoice : Application() {
     /** Set by a notification and cleared by the screen that shows it. */
     val opening = MutableStateFlow<Opening?>(null)
     fun words() = Vocabulary(library.dictionary.value, library.snippets.value)
+
+    /** The settings as they may be used now. Privacy Mode keeps recordings and text on this phone, whatever services are chosen. */
+    fun rules(): Settings = settings.value.let { s ->
+        if (!s.privacy) s else s.copy(cleanup = Cleanup.Local, summaries = Cleanup.Local, edits = Cleanup.Local, engine = if (s.engine == Engine.ElevenLabs) offlineEngine() else s.engine)
+    }
+    /** A speech model that is on this phone, the better one first. */
+    fun offlineEngine(): Engine? = listOf(Engine.Tiny, Engine.Nemotron).firstOrNull(models::isReady)
 
     private var started = false
     /** Once, when the app is first on the screen: picks up meetings that were cut off and sets the next reminder. */

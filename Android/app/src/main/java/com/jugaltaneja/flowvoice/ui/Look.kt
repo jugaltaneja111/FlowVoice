@@ -1,5 +1,7 @@
 package com.jugaltaneja.flowvoice.ui
 
+import android.view.WindowInsetsController
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +36,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.data.Appearance
 
 // The iPhone app's colours (FlowTheme.swift).
 private val light = lightColorScheme(
@@ -51,7 +57,18 @@ private val dark = darkColorScheme(
 )
 
 @Composable
-fun Look(content: @Composable () -> Unit) = MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, content = content)
+fun Look(app: FlowVoice, content: @Composable () -> Unit) {
+    val dim = when (app.settings.flow.collectAsStateWithLifecycle().value.appearance) { Appearance.System -> isSystemInDarkTheme(); Appearance.Light -> false; Appearance.Dark -> true }
+    // The clock and the battery sign have to stand out from the page behind them.
+    val window = LocalActivity.current?.window
+    LaunchedEffect(dim, window) {
+        window?.insetsController?.setSystemBarsAppearance(if (dim) 0 else BARS, BARS)
+        // Android shades its own buttons by this, but looks again only when the colour is set.
+        @Suppress("DEPRECATION") window?.run { navigationBarColor = navigationBarColor }
+    }
+    MaterialTheme(colorScheme = if (dim) dark else light, content = content)
+}
+private const val BARS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Surface(

@@ -32,12 +32,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
+import com.jugaltaneja.flowvoice.text.Learner
 import com.jugaltaneja.flowvoice.text.Snippet
 import kotlinx.coroutines.launch
 
 @Composable
 fun WordsPage(app: FlowVoice, edges: PaddingValues) {
     val words by app.library.dictionary.collectAsStateWithLifecycle()
+    val settings by app.settings.flow.collectAsStateWithLifecycle()
+    val learned by app.learning.phrases.collectAsStateWithLifecycle()
     val snippets by app.library.snippets.collectAsStateWithLifecycle()
     var phrases by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<DictionaryEntry?>(null) }
@@ -55,12 +58,14 @@ fun WordsPage(app: FlowVoice, edges: PaddingValues) {
                     Text("Your dictionary", style = MaterialTheme.typography.titleLarge)
                     Note("Names and terms that should always be written your way. Add what FlowVoice writes instead, and it is put right every time.")
                     Button({ editing = DictionaryEntry(term = "") }) { Text("Add a word") }
+                    Toggle("Learn from my corrections", settings.learn, LEARNING) { v -> app.settings.change { it.copy(learn = v) } }
                 }
             }
             items(words, { it.id }) { word ->
                 Card(Modifier.clickable { editing = word }) {
                     Text(word.term, style = MaterialTheme.typography.titleMedium)
                     if (word.spokenForms.isNotEmpty()) Note("Instead of " + word.spokenForms.joinToString(", "))
+                    if (Learner.rules(listOf(word)).any { it.spoken.lowercase() in learned }) Note("Learned from your correction")
                 }
             }
         } else {

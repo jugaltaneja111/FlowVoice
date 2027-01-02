@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.Opening
 import com.jugaltaneja.flowvoice.data.QuickNote
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Outcome
@@ -86,6 +87,24 @@ private fun Speak(app: FlowVoice, opened: (String) -> Unit, type: () -> Unit) {
     var mine by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state) { if (state == DictationState.Idle) mine = false }
+    fun speak() {
+        problem = null
+        mine = true
+        app.dictations.start(keeps = false) { end ->
+            when (end) {
+                is Outcome.Text -> if (end.text.isNotBlank()) {
+                    val said = end.dictation
+                    val note = QuickNote(seconds = said.seconds, title = QuickNote.title(end.text), raw = said.heard, text = end.text)
+                    app.scope.launch { app.library.save(note); opened(note.id) }
+                    problem = end.note
+                }
+                is Outcome.Failed -> problem = end.message
+                Outcome.Cancelled -> Unit
+            }
+        }
+    }
+    val opening by app.opening.collectAsStateWithLifecycle()
+    LaunchedEffect(opening) { if (opening == Opening.Note) { app.opening.value = null; speak() } }
     Card {
         Text("Quick notes", style = MaterialTheme.typography.titleLarge)
         Note("Say something you want to keep. It is saved here instead of being typed.")
@@ -94,22 +113,7 @@ private fun Speak(app: FlowVoice, opened: (String) -> Unit, type: () -> Unit) {
                 mine && state is DictationState.Listening -> { Button({ app.dictations.finish() }) { Text("Finish note") }; TextButton({ app.dictations.cancel() }) { Text("Cancel") } }
                 mine && state == DictationState.Working -> Note("Writing your words…")
                 else -> {
-                    Button({
-                        problem = null
-                        mine = true
-                        app.dictations.start(keeps = false) { end ->
-                            when (end) {
-                                is Outcome.Text -> if (end.text.isNotBlank()) {
-                                    val said = end.dictation
-                                    val note = QuickNote(seconds = said.seconds, title = QuickNote.title(end.text), raw = said.heard, text = end.text)
-                                    app.scope.launch { app.library.save(note); opened(note.id) }
-                                    problem = end.note
-                                }
-                                is Outcome.Failed -> problem = end.message
-                                Outcome.Cancelled -> Unit
-                            }
-                        }
-                    }, enabled = state == DictationState.Idle) { Icon(Icons.Outlined.Mic, null); Text("Speak a note", Modifier.padding(start = 8.dp)) }
+                    Button(::speak, enabled = state == DictationState.Idle) { Icon(Icons.Outlined.Mic, null); Text("Speak a note", Modifier.padding(start = 8.dp)) }
                     OutlinedButton(type) { Text("Type one") }
                 }
             }
@@ -141,6 +145,9 @@ private fun NotePage(app: FlowVoice, edges: PaddingValues, note: QuickNote?, clo
         }
     }
     BackHandler(onBack = ::done)
+    // A new note was asked for from outside the app. This one is saved first.
+    val opening by app.opening.collectAsStateWithLifecycle()
+    LaunchedEffect(opening) { if (opening == Opening.Note) done() }
     Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(edges.page()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(::done) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }

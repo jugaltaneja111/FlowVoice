@@ -3,6 +3,7 @@ package com.jugaltaneja.flowvoice.ui
 import android.media.MediaPlayer
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -49,9 +53,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +103,9 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
     val sound = remember(meeting.audio) { meeting.audio?.let(app.library::sound)?.takeIf { it.exists() } }
     val player = remember(sound) { sound?.let { runCatching { Player(it) }.getOrNull() } }
     DisposableEffect(player) { onDispose { player?.close() } }
+    var writing by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    minutes?.let { if (writing) { MinutesPage(edges, it, meeting.createdAt) { writing = false }; return } }
     BackHandler(onBack = close)
     fun edit(change: (Minutes) -> Minutes) { scope.launch { app.library.change(meeting.id) { m, all -> m to change(all) } } }
     fun share(word: Boolean) {
@@ -104,6 +116,11 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
             catch (e: IOException) { message = "The document could not be made." }
         }
     }
+
+    // The part of the transcript that is being played.
+    var playing by remember { mutableStateOf<String?>(null) }
+    val parts = minutes?.segments
+    LaunchedEffect(player, parts) { while (player != null) { playing = if (player.playing) player.at.let { at -> parts?.lastOrNull { it.start <= at + .2 && it.end > it.start }?.id } else null; delay(300) } }
 
     LazyColumn(contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -120,6 +137,8 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
                         val written = minutes?.segments?.isNotEmpty() == true && !busy
                         Choice("Share as a message", written) { share(false) }
                         Choice("Share as a Word document", written) { share(true) }
+                        Choice("Write minutes (PDF or Word)", written) { player?.stop(); writing = true }
+                        Choice("Search the transcript", minutes?.segments?.isNotEmpty() == true) { query = "" }
                         Choice("Share the recording", sound != null) { scope.launch { try { Sharing.send(context, withContext(Dispatchers.IO) { Sharing.file(context, meeting.title, sound!!.extension) { sound.copyTo(it, true) } }, "audio/*") } catch (e: IOException) { message = "The recording could not be copied." } } }
                         Choice("Change the title") { naming = true }
                         Choice("Write the summary again", written && work == null) { message = null; app.scope.launch { message = app.transcripts.summariseAgain(meeting.id) } }
@@ -171,13 +190,20 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
         }
         if (all != null && all.segments.isNotEmpty()) {
             item { Heading(if (busy) "Transcript so far" else "Transcript · tap a time to listen, or the words to correct them") }
-            items(all.segments, { it.id }) { part ->
-                Column(Modifier.padding(horizontal = 4.dp)) {
+            val words = query?.trim().orEmpty()
+            val shown = if (words.isEmpty()) all.segments else all.segments.filter { it.text.contains(words, true) || it.speaker.contains(words, true) }
+            if (query != null) item {
+                OutlinedTextField(query!!, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search the transcript") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = { IconButton({ query = null }) { Icon(Icons.Outlined.Close, "Close the search") } }, supportingText = if (words.isEmpty()) null else ({ Text(if (shown.isEmpty()) "Nothing found" else "${shown.size} of ${all.segments.size} parts") }))
+            }
+            items(shown, { it.id }) { part ->
+                val heard = part.id == playing
+                Column(Modifier.fillMaxWidth().background(if (heard) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp).semantics { if (heard) stateDescription = "Playing now" }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Note(part.speaker, Modifier.padding(end = 8.dp))
                         if (all.seconds > 0 && part.end > 0) Text(Summary.clock(part.start), Modifier.clickable(enabled = player != null) { player?.play(part.start) }.padding(6.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(part.text, Modifier.fillMaxWidth().clickable(enabled = !busy) { segment = part })
+                    Text(if (words.isEmpty()) AnnotatedString(part.text) else marked(part.text, words), Modifier.fillMaxWidth().clickable(enabled = !busy) { segment = part })
                 }
             }
         }
@@ -190,6 +216,16 @@ fun MeetingPage(app: FlowVoice, edges: PaddingValues, meeting: Meeting, close: (
     if (asking) Ask(app, minutes) { asking = false }
     if (again) Confirm("Turn it into text again?", "The transcript is replaced, with any corrections you made in it. Action points you ticked or wrote stay.", "Start", { again = false }) { player?.stop(); app.scope.launch { app.transcripts.again(meeting.id) } }
     if (deleting) Confirm("Delete this meeting?", "Its text and recording are removed from this phone" + if (account.linked) ", and its text from all your devices." else ".", "Delete", { deleting = false }) { player?.close(); close(); app.scope.launch { app.library.deleteMeeting(meeting.id) } }
+}
+
+@Composable
+private fun marked(text: String, words: String): AnnotatedString {
+    val style = SpanStyle(background = MaterialTheme.colorScheme.tertiaryContainer, color = MaterialTheme.colorScheme.onTertiaryContainer)
+    return buildAnnotatedString {
+        append(text)
+        var at = text.indexOf(words, ignoreCase = true)
+        while (at >= 0) { addStyle(style, at, at + words.length); at = text.indexOf(words, at + words.length, ignoreCase = true) }
+    }
 }
 
 @Composable
