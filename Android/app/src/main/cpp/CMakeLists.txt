@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.22)
+project(flowvoice C)
+# Built by Android/get-tinyasr.sh from a fixed commit.
+set(TINYASR ${CMAKE_SOURCE_DIR}/../../../libs/tinyasr)
+add_library(tinyasr STATIC IMPORTED)
+set_target_properties(tinyasr PROPERTIES IMPORTED_LOCATION ${TINYASR}/${ANDROID_ABI}/libtinyasr.a)
+add_library(flowvoice SHARED tiny.c)
+target_include_directories(flowvoice PRIVATE ${TINYASR}/include)
+target_compile_options(flowvoice PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
+target_link_options(flowvoice PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
+target_link_libraries(flowvoice PRIVATE tinyasr m)

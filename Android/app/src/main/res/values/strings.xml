@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="button_summary">A microphone button that types what you say</string>
+    <string name="button_description">Shows a round purple microphone button while a keyboard is open. Tap it, speak, and FlowVoice types your words where the cursor is.\n\nLeave Shortcut off. It is Android\'s own icon, and each tap on it only turns this button off or on.\n\nAndroid will say that FlowVoice can view and control your screen. FlowVoice uses this only to see when a text field is in use, whether it is a password field, and the text just before the cursor to get the spacing right. It never types in password fields, and it does not save or send anything from your screen.</string>
+</resources>

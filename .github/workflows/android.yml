@@ -1,0 +1,104 @@
+name: Android
+# Builds and checks the Android app. It publishes nothing: the APK is a file attached to the run.
+on:
+  push:
+    branches: [claude/android-app]
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+  pull_request:
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  ANDROID_NDK_VERSION: 28.2.13676358
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include: [{ for: phone, abi: arm64-v8a }, { for: emulator, abi: x86_64 }]
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the iPhone app's cleanup answers
+        if: matrix.for == 'emulator'
+        run: |
+          mkdir -p Android/app/src/androidTest/assets
+          swift build --package-path Android/Cases --scratch-path /tmp/cases 2>&1 | tail -1
+          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" < Android/Cases/inputs.txt > Android/app/src/androidTest/assets/answers.jsonl
+          cp Android/Cases/meeting.json Android/app/src/androidTest/assets/meeting.json
+          "$(swift build --package-path Android/Cases --scratch-path /tmp/cases --show-bin-path)/cases" meeting < Android/Cases/meeting.json > Android/app/src/androidTest/assets/meeting-iphone.json
+          wc -l Android/Cases/inputs.txt Android/app/src/androidTest/assets/answers.jsonl
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Build TinyASR
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          [ -d "$ndk" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ANDROID_NDK_VERSION" > /dev/null
+          ANDROID_NDK_HOME="$ndk" Android/get-tinyasr.sh ${{ matrix.abi }}
+      - name: Build the app
+        working-directory: Android
+        env:
+          # The key is for the phone's build only, and never for a pull request: this repository is public.
+          KEY: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && (secrets.ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_B64) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: |
+          # Without a lasting key in the repository's secrets, the build is signed with a throwaway one.
+          [ -n "$KEY" ] && echo "Signed with the lasting key" || echo "Signed with a throwaway key"
+          if [ -n "$KEY" ]; then export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks"; echo "$KEY" | base64 -d > "$ANDROID_KEYSTORE_FILE"; fi
+          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }} || { grep -A3 -E 'Error:' app/build/reports/lint-results-release.txt; exit 1; }
+          grep -E 'Warning:' app/build/reports/lint-results-release.txt | sed 's|.*/flowvoice/||' | cut -c1-200 || true
+          mkdir -p /tmp/out; find app/build/outputs/apk -name '*.apk' -exec cp {} /tmp/out/ \;
+          [ ${{ matrix.for }} = emulator ] || mv /tmp/out/app-release.apk /tmp/out/FlowVoice-Android-test.apk
+          rm -f "$RUNNER_TEMP/key.jks"; ls -l /tmp/out
+      - name: What is in the APK
+        if: matrix.for == 'phone'
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"; apk=/tmp/out/FlowVoice-Android-test.apk
+          "$tools/aapt2" dump badging $apk | grep -E "^package|sdkVersion|targetSdk|uses-permission|native-code"
+          "$tools/apksigner" verify --print-certs $apk | head -3
+          "$tools/zipalign" -c -P 16 4 $apk && echo "Ready for phones with 16 KB memory pages"
+          sha256sum $apk; unzip -lv $apk | sort -k3 -n -r | head -8
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*.apk, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
+  # Real dictations in an emulator: Android 11 (the oldest supported), 13, 14 and 16.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The Android 16 emulator often loses sound (Android itself reports "not silenced"), so its result is for reading only.
+    continue-on-error: ${{ matrix.api > 34 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 33, 34, 36]
+        part: [dictation, account, meeting]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: for-the-emulator, path: /tmp/apks }
+      - name: Recordings to speak
+        run: |
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile pillow grpcio grpcio-tools cryptography
+          /tmp/env/bin/python -I Android/checks/recordings.py /tmp/recordings
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin; image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"; export ANDROID_AVD_HOME=$HOME/avds; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) | $tools/sdkmanager emulator platform-tools "$image" > /dev/null
+          mkdir -p /tmp/rpc; cp "$(find $ANDROID_HOME/emulator -name emulator_controller.proto | head -1)" /tmp/rpc/
+          /tmp/env/bin/python -m grpc_tools.protoc -I /tmp/rpc --python_out=/tmp/rpc --grpc_python_out=/tmp/rpc emulator_controller.proto
+          echo no | $tools/avdmanager create avd -n phone -k "$image" -d pixel_6 > /dev/null
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 -no-audio -grpc 8554 > /tmp/emulator.log 2>&1 &
+          for i in $(seq 100); do [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          tail -15 /tmp/emulator.log; [ "$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]
+      - name: Use the app
+        timeout-minutes: 25
+        run: /tmp/env/bin/python -u -I Android/checks/emulator.py /tmp/apks /tmp/recordings ${{ matrix.part }}
