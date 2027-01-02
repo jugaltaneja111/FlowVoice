@@ -488,7 +488,10 @@ def services_on():
     if field: enter(field[0], "http://10.0.2.2:8788/v1")
     press("^Choose from its list$"); press("^test-model$"); check("a model is picked from the service's own list", any(a == ("models", "text") for a in services.asked) and find("^test-model$", 3) is not None)
     press("^Learn from my corrections$")
-    sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1"); time.sleep(3)
+
+def microphone(on):
+    """The app's pages look different while the button is off, and looking at the screen turns it off for a moment. So it is on only where it is used."""
+    sh(f"settings put secure enabled_accessibility_services {SERVICE}; settings put secure accessibility_enabled 1" if on else "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"); time.sleep(3)
 
 def inside(name=None):
     """One dictation in the app. Returns what was on the screen while speaking, and after."""
@@ -511,14 +514,14 @@ def select(text="the meeting are tomorrow"):
     log("  ", sh(f"cmd package query-activities --brief -a android.intent.action.PROCESS_TEXT -t text/plain | grep {APP}").strip())
     sh("input keyevent HOME"); log(sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT '%s' %s" % (text, APP)).strip()[-200:]); time.sleep(3); picture("edit")
     press("^Proofread$"); check("proofreads selected text", find("^The meetings are tomorrow\\.$", 5) is not None); press("^Undo$"); check("an edit can be undone", find(f"^{text}$", 3) is not None)
-    press("^हिन्दी$"); ok = find("^कल मीटिंग है।$", 5) is not None; press("^Hinglish$"); check("translates it", ok and find("^Kal meeting hai\\.$", 5) is not None); picture("edit-translated")
+    press("^To Hindi$"); ok = find("^कल मीटिंग है।$", 5) is not None; press("^To Hinglish$"); check("translates it", ok and find("^Kal meeting hai\\.$", 5) is not None); picture("edit-translated")
     press("^Say what should change$"); speak(english); press("^Finish speaking$"); time.sleep(4)
     asked = [a for a in services.asked if a[0] == "text"][-1:]; check("a spoken wish changes it", find("^Changed\\.$", 4) is not None and asked and services.LIVE[-1] in asked[0][3], asked); picture("edit-spoken")
     press("^Email$"); check("a style works on the phone alone", find("^Hello,", 4) is not None and services.asked[-1:] == asked); press("^Close$")
 
 def learn():
     """Edits selected text with the floating microphone, and corrects a dictated word."""
-    into = chrome()
+    microphone(True); into = chrome()
     if not into: return
     def order(script): orders.append(script); time.sleep(1.6)
     into("words"); order("words.value='the meeting are tomorrow';words.focus();words.select()"); b = appear()
@@ -533,7 +536,7 @@ def learn():
     check("the edit takes the place of the selected text", ok and page.get("words") == "The meetings are tomorrow.", page.get("words")); picture("replaced")
     services.mode["live"] = "broken"; order("words.value='';words.focus()"); into("words"); ok = dictate(english); time.sleep(1.5); first = page.get("words", "")
     sh("input keyevent 21 21 21 21 21 21"); sh("input keyevent 67 67 67 67 67"); sh("input text yntra"); time.sleep(1.5); after = page.get("words", ""); time.sleep(4.5); picture("learned")
-    services.mode["live"] = "good"; opened("Words"); found = reach("^zyntra$", 3) is not None; picture("learned-word")
+    services.mode["live"] = "good"; microphone(False); opened("Words"); found = reach("^zyntra$", 3) is not None; picture("learned-word")
     check("a corrected word goes into the dictionary", ok and after == "Please call zyntra today" and found and find("^Learned from your correction$", 2) is not None, (first, after))
 
 def history():

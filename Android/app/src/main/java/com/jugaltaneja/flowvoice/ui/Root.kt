@@ -11,11 +11,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -49,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -69,6 +73,7 @@ private enum class Page(val title: String, val icon: ImageVector) {
     Words("Words", Icons.AutoMirrored.Outlined.MenuBook), Settings("Settings", Icons.Outlined.Settings)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Root(app: FlowVoice) = Look(app) {
     var page by rememberSaveable { mutableStateOf(Page.Dictation) }
@@ -83,6 +88,10 @@ fun Root(app: FlowVoice) = Look(app) {
         }
     }
     LaunchedEffect(Unit) { app.opened() }
+    // Someone who closes the keyboard has finished typing. A field that stays chosen would open it again at the next visit.
+    val keyboard = WindowInsets.isImeVisible
+    val focus = LocalFocusManager.current
+    LaunchedEffect(keyboard) { if (!keyboard) focus.clearFocus() }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { app.sync.quietly(); delay(60_000) } } }
     // A page keeps its place, such as an open meeting, while another page is looked at.

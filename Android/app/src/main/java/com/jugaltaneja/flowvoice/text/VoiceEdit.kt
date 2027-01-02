@@ -19,12 +19,12 @@ object VoiceEdit {
         Proofread("Proofread", "Proofreading", "No mistakes found.",
             "Correct only spelling, grammar, punctuation and capital letters. Keep the language, the script, the wording, the tone and the line breaks. " +
                 "Do not translate, shorten or rephrase. Hindi in English letters is correct as it is. If nothing is wrong, reply with the text unchanged."),
-        English("English", "Translating", "Already in this language.",
+        English("To English", "Translating", "Already in this language.",
             "Translate the text into natural English. Keep the meaning, the tone and the line breaks. Do not add or leave out anything."),
-        Hindi("हिन्दी", "Translating", "Already in this language.",
+        Hindi("To Hindi", "Translating", "Already in this language.",
             "Translate the text into natural everyday Hindi in Devanagari script. Keep the meaning, the tone and the line breaks. Do not add or leave out anything. " +
                 "Keep names of products and companies as they are. Keep the same days of the week: Friday is शुक्रवार, Saturday is शनिवार."),
-        Hinglish("Hinglish", "Translating", "Already in this language.",
+        Hinglish("To Hinglish", "Translating", "Already in this language.",
             "Translate the text into everyday Hindi written in English letters, the way people text each other, never in Devanagari script. " +
                 "Common English words such as meeting, office and file stay in English. Keep every sentence, who does what, the days and times, the meaning, the tone and the line breaks. Do not add or leave out anything.");
 

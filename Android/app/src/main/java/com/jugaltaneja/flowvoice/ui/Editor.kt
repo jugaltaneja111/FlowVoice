@@ -82,7 +82,7 @@ fun Editor(app: FlowVoice, text: String, change: (String) -> Unit, restyle: Rest
             } catch (e: Problem) { said = e.message + "." } finally { doing = null }
         }
     }
-    fun service() = TextService.service(kind, settings, app.secrets) ?: throw Problem("${kind.title} is not set up. Enter its key in Settings")
+    fun service() = TextService.service(kind, settings, app.secrets) ?: throw Problem("${kind.title} is not set up yet. Finish it in FlowVoice, under Settings")
     fun ask(words: String) = run("Changing", "Nothing to change.") { service().let { VoiceEdit.apply(words, text, it, settings.englishLetters) to "“$words” · ${it.name}" } }
     fun speak() {
         said = null

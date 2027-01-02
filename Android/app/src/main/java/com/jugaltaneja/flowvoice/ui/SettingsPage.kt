@@ -2,6 +2,8 @@ package com.jugaltaneja.flowvoice.ui
 
 import android.content.Intent
 import android.provider.Settings as Android
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -286,20 +288,28 @@ private fun Listed(app: FlowVoice, s: Settings) {
     }
 }
 
-/** Keeps what is typed while it is typed, and follows a change that sync brings in. */
+/** Follows a change that sync brings in, but never while the person types: saving runs a little behind, and would take letters away. */
+@Composable
+private fun typing(vararg value: Any, follow: () -> Unit): MutableInteractionSource {
+    val touches = remember { MutableInteractionSource() }
+    val focused by touches.collectIsFocusedAsState()
+    LaunchedEffect(focused, *value) { if (!focused) follow() }
+    return touches
+}
+
 @Composable
 private fun Typed(title: String, value: String, hint: String, save: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
-    LaunchedEffect(value) { if (value != text.trim()) text = value }
-    OutlinedTextField(text, { text = it; save(it.trim()) }, Modifier.fillMaxWidth(), label = { Text(title) }, placeholder = { Text(hint) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
+    val touches = typing(value) { if (value != text.trim()) text = value }
+    OutlinedTextField(text, { text = it; save(it.trim()) }, Modifier.fillMaxWidth(), interactionSource = touches, label = { Text(title) }, placeholder = { Text(hint) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
 }
 
 @Composable
 private fun Wishes(app: FlowVoice) {
     val value = app.settings.flow.collectAsStateWithLifecycle().value.instructions
     var text by remember { mutableStateOf(value) }
-    LaunchedEffect(value) { if (value != text.trim()) text = value }
-    OutlinedTextField(text, { text = it.take(400); app.settings.change { s -> s.copy(instructions = text.trim()) } }, Modifier.fillMaxWidth(), label = { Text("Your writing wishes (optional)") }, placeholder = { Text("For example: use British spelling") }, minLines = 2, supportingText = { Text("${text.length} of 400") })
+    val touches = typing(value) { if (value != text.trim()) text = value }
+    OutlinedTextField(text, { text = it.take(400); app.settings.change { s -> s.copy(instructions = text.trim()) } }, Modifier.fillMaxWidth(), interactionSource = touches, label = { Text("Your writing wishes (optional)") }, placeholder = { Text("For example: use British spelling") }, minLines = 2, supportingText = { Text("${text.length} of 400") })
 }
 
 @Composable
@@ -308,9 +318,9 @@ private fun KeyField(app: FlowVoice, name: Secrets.Name, empty: Boolean = false,
     val changes by app.secrets.changes.collectAsStateWithLifecycle()
     var key by remember(name) { mutableStateOf(app.secrets.get(name)) }
     var result by remember(name) { mutableStateOf<String?>(null) }
-    LaunchedEffect(name, changes) { app.secrets.get(name).let { if (it != key.trim()) key = it } }
+    val touches = typing(name, changes) { app.secrets.get(name).let { if (it != key.trim()) key = it } }
     OutlinedTextField(
-        key, { key = it; app.secrets.put(name, it); result = null }, Modifier.fillMaxWidth(), label = { Text("${name.name} key") }, singleLine = true,
+        key, { key = it; app.secrets.put(name, it); result = null }, Modifier.fillMaxWidth(), interactionSource = touches, label = { Text("${name.name} key") }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
