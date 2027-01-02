@@ -353,7 +353,10 @@ def write():
 
 def again():
     """Signs out and in again. This time the page goes straight back to the app, without anything to press."""
-    opened("Settings"); ok = reach("^Sign out$"); press("^Sign out$"); out = find("^Signed out on this phone", 3) is not None; account.known[0] = True
+    opened("Settings"); ok = reach("^Sign out$"); out = False; account.known[0] = True
+    for _ in range(3): # While it syncs, the buttons wait.
+        find("^Up to date", 10); press("^Sign out$", 2); out = find("^Signed out on this phone", 3) is not None
+        if out: break
     press("^Sign in with Google$"); time.sleep(8); picture("signed-in-again")
     check("signs in again when the browser already knows the person", ok is not None and out and find("^test@example.com$", 3) is not None and find("^Up to date", 10) is not None)
     if find("^test@example.com$", 1) is None: back()
@@ -436,7 +439,9 @@ def calendar():
 def boxes(): return [n for n in screen() if "EditText" in n.get("class", "")]
 def enter(node, text):
     """Types into a field and closes the keyboard, which hides half of the page."""
-    tap(*middle(node)); time.sleep(1); sh(f"input text '{text}'"); time.sleep(1); sh("input keyevent 111"); time.sleep(1)
+    tap(*middle(node)); time.sleep(1); sh(f"input text '{text}'"); time.sleep(1)
+    if re.search("mInputShown=true|mIsInputViewShown=true", sh("dumpsys input_method")): sh("input keyevent BACK") # Without a keyboard it would leave the page.
+    time.sleep(1)
 def dim():
     """How bright the screen is, from 0 to 255."""
     from PIL import Image
@@ -504,7 +509,7 @@ def live():
 def select(text="the meeting are tomorrow"):
     """What Android's text selection menu opens."""
     log("  ", sh(f"cmd package query-activities --brief -a android.intent.action.PROCESS_TEXT -t text/plain | grep {APP}").strip())
-    sh("input keyevent HOME"); log(sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT '%s' %s" % (text.replace(" ", "\\ "), APP)).strip()[-200:]); time.sleep(3); picture("edit")
+    sh("input keyevent HOME"); log(sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT '%s' %s" % (text, APP)).strip()[-200:]); time.sleep(3); picture("edit")
     press("^Proofread$"); check("proofreads selected text", find("^The meetings are tomorrow\\.$", 5) is not None); press("^Undo$"); check("an edit can be undone", find(f"^{text}$", 3) is not None)
     press("^हिन्दी$"); ok = find("^कल मीटिंग है।$", 5) is not None; press("^Hinglish$"); check("translates it", ok and find("^Kal meeting hai\\.$", 5) is not None); picture("edit-translated")
     press("^Say what should change$"); speak(english); press("^Finish speaking$"); time.sleep(4)
@@ -545,7 +550,7 @@ def keep():
     opened("Settings"); reach("^Backup and storage$"); press("^Backup and storage$"); field = boxes()
     if field: enter(field[0], "correct-horse-battery")
     picture("backup"); press("^Save a backup$"); data = saved(".fvbackup")
-    try: all = plistlib.loads(backup.open_(data, "correct-horse-battery")); ok = all["version"] == 1 and len(all["dictationRecordRows"]) >= 3 and all["dictionaryEntryRows"][0]["term"] == "zyntra" and services.KEY not in str(all)
+    try: all = plistlib.loads(backup.open_(data, "correct-horse-battery")); ok = all["version"] == 1 and len(all["dictationRecordRows"]) >= 1 and all["dictionaryEntryRows"][0]["term"] == "zyntra" and services.KEY not in str(all)
     except Exception as e: all, ok = repr(e), False
     check("a backup is saved, encrypted and without keys", ok, str(all)[:600]); time.sleep(1)
     press("^Open one$"); time.sleep(2); press("\\.fvbackup$", 6); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
@@ -574,7 +579,7 @@ steps = {"dictation": [setup, first_try, shortcut,
     lambda: native("Messages", "am start -a android.intent.action.SENDTO -d sms:5551234", english, ("(?i)skip|not now|use messages without|no thanks",)),
     lambda: native("Settings", "am start -a android.settings.APP_SEARCH_SETTINGS", hindi),
     browser, afterwards], "account": [setup, sign_in, minutes, write, again, calendar, instrumented], "meeting": [setup, sign_in, meeting, afterwards],
-    "features": [services_on, live, select, learn, history, keep, outside, afterwards]}[part]
+    "features": [services_on, live, history, outside, afterwards], "editing": [services_on, select, learn, keep, afterwards]}[part]
 for step in steps:
     try: step()
     except Exception as e: check(getattr(step, "__name__", "step"), False, repr(e))

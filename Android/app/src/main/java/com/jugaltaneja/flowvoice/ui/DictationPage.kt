@@ -163,7 +163,7 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit,
             )
             if (listening != null) {
                 LinearProgressIndicator({ level }, Modifier.width(160.dp))
-                if (words.isNotEmpty()) Text(words, Modifier.fillMaxWidth(), maxLines = 6, overflow = TextOverflow.StartEllipsis)
+                if (words.isNotEmpty()) Text(if (words.length > 260) "…" + words.takeLast(240).substringAfter(' ') else words, Modifier.fillMaxWidth())
                 TextButton({ app.dictations.cancel() }) { Text("Cancel") }
             } else if (state == DictationState.Idle) Styles(app, settings)
             message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
