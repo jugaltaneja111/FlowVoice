@@ -165,7 +165,7 @@ final class KeyboardPadView: UIView {
         let digits = pad.layout.page == .digits
         var isDigit = false
         if digits, case .character(let value) = kind { isDigit = value.first?.isNumber == true }
-        cap.look = !digits ? .key : isDigit ? .digit : .plain
+        if case .character = kind { cap.look = !digits ? .key : isDigit ? .digit : .separator } else { cap.look = digits ? .plain : .key }
         // The button above the globe speaks for it.
         cap.isAccessibilityElement = kind != .globe
         var fill = theme.key, tint = theme.text
@@ -259,8 +259,8 @@ final class KeyboardPadView: UIView {
 }
 
 private final class KeyCap: UIView {
-    /// A key of the keyboard, a digit of the number pad, or a sign on the number pad that has no key around it.
-    enum Look { case key, digit, plain }
+    /// A key of the keyboard, a digit of the number pad, or its separator and other signs, which have no key around them.
+    enum Look { case key, digit, separator, plain }
     private let label = UILabel()
     private let image = UIImageView()
     private let small = UILabel()
@@ -280,7 +280,7 @@ private final class KeyCap: UIView {
             guard letters != oldValue else { return }
             // The space after the last letter would push the word to the left.
             under.attributedText = letters.map {
-                let text = NSMutableAttributedString(string: $0, attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .semibold), .kern: 2])
+                let text = NSMutableAttributedString(string: $0, attributes: [.font: UIFont.systemFont(ofSize: 9.5, weight: .semibold), .kern: 1.8])
                 text.addAttribute(.kern, value: 0, range: NSRange(location: text.length - 1, length: 1))
                 return text
             }
@@ -333,6 +333,7 @@ private final class KeyCap: UIView {
         // Measured on Apple's number pad. A phone on its side has no room for the letters.
         let roomy = look == .digit && bounds.height >= 40
         under.isHidden = !roomy
+        if look == .separator { label.frame = bounds.offsetBy(dx: 0, dy: -3.5) }
         if roomy {
             label.frame = CGRect(x: 0, y: bounds.height * 0.4 - 15, width: bounds.width, height: 30)
             under.frame = CGRect(x: 0, y: bounds.height * 0.813 - 7, width: bounds.width, height: 14)

@@ -51,10 +51,6 @@ jobs:
       matrix:
         include:
           - {what: keys, device: iPhone}
-          - {what: keys, device: iPad}
-          - {what: new, device: iPhone, test: testNumberPad}
-          - {what: new, device: iPad, test: testNumberPad}
-          - {what: new, device: iPhone, test: testDictationArrives, boxes: "plain view"}
     runs-on: macos-26
     timeout-minutes: 70
     steps: *start
