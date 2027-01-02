@@ -394,6 +394,7 @@ import FlowVoiceCore
             diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
             diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
             diagnostic("Keyboard memory", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.memory") ?? "Open keyboard to check")
+            diagnostic("Last dictation typed", AppGroupConstants.sharedDefaults.string(forKey: DeliveryReport.key) ?? "None yet")
             diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
             diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
             diagnostic("Microphone", PermissionService.microphoneStatusLabel)

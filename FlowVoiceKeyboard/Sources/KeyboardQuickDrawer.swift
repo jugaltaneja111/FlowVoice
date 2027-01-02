@@ -10,6 +10,7 @@ final class KeyboardQuickDrawer: UIView {
     var onAction: ((VoiceEdit.Action) -> Void)?
     /// The service that would do a voice edit, or nil when none is ready.
     var voiceEditService: (() -> String?)?
+    var lastDictation: (() -> (() -> Void)?)?
     private var preview: (source: String, result: String, by: String)?
     // Stays until the next action, while the usual status refreshes behind it.
     private var message: String?
@@ -168,7 +169,10 @@ final class KeyboardQuickDrawer: UIView {
                 self?.message = nil
                 self?.onVoiceEdit?()
             }
-            done([item(.proofread, "Proofread", image: UIImage(systemName: "checkmark.circle"), subtitle: note), translate, action])
+            let again = self?.lastDictation?().map { insert in
+                UIAction(title: "Insert last dictation", image: UIImage(systemName: "text.insert")) { _ in insert() }
+            }
+            done([again].compactMap { $0 } + [item(.proofread, "Proofread", image: UIImage(systemName: "checkmark.circle"), subtitle: note), translate, action])
         }
         return UIMenu(children: [voice, styles])
     }

@@ -75,5 +75,18 @@ for path in sorted(glob.glob(sys.argv[1] + "/*.ips"))[:2]:
         for f in d["threads"][d["faultingThread"]]["frames"][:14]: print("  ", d["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"), f.get("sourceFile"), f.get("sourceLine"))
     except Exception as error: print("CRASH unreadable", error)
 PY
+# Small copies for reading in the log, when asked for.
+if [ -n "${SHOW:-}" ]; then
+  python3 -I - "${out}/pictures" "${SHOW}" <<'PY'
+import base64, json, pathlib, re, subprocess, sys
+folder = pathlib.Path(sys.argv[1])
+for test in json.loads((folder / "manifest.json").read_text()):
+    for item in test["attachments"]:
+        name = item["suggestedHumanReadableName"]
+        if not re.match(sys.argv[2], name) or not item["exportedFileName"].endswith(".png"): continue
+        subprocess.run(["sips", "-Z", "620", "-s", "format", "jpeg", "-s", "formatOptions", "35", str(folder / item["exportedFileName"]), "--out", "/tmp/small.jpg"], capture_output=True)
+        print("PICTURE", name.split("_")[0].replace(" ", "-"), base64.b64encode(pathlib.Path("/tmp/small.jpg").read_bytes()).decode())
+PY
+fi
 rm -rf "${out}/result.xcresult"
 exit "${status}"

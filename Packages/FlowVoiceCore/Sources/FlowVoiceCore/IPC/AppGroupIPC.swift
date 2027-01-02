@@ -594,6 +594,12 @@ public enum DictationFlow {
         return now.timeIntervalSince(snapshot.updatedAt) > timeout
     }
 
+    /// The app has the microphone but did not start the recording that was asked for. It normally does so at once, and
+    /// a second request then would put the previous dictation's identity back, so that this one counts as typed already.
+    public static func shouldStartAgain(_ snapshot: DictationSessionSnapshot, now: Date = Date()) -> Bool {
+        snapshot.phase == .ready && snapshot.isContainerReady && now.timeIntervalSince(snapshot.updatedAt) > 2
+    }
+
     public static func cancel(snapshot: DictationSessionSnapshot) -> (DictationSessionSnapshot, DictationCommand) {
         var next = snapshot
         next.phase = .cancelled

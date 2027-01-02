@@ -77,6 +77,8 @@ final class KeyboardIdleView: UIView {
     var onVoiceEdit: (() -> Void)?
     var onAction: ((VoiceEdit.Action) -> Void)?
     var voiceEditService: (() -> String?)?
+    /// Types the last dictation again. Nil when there is none to type.
+    var lastDictation: (() -> (() -> Void)?)?
     var onDictate: (() -> Void)?
     var onSettingsChanged: ((FlowVoiceSettings) -> Void)?
     var onMenuChanged: (() -> Void)?
@@ -295,6 +297,10 @@ final class KeyboardIdleView: UIView {
         drawer.onVoiceEdit = { [weak self] in self?.onVoiceEdit?() }
         drawer.onAction = { [weak self] in self?.onAction?($0) }
         drawer.voiceEditService = { [weak self] in self?.voiceEditService?() }
+        drawer.lastDictation = { [weak self] in
+            guard let insert = self?.lastDictation?() else { return nil }
+            return { self?.setMenuVisible(false); insert() }
+        }
         drawer.replaceSelection = { [weak self] source, result in self?.replaceSelection?(source, result) }
         drawer.onMode = { [weak self] mode in
             guard let self else { return }
@@ -675,6 +681,9 @@ final class KeyboardIdleView: UIView {
         showNotice(message, seconds: 15) { [weak self] in self?.undo(text, replaced: replaced) }
         offersUndo = true
     }
+
+    /// Something was typed since the last dictation.
+    var hasTyped: Bool { !offersUndo }
 
     private func undo(_ text: String, replaced: String?) {
         onUndo?()

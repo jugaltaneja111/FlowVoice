@@ -351,6 +351,9 @@ final class AppModel: ObservableObject {
 
     private var openingKeyboard = false
     private var captureIsInstruction = false
+    /// The dictation being recorded or transcribed. The shared state can hold an older one's identity when the keyboard
+    /// writes at the same moment, and the keyboard would then take the new text for one that it has typed already.
+    private var captureID: UUID?
 
     func beginDictationSessionFromKeyboard() async {
         guard shortcutStatus == nil, !openingKeyboard else { return }
@@ -427,8 +430,14 @@ final class AppModel: ObservableObject {
                 engine: processed.engine
             ) else { return publishFailure("Could not save dictation. Retry in FlowVoice.") }
             try? FileManager.default.removeItem(at: fileURL)
+            #if MICCHECK
+            // As long as a service on the internet can take, so scripts/mic-check can put the keyboard away meanwhile.
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            #endif
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
+            if let captureID { snapshot.sessionID = captureID }
+            captureID = nil
             snapshot.finalText = processed.cleaned
             snapshot.partialText = processed.cleaned
             snapshot.engine = processed.engine
@@ -477,6 +486,7 @@ final class AppModel: ObservableObject {
             guard let container = AppGroupConstants.containerURL else { throw CocoaError(.fileNoSuchFile) }
             try audioSession.beginCapture(OpenRecording(fileName: RecordingFile.newName(), sessionID: command.id), in: container)
             captureIsInstruction = command.isInstruction == true
+            captureID = command.id
             var snapshot = ipcStore.loadSnapshot()
             snapshot.sessionID = command.id
             snapshot.languageCode = command.languageCode
@@ -496,6 +506,7 @@ final class AppModel: ObservableObject {
     }
 
     func cancelKeyboardDictation() {
+        captureID = nil
         stopMeterPublishing()
         audioSession.cancelCapture()
         ipcStore.saveOpenRecording(nil)
@@ -546,6 +557,8 @@ final class AppModel: ObservableObject {
                 quietMode: settings.quietModeDefault, diarize: false))
             var snapshot = ipcStore.loadSnapshot()
             snapshot.phase = .completed
+            if let captureID { snapshot.sessionID = captureID }
+            captureID = nil
             snapshot.finalText = result.text
             snapshot.audioLevel = 0
             snapshot.updatedAt = Date()

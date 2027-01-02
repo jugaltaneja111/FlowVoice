@@ -10,6 +10,7 @@ struct HostApp: App {
 struct HostView: View {
     private let box = UserDefaults.standard.string(forKey: "box") ?? "plain"
     @State private var text = ""
+    @State private var note = ""
     @State private var shown = 0
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var phase
@@ -20,11 +21,19 @@ struct HostView: View {
             switch box {
             case "web": WebBox(text: $text).frame(height: 200)
             case "view": TextViewBox(text: $text).frame(height: 120)
+            case "amount", "whole", "phone":
+                TextField("Amount", text: $text).keyboardType(box == "amount" ? .decimalPad : box == "whole" ? .numberPad : .phonePad)
+                    .textFieldStyle(.roundedBorder).focused($focused).accessibilityIdentifier("field")
+                TextField("Note", text: $note).textFieldStyle(.roundedBorder).accessibilityIdentifier("note")
             default:
                 TextField("Type here", text: $text, axis: .vertical)
                     .textFieldStyle(.roundedBorder).focused($focused).accessibilityIdentifier("field").id(shown)
             }
             Text(text).accessibilityIdentifier("typed")
+            if box == "plain" || box == "renew" {
+                // Puts the keyboard away and calls it back a little later.
+                Button("Hide") { focused = false; DispatchQueue.main.asyncAfter(deadline: .now() + 5) { focused = true } }
+            }
             Spacer()
         }
         .padding().onAppear { focused = true }

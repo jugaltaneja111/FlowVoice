@@ -85,27 +85,85 @@ final class MicTests: XCTestCase {
             host.launchArguments = ["-box", box]
             XCTAssertTrue(showKeyboard(host).exists, "\(box): no FlowVoice keyboard")
             let mic = host.buttons.matching(NSPredicate(format: "label == 'Dictate' AND identifier != 'dictation'")).firstMatch
-            func words() -> Int { host.staticTexts["typed"].label.lowercased().components(separatedBy: "invoice").count - 1 }
-            // The second dictation stays in the host. During the third, the person leaves while it is transcribed.
-            for round in 1...3 {
-                guard mic.waitForExistence(timeout: 10) else { XCTFail("\(box) \(round): no microphone"); picture("d \(box) \(round) no mic"); break }
+            func words() -> Int { host.staticTexts["typed"].label.lowercased().components(separatedBy: "office").count - 1 }
+            // The second dictation stays in the host. Then the person leaves while it is transcribed, and after that
+            // the keyboard is put away and called back. The app takes three seconds longer than usual in this check.
+            for (round, way) in ["opens the app", "stays", "leaves", "hides the keyboard"].enumerated() {
+                let hide = host.buttons["Hide"].firstMatch
+                if way == "hides the keyboard", !hide.exists { continue }
+                guard mic.waitForExistence(timeout: 10) else { XCTFail("\(box), \(way): no microphone"); picture("d \(box) \(round) no mic"); break }
+                let already = words()
                 mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                if round == 1 { _ = flow.wait(for: .runningForeground, timeout: 20); sleep(2) }
+                if round == 0 { _ = flow.wait(for: .runningForeground, timeout: 20); sleep(2) }
                 let insert = host.buttons["Insert"].firstMatch
                 var ready = false
                 for _ in 0..<40 where !ready { ready = insert.exists && insert.isHittable; if !ready { Thread.sleep(forTimeInterval: 0.5) } }
-                picture("d \(box) \(round) listening")
-                guard ready else { XCTFail("\(box) \(round): not listening"); host.activate(); break }
+                guard ready else { XCTFail("\(box), \(way): not listening"); picture("d \(box) \(round) not listening"); host.activate(); break }
                 sleep(2)
                 insert.tap()
-                if round == 3 { XCUIDevice.shared.press(.home); sleep(8); host.activate() }
-                for _ in 0..<40 where words() < round { Thread.sleep(forTimeInterval: 0.5) }
-                sleep(2)
-                picture("d \(box) \(round) typed")
-                print("MIC dictation: \(box) round \(round) typed \(words()) times, text: \(host.staticTexts["typed"].label)")
-                XCTAssertEqual(words(), round, "\(box), dictation \(round)")
+                if way == "leaves" { XCUIDevice.shared.press(.home); sleep(8); host.activate() }
+                if way == "hides the keyboard" { hide.tap() }
+                for _ in 0..<30 where words() == already { Thread.sleep(forTimeInterval: 0.5) }
+                sleep(3)
+                picture("d \(box) \(round) \(way)")
+                let offered = host.buttons.matching(NSPredicate(format: "label CONTAINS 'Insert again' OR label CONTAINS 'not typed yet'")).firstMatch.exists
+                print("MIC dictation: \(box), \(way): typed \(words() - already) times, offered again=\(offered)")
+                XCTAssertEqual(words() - already, 1, "\(box), \(way)")
             }
         }
+    }
+
+    /// Fields that take only numbers get large keys, and everything else stays as it was.
+    func testNumberPad() {
+        continueAfterFailure = true
+        let host = XCUIApplication(bundleIdentifier: "com.jugaltaneja.michost")
+        func key(_ name: String) -> XCUIElement { host.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND identifier != 'field'", name)).firstMatch }
+        func press(_ names: String...) { for name in names { key(name).tap() } }
+        func typed() -> String { host.staticTexts["typed"].exists ? host.staticTexts["typed"].label : "" }
+        for box in ["amount", "whole"] {
+            host.terminate()
+            host.launchArguments = ["-box", box]
+            guard showKeyboard(host).exists else { XCTFail("\(box): no FlowVoice keyboard"); continue }
+            sleep(2)
+            picture("n \(box)")
+            XCTAssertFalse(key("q").exists, "\(box) shows letters")
+            XCTAssertGreaterThan(key("5").frame.width, 90, "\(box) has small keys")
+            XCTAssertEqual(key(".").exists, box == "amount")
+            press("1", "2", "0")
+            if box == "amount" { press(".", "5", "7"); press("delete") }
+            XCTAssertEqual(typed(), box == "amount" ? "120.5" : "120")
+            XCTAssertTrue(key("letters").exists)
+            press("letters"); sleep(1)
+            XCTAssertTrue(key("q").exists || key("Q").exists, "No letters")
+            picture("n \(box) letters")
+            press("numbers"); sleep(1); press("number pad"); sleep(1)
+            XCTAssertFalse(key("q").exists)
+            press("9")
+            XCTAssertEqual(typed(), box == "amount" ? "120.59" : "1209")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(3)
+            picture("n \(box) side")
+            press("3")
+            XCTAssertEqual(typed(), box == "amount" ? "120.593" : "12093")
+            XCUIDevice.shared.orientation = .portrait
+            sleep(3)
+            host.textFields["note"].firstMatch.tap()
+            sleep(2)
+            picture("n \(box) note")
+            XCTAssertTrue(key("q").exists || key("Q").exists, "An ordinary field lost its letters")
+            XCTAssertTrue(key("space").exists)
+            host.textFields["field"].firstMatch.tap()
+            sleep(2)
+            XCTAssertFalse(key("q").exists, "The number pad did not come back")
+            print("MIC digits: \(box) typed \(typed())")
+        }
+        // iOS shows its own keyboard for telephone numbers.
+        host.terminate()
+        host.launchArguments = ["-box", "phone"]
+        host.launch()
+        sleep(5)
+        picture("n phone")
+        print("MIC digits: phone field shows FlowVoice=\(host.buttons["Keyboard options"].exists)")
     }
 
     /// Downloads TinyASR in Settings, which also turns it on.
