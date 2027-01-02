@@ -18,6 +18,7 @@ TinyASR is one small engine with a separate model for each language or group of 
 - A download can hold several languages, such as Hindi, Marathi and Urdu. It is downloaded once, and each language in it has its own switch.
 - FlowVoice listens only for the languages that are on. With more than one, a language detector picks for each phrase, so the language can change after a pause. Fewer languages mean fewer mix-ups. A phrase that could be either is read as Hindi when Hindi is on, because that model also writes English words. Hindi and Marathi sound alike to the detector: with both on, Marathi often comes out as Hindi, so turn on only the one you dictate in where that matters.
 - Hindi and Marathi can be written with English words in English letters, or all in their own script. Serbian, Uzbek, Chinese, Japanese, Norwegian, Arabic and Kurdish have choices too.
+- On 150 recordings each, read by this app on a GitHub Windows machine, TinyASR with Hindi and English on had 8 wrong words in 100 in English, 10 in Hindi and 30 in mixed speech. Nemotron had 15, 13 and 55, took five to nine times as long and used about three times the memory. The recordings are from FLEURS and MUCS 2021, and TinyASR may have been trained on them, so your own voice is the better test.
 - Dictionary spellings are given to TinyASR as hints. Nothing leaves the PC.
 - Removing a download removes all the languages in it. Downloads are checked when they arrive and again when they are loaded. They do not sync, because each device keeps its own files.
 
