@@ -54,7 +54,7 @@ static class SpeechCheck {
     internal static int Run(string what,string where){
         string log=what=="packs"?where:Path.Combine(where,"log.txt");
         void Say(string line)=>File.AppendAllText(log,line+"\n",new UTF8Encoding(false));
-        try{Task.Run(()=>what=="packs"?Packs(Say):what=="letters"?Task.Run(()=>File.WriteAllText(Path.Combine(where,"said-letters.json"),JsonSerializer.Serialize(JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(where,"said.json")))!.Select(Roman.Convert),plain),new UTF8Encoding(false))):Clips(what,where,Say)).GetAwaiter().GetResult();return 0;}
+        try{Task.Run(()=>what=="packs"?Packs(Say):Clips(what,where,Say)).GetAwaiter().GetResult();return 0;}
         catch(Exception e){Say("FAILED "+e);return 1;}
         finally{Inference.Stop();}
     }

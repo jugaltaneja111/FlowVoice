@@ -74,7 +74,7 @@ sealed partial class Program {
             var head=Text("On this PC",20,ink,true);head.Margin=new Thickness(6,12,6,0);content.Children.Add(head);
             content.Children.Add(Text(spoken.Length==1?"FlowVoice listens for "+Languages.Names(spoken)+" only.":
                 "FlowVoice listens for "+Languages.Names(spoken)+", and tells them apart as you speak. The fewer you switch on, the fewer mix-ups."+
-                // Measured: with both on, Marathi sentences had 36 wrong words in 100 instead of 21, mostly written as Hindi.
+                // Measured: with both on, Marathi sentences had 28 wrong words in 100 instead of 21. Hindi stayed the same.
                 (spoken.Any(c=>Languages.Base(c)=="hi") && spoken.Any(c=>Languages.Base(c)=="mr")?" Hindi and Marathi sound alike to it, so Marathi may come out as Hindi while both are on.":""),13.5,muted));
         }
         foreach(var pack in here){
