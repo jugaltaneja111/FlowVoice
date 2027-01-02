@@ -40,17 +40,19 @@ jobs:
       - name: Build the app
         working-directory: Android
         env:
-          KEY: ${{ matrix.for == 'phone' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # The key is for the phone's build only, and never for a pull request: this repository is public.
+          KEY: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && (secrets.ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_B64) || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ matrix.for == 'phone' && github.event_name != 'pull_request' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           # Without a lasting key in the repository's secrets, the build is signed with a throwaway one.
+          [ -n "$KEY" ] && echo "Signed with the lasting key" || echo "Signed with a throwaway key"
           if [ -n "$KEY" ]; then export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks"; echo "$KEY" | base64 -d > "$ANDROID_KEYSTORE_FILE"; fi
           ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }}
           mkdir -p /tmp/out; find app/build/outputs/apk -name '*.apk' -exec cp {} /tmp/out/ \;
           [ ${{ matrix.for }} = emulator ] || mv /tmp/out/app-release.apk /tmp/out/FlowVoice-Android-test.apk
-          ls -l /tmp/out
+          rm -f "$RUNNER_TEMP/key.jks"; ls -l /tmp/out
       - name: What is in the APK
         if: matrix.for == 'phone'
         run: |
