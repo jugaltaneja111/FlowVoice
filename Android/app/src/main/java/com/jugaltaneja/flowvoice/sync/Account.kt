@@ -10,7 +10,9 @@ import com.jugaltaneja.flowvoice.FlowVoice
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.speech.Problem
 import com.jugaltaneja.flowvoice.speech.Reply
+import com.jugaltaneja.flowvoice.speech.Unreached
 import com.jugaltaneja.flowvoice.speech.Web
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -102,7 +104,9 @@ class Account(private val app: FlowVoice) {
                 next.also(::keep)
             }
         }
-        val reply = Web.send(NAME, BuildConfig.CLOUD + path, headers(now.access), "application/json", seconds = 60, method = method, limit = 250_000_000, body = body?.let { text -> { it.write(text.toByteArray()) } })
+        suspend fun ask() = Web.send(NAME, BuildConfig.CLOUD + path, headers(now.access), "application/json", seconds = 60, method = method, limit = 250_000_000, body = body?.let { text -> { it.write(text.toByteArray()) } })
+        // Phones often lose the connection for a moment when they come back from another app. Only reading is safe to repeat.
+        val reply = try { ask() } catch (e: Unreached) { if (method != "GET") throw e; delay(2000); ask() }
         if (reply.status == 401) session?.let { session = Session(it.access, it.refresh, 0, it.person) }
         if (!reply.ok) throw Problem("Your account could not be reached. Error ${reply.status}")
         return reply.body

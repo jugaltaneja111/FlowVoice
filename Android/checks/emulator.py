@@ -64,7 +64,12 @@ def back():
 def words(): return [t for n in screen() for t in (n.get("text"), n.get("content-desc")) if t]
 def opened(tab):
     sh(f"cmd statusbar collapse; am start -W -n {APP}/.MainActivity"); time.sleep(1.5)
-    return press(f"^{tab}$")
+    # Settings has headings with the same names as the tabs, so the lowest one on the screen is meant.
+    for _ in range(6):
+        found = [middle(n) for n in screen() if tab in (n.get("text"), n.get("content-desc"))]
+        if found: tap(*max(found, key=lambda at: at[1])); time.sleep(1); return True
+        time.sleep(1)
+    log("no such tab:", tab); return False
 def typed():
     """The text of the field that is being typed in."""
     for node in screen():
@@ -288,7 +293,9 @@ def sign_in():
         if find("^Continue as Test Person$", 2) is None: press(pattern, 1)
     picture("sign-in"); press("^Continue as Test Person$"); time.sleep(3); press("(?i)^continue$|^open$", 1); time.sleep(6)
     check("signs in through the browser", ok is not None and find("^test@example.com$", 4) is not None and not account.problems, account.problems); picture("signed-in")
-    state = find("^Up to date", 15); check("a phone that signs in joins the account's sync", state is not None, [w for w in words() if "sync" in w.lower()][:4])
+    state = find("^Up to date", 15)
+    if state is None and press("^Turn on sync$", 1): log("  sync needed a second try"); state = find("^Up to date", 15)
+    check("a phone that signs in joins the account's sync", state is not None, [w for w in words() if "sync" in w.lower()][:4])
     opened("Notes"); check("a note from the iPhone is here", find("^Lamp from the iPhone$", 5) is not None); picture("notes")
     opened("Meetings"); check("a meeting from the iPhone is here", reach("^Fee talk from the iPhone$", 4) is not None)
     press("^Fee talk from the iPhone$"); ok = find("The fee stays the same", 4) is not None; picture("meeting-iphone"); reach("^Send the letter$", 3)
@@ -352,7 +359,7 @@ def meeting():
     for stop in {30: (.486, .505, .47), 33: (.572, .59, .555)}.get(level, (.431, .45, .415)):
         sh("cmd statusbar expand-notifications"); time.sleep(2)
         if level in (30, 33): tap(int(wide * (.923 if level == 30 else .891)), int(high * (.386 if level == 30 else .48))); time.sleep(1.5)
-        picture("meeting-notification"); tap(int(wide * .2), int(high * stop)); time.sleep(2); sh("cmd statusbar collapse")
+        picture("meeting-notification"); tap(int(wide * (.085 if level == 30 else .2)), int(high * stop)); time.sleep(2); sh("cmd statusbar collapse")
         if "String (Recording Meeting" not in sh("dumpsys notification --noredact"): ok = True; break
     if not check("the notification's Stop button ends the recording", ok): opened("Meetings"); press("^Stop$", 3)
     ok = True
@@ -397,8 +404,12 @@ def calendar():
         if re.search("android.title=String \\(Budget\\)", note): break
         time.sleep(5)
     check("a reminder appears for the meeting and not for the dentist", "String (Budget)" in note and "String (Dentist)" not in note)
-    sh("cmd statusbar expand-notifications"); time.sleep(2); picture("reminder"); press("^Budget$", 3); time.sleep(4); picture("reminder-recording")
-    check("its tap starts recording under the meeting's name", recording() and find("^Budget$", 2) is not None); press("^Stop$", 2); time.sleep(4)
+    sh("cmd statusbar expand-notifications"); time.sleep(2); picture("reminder"); press("^Budget$", 3); time.sleep(4)
+    # The first time, FlowVoice says what it records before it starts.
+    asked = find("^Before you record$", 2) is not None; starts = [middle(n) for n in screen() if "Record" in (n.get("text"), n.get("content-desc"))]
+    if asked and starts: tap(*max(starts, key=lambda at: at[1])); time.sleep(4)
+    picture("reminder-recording")
+    check("its tap starts recording under the meeting's name", recording() and "String (Recording Budget" in sh("dumpsys notification --noredact")); press("^Stop$", 2); time.sleep(4)
 
 level = int(sh("getprop ro.build.version.sdk"))
 sh("am set-debug-app --persistent com.android.chrome; echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line; pm grant com.android.chrome android.permission.POST_NOTIFICATIONS")

@@ -117,7 +117,12 @@ class AccountSync(private val app: FlowVoice) {
         } catch (e: Exception) {
             // Whatever went wrong, nothing half-done was kept (SyncEngine.run), so the next try starts from what was agreed.
             engine = null
-            say(if (app.account.person.value == null) "Session ended. Sign in again to sync." else "Sync could not finish. Your data is safe on this phone and FlowVoice will try again." + if (e is Problem) " ${e.message}." else "")
+            val why = if (e is Problem) " ${e.message}." else ""
+            say(when {
+                app.account.person.value == null -> "Session ended. Sign in again to sync."
+                now.value.linked -> "Sync could not finish. Your data is safe on this phone and FlowVoice will try again.$why"
+                else -> "Sync is not on yet.$why Then choose Turn on sync."
+            })
         } finally { now.update { it.copy(working = false) } }
         if (again) connect(create = false)
     }
