@@ -47,7 +47,25 @@ jobs:
           /tmp/check nemotron /tmp/nemotron /tmp/clips/$set /tmp/nemotron.tsv
           $go collect $set nemotron /tmp/nemotron.tsv
           $go score $set
+  least:
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          bash scripts/get-tinyasr.sh
+          k=$(dirname "$(find Packages/OfflineSpeech/TinyASR.xcframework/macos* -name '*.a')")
+          clang -O2 -I"$k/Headers" -o /tmp/least Trial/least.c "$k"/*.a
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
+          for f in en-ru-uk.tzf hi-mr-ur.tzf silero_vad.onnx; do curl -fsSL https://huggingface.co/TelegramMessenger/TinyASR/resolve/688bb321efd4609a4ff1378647faba0a6ce4e48e/models/$f.gz | gunzip > /tmp/$f; done
+          for set in english hindi; do /tmp/env/bin/python -I Trial/compare.py clips $set 1; done
+          for how in "1 1" "0 1" "0 2"; do echo "RESULT beam and threads $how"; /tmp/least /tmp/en-ru-uk.tzf /tmp/silero_vad.onnx en /tmp/clips/english/0.wav $how; /tmp/least /tmp/hi-mr-ur.tzf /tmp/silero_vad.onnx hi /tmp/clips/hindi/0.wav $how; done
   app:
+    if: contains(github.event.head_commit.message, '[app]')
     strategy:
       fail-fast: false
       matrix:

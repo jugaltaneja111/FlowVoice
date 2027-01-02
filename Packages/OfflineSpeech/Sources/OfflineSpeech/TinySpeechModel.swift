@@ -75,6 +75,8 @@ public final class TinySpeechModel: OfflineRecognizer, @unchecked Sendable {
         models = [:]
         tinylid_free(detector)
         detector = nil
+        // iOS otherwise keeps counting the freed memory against the app for a while.
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     private func model(_ file: String, _ folder: URL) throws -> OpaquePointer {
