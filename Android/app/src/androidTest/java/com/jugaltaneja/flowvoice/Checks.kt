@@ -1,16 +1,19 @@
 package com.jugaltaneja.flowvoice
 
 import android.app.ActivityManager
+import android.net.Uri
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.jugaltaneja.flowvoice.data.Dictation
 import com.jugaltaneja.flowvoice.data.Engine
+import com.jugaltaneja.flowvoice.data.MeetingState
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.data.SpokenLanguage
 import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.speech.Wav
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -76,6 +79,18 @@ class Checks {
             val manager = app.getSystemService(ActivityManager::class.java)
             manager.runningAppProcesses.firstOrNull { it.processName.endsWith(":speech") }?.let {
                 say("RESULT ${engine.title} memory: ${manager.getProcessMemoryInfo(intArrayOf(it.pid))[0].totalPss / 1024} MB")
+            }
+            if (engine == Engine.Tiny) {
+                // A file from elsewhere becomes a meeting with text and a summary.
+                app.settings.change { it.copy(engine = Engine.Tiny) }
+                assertEquals(null, app.transcripts.import(Uri.fromFile(clips.first { "english-2" in it.name })))
+                val end = System.nanoTime() + 60_000_000_000
+                while (app.library.meetings.value.none { it.state == MeetingState.Ready || it.state == MeetingState.Stopped } && System.nanoTime() < end) delay(300)
+                val meeting = app.library.meetings.value.first()
+                val minutes = app.library.minutes(meeting.id)!!
+                say("RESULT imported file: ${meeting.state} ${meeting.problem} ${minutes.seconds} s: ${minutes.transcript}")
+                assertTrue(meeting.state == MeetingState.Ready && "Japanese" in minutes.transcript && minutes.summary.isNotEmpty() && minutes.seconds in 16.0..17.0)
+                app.library.deleteMeeting(meeting.id)
             }
             app.offline.release()
             app.models.remove(engine)
