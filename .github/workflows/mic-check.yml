@@ -14,6 +14,9 @@ jobs:
         device: [iPad, iPhone]
         test: [testMicrophoneSwitch, testMicrophoneButton]
         include:
+          - {device: iPhone, test: testDictationArrives}
+          - {device: iPhone, test: testNumberPad}
+          - {device: iPad, test: testNumberPad}
           # The least room for the switch.
           - {device: iPad mini, test: testMicrophoneSwitch}
     runs-on: macos-26
