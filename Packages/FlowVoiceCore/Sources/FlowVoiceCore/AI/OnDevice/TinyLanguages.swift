@@ -191,12 +191,12 @@ public struct TinyLanguageChoice: Sendable {
     public mutating func next(heard: String, certainty: Float) -> String {
         guard let heard = languages.first(where: { $0.caseInsensitiveCompare(heard) == .orderedSame }) else { return sure ?? start }
         let mixed = heard == "en" && !mixers.isEmpty
-        if certainty >= (mixed ? 0.7 : 0.6) {
+        if certainty >= (mixed ? 0.7 : 0.5) {
             sure = heard
             return heard
         }
-        if let sure { return sure }
-        return !mixed && certainty >= 0.4 ? heard : start
+        // On short phrases of real speech the best guess was right more often than any fixed language.
+        return sure ?? (mixed ? start : heard)
     }
 
     /// Another language to try when a phrase with speech in it came out empty.

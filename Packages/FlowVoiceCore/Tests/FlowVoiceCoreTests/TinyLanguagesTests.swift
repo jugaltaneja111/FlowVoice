@@ -65,10 +65,10 @@ final class TinyLanguagesTests: XCTestCase {
 
     func testUnsurePhrasesStayInTheLanguageOfTheOthers() {
         var choice = TinyLanguageChoice(["hi", "mr", "en"])
-        XCTAssertEqual(choice.next(heard: "mr", certainty: 0.5), "mr", "the best guess when nothing is known yet")
+        XCTAssertEqual(choice.next(heard: "mr", certainty: 0.2), "mr", "the best guess when nothing is known yet")
         XCTAssertEqual(choice.next(heard: "ta", certainty: 0.9), "hi", "not one of the chosen")
         XCTAssertEqual(choice.next(heard: "mr", certainty: 0.9), "mr")
-        XCTAssertEqual(choice.next(heard: "hi", certainty: 0.5), "mr")
+        XCTAssertEqual(choice.next(heard: "hi", certainty: 0.45), "mr")
         XCTAssertEqual(choice.sure, "mr")
         var next = TinyLanguageChoice(["hi", "mr", "en"], recent: "mr")
         XCTAssertEqual(next.next(heard: "hi", certainty: 0.3), "mr")
