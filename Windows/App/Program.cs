@@ -21,6 +21,7 @@ sealed partial class Program : Application {
         if(args.Length==2 && args[0]=="--screens")return Screens(args[1]);
         if(args.Length==3 && args[0]=="--front")return Front(args[1],args[2]);
         if(args.Length==2 && args[0]=="--long")return LongMeeting(args[1]);
+        if(args.Length==3 && args[0]=="--speech")return SpeechCheck.Run(args[1],args[2]);
         if(args.Contains("--check")) {
             try {
                 using var logo=TrayLogo();
@@ -50,7 +51,7 @@ sealed partial class Program : Application {
                     || Core.Format("See you. I'm late. GST is due. Jugal knows... ","Very casual","jugle=Jugal","")!="see you. I'm late. GST is due. Jugal knows..."
                     || Core.Format("I can't meet joe","Professional","joe=Jo","")!="I cannot meet Jo"
                     || Core.Format("br","Natural","","br=Best regards")!="Best regards") return 2;
-                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();Microphone.Check();SelfCorrection.Check();TapLock.Check();Hush.Check();SpokenEnter.Check();
+                Route.Check(check);Conversation.Check();Echo.Check();Voices.Check();Comparison.Check();Roman.Check();Learner.Check();VoiceEdit.Check(check);CleanReply.Check();CloudText.Check(check);Task.Run(()=>CalendarCheck.Check()).GetAwaiter().GetResult();WindowsSide.Check(check);Task.Run(()=>SyncCheck.Check()).GetAwaiter().GetResult();CheckWriting(check);MeetingSummary.Check();Desktop.CheckTargets();Capture.Check();Meeting.Check();Call.Check();Microphone.Check();SelfCorrection.Check();TapLock.Check();Hush.Check();SpokenEnter.Check();Languages.Check(check);TinyAsr.Check();ScratchThat.Check();Paragraphs.Check(check);
                 foreach(uint m in new uint[]{1,2,4})if(!new Chord(m,77).Valid)return 8;
                 var app=new Program(true);
                 app.Render();
@@ -61,7 +62,7 @@ sealed partial class Program : Application {
                 app.main.WindowState=WindowState.Maximized;
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-dict","Sample dictation");
                 app.store.Put("entry-"+DateTime.UtcNow.Ticks+"-note","Sample note");
-                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Models","Compare","Style","Snippets","Dictionary"}){
+                foreach(string view in new[]{"Home","Settings","Notetaker","Scratchpad","Models","Languages","Compare","Style","Snippets","Dictionary"}){
                     app.Open(view);if(app.main.WindowState!=WindowState.Maximized)return 9;
                     app.content.Measure(new Size(620,double.PositiveInfinity));
                     app.content.Arrange(new Rect(0,0,620,app.content.DesiredSize.Height));
@@ -127,6 +128,9 @@ sealed partial class Program : Application {
     Func<IWaveIn>? pretend;
     // And for what a speech engine would hear.
     string? pretendSaid;
+    // The latest dictation that FlowVoice typed: where, what and when. "Scratch that" can take it back.
+    (nint Window,Desktop.Editor Field,string Text,long At)? typed;
+    long began;
     (IWaveIn Device,bool Missing) OpenMic()=>pretend!=null?(pretend(),false):Microphone.Open(store.Get("mic"));
     Capture? clip;
     Meeting? meeting;
@@ -255,7 +259,16 @@ sealed partial class Program : Application {
         if(exiting)return;
         // An offer to take notes stays on the bar when there is nothing to say.
         if(result is "Paste sent" or "Typing sent" && prompt!="")Draw();else{prompt="";due=null;Notify(result);}
-        if(result is "Paste sent" or "Typing sent")Watch(source,field,last);
+        if(result is "Paste sent" or "Typing sent"){typed=(source,field!,last,Environment.TickCount64);Watch(source,field,last);}
+    }
+    async Task<string> TakeBack((nint Window,Desktop.Editor Field,string Text,long At) latest,CancellationToken ct){
+        if(source!=latest.Window)return "Your last dictation is in another window. Nothing was removed";
+        switch(await Desktop.Scratch(source,latest.Field,latest.Text,ct)){
+            case Desktop.Scratched.Done:typed=null;return "Removed"+(pasting.Id!=0 && LastDictation==latest.Text?" · "+pasting+" brings it back":"");
+            case Desktop.Scratched.Changed:return "The text before the cursor has changed. Nothing was removed";
+            case Desktop.Scratched.Away:return "Click behind your last dictation, then say it again";
+            default:return "This app doesn't let FlowVoice remove text. Press Ctrl+Z instead";
+        }
     }
     void Copy(string value) {try {Clipboard.SetText(value);offerCopy=false;Notify("Copied");}catch {Tell("The clipboard is busy. Try again.");}}
 
@@ -305,7 +318,7 @@ sealed partial class Program : Application {
         try{if(meeting && !Ask("Start Notetaker",(named==""?"":"For “"+named+"”.\n\n")+(playback?"Record your microphone and ALL audio playing on the default Windows output, including notifications? Choose the same output in your call. Headphones give the best result.":"Record your microphone only?")+"\n\nGet everyone's consent. "+MeetingTerms(playback),"Start recording",extra:listening))return;}
         finally{starting=false;}
         note=meeting;scratchCapture=scratch;editCapture=edit;locked=tapped=false;var slot=edit?voiceEditing:dictation;heldBy=side?null:slot;string held=side?"the mouse button":slot.ToString();holding=side?()=>input.Held:()=>slot.Chord.Held(Desktop.Down);
-        source=Desktop.GetForegroundWindow();
+        source=Desktop.GetForegroundWindow();began=Environment.TickCount64;
         target=null;
         recordStyle=Core.Style(Desktop.App(source),Desktop.Title(source),store.Get("Style"),store.Get("mode","Natural"));
         cancel=stopping=reachedLimit=micHeard=quiet=false;level=0;
@@ -432,6 +445,10 @@ sealed partial class Program : Application {
                 notice=await ApplyEdit(raw,field!,selected!,pending.Token);
                 return;
             }
+            if(!note && !scratchCapture && recordStyle!="Verbatim" && typed is {} latest && began-latest.At<=ScratchThat.Window && ScratchThat.Said(raw) && store.Get("scratch-that","yes")=="yes"){
+                ClearClip();phase="Removing…";Draw();
+                notice=await TakeBack(latest,pending.Token);return;
+            }
             lastWasNote=note;
             bool fallback=false;string meetingKey="";
             var (words,enter)=note || scratchCapture || recordStyle=="Verbatim" || store.Get("say-enter")!="yes"?(raw,false):SpokenEnter.Read(raw);
@@ -440,7 +457,7 @@ sealed partial class Program : Application {
             if(note)last=Writing.Format(store,raw,recordStyle);
             else {
                 phase="Polishing…";Draw();
-                (last,fallback)=await Writing.Clean(store,words,recordStyle,pending.Token);
+                (last,fallback)=await Writing.Clean(store,words,recordStyle,pending.Token,paragraphs:true);
                 pending.Token.ThrowIfCancellationRequested();
                 if(exiting)return;
             }
@@ -469,6 +486,7 @@ sealed partial class Program : Application {
                 bool arrived=notice is "Paste sent" or "Typing sent";
                 if(enter && arrived){bool sent=await Desktop.PressEnter(source,field!,last,before,pending.Token);notice+=sent?" · Enter pressed":" · Enter not pressed, check the text first";quick=sent;arrived=!sent;}
                 else quick=arrived;
+                typed=arrived?(source,field!,last,Environment.TickCount64):null;
                 if(arrived)Watch(source,field,last);
             }
 

@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
-    <Version>0.17.0</Version>
+    <Version>0.18.0</Version>
     <ApplicationIcon>FlowVoice.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
@@ -36,6 +36,14 @@
     <DownloadFile Condition="!Exists('Voices\voice.onnx')" Retries="4" SourceUrl="https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx" DestinationFolder="Voices" DestinationFileName="voice.onnx"/>
     <VerifyFileHash File="Voices\segmentation.onnx" Hash="220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"/>
     <VerifyFileHash File="Voices\voice.onnx" Hash="53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"/>
+  </Target>
+  <!-- TinyASR, built from source once, with the small files it always needs. Languages are downloaded in the app. -->
+  <ItemGroup>
+    <TinyFile Include="Tiny\tinyasr.dll;Tiny\silero_vad.onnx;Tiny\tinylid.bin;Tiny\tinypar.tpar;Tiny\TinyASR.LICENSE.txt"/>
+    <None Include="@(TinyFile)" Link="Tiny\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+  <Target Name="GetTinyAsr" BeforeTargets="PrepareForBuild">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\GetTinyAsr.ps1&quot;"/>
   </Target>
   <Target Name="CreateFlowVoiceIcon" BeforeTargets="PrepareForBuild">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\MakeIcon.ps1&quot;"/>

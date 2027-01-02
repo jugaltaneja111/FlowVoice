@@ -22,9 +22,15 @@ sealed partial class Program {
             string said0=app.store.Get(app.store.Entries().First());
             foreach(string look in new[]{"Light","Dark"}){
                 app.store.Put("appearance",look);
-                foreach(string view in new[]{"Home","Notetaker","Scratchpad","Dictionary","Snippets","Style","Models","Compare"}){
+                foreach(string view in new[]{"Home","Notetaker","Scratchpad","Dictionary","Snippets","Style","Models","Languages","Compare"}){
                     app.Open(view);app.Picture(app.main,Path.Combine(folder,look+"-"+view+".png"));
                 }
+                // With two downloads on this PC, and one on its way.
+                Model.Pretend=[Model.Tiny.Id,Languages.Pack("hi").Id,Languages.Pack("en").Id];
+                app.store.Put("tinyasr-languages","hi,en");app.store.Put("engine","ElevenLabs");app.progressMessage="Tamil, Telugu, Kannada and Malayalam   ·   42%";app.downloaded=.42;app.transferring=Languages.Pack("ta");app.asked[app.transferring]=["ta"];
+                app.Open("Languages");app.view.ScrollToTop();app.Picture(app.main,Path.Combine(folder,look+"-Languages-ready.png"));app.view.ScrollToEnd();app.Picture(app.main,Path.Combine(folder,look+"-Languages-ready2.png"));app.view.ScrollToTop();
+                app.Open("Models");app.Picture(app.main,Path.Combine(folder,look+"-Models-ready.png"));
+                Model.Pretend=[];app.store.Put("tinyasr-languages","");app.progressMessage="";app.transferring=null;app.asked.Clear();
                 var hour=DateTime.Today.AddHours(DateTime.Now.Hour);
                 app.store.Put(CalendarKey,"x");app.calendarRead=true;app.upcoming=[new("1","Weekly review",hour,hour.AddHours(1),"https://meet.google.com/abc-defg-hij",true),
                     new("2","Budget call with the finance and operations teams",hour.AddDays(1),hour.AddDays(1).AddMinutes(45),"https://zoom.us/j/1",true),new("3","Site visit",hour.AddDays(1).AddHours(1),hour.AddDays(1).AddHours(2),null,false)];
@@ -112,7 +118,7 @@ sealed partial class Program {
         var root=(FrameworkElement)window.Content;double w=window.ActualWidth,h=window.ActualHeight;
         if(window==main){w=root.ActualWidth;h=root.ActualHeight;}
         string picture=Path.GetFileNameWithoutExtension(file);
-        if(picture.StartsWith("Bar-") || picture is "Light-Settings-General" or "Light-Settings-Speech" or "Light-Settings-Shortcuts" or "Light-Home" or "Light-Start")Layout(root,picture);
+        if(picture.StartsWith("Bar-") || picture is "Light-Settings-General" or "Light-Settings-Speech" or "Light-Settings-Shortcuts" or "Light-Home" or "Light-Start" or "Light-Models" or "Light-Languages" or "Light-Languages-ready" or "Light-Models-ready")Layout(root,picture);
         var shot=new DrawingVisual();
         using(var draw=shot.RenderOpen()){
             draw.DrawRectangle(window==main?window.Background:Paint("#DDE3EC"),null,new Rect(0,0,w,h));

@@ -10,7 +10,7 @@ namespace FlowVoice;
 sealed partial class Program {
     string query="";
     void Nav(string title,string code,Action click) {
-        var active=page==title || (page=="Compare" && title=="Models") || (page=="Meeting" && title=="Notetaker");if(title=="Home")title="Dictation";
+        var active=page==title || (page is "Compare" or "Languages" && title=="Models") || (page=="Meeting" && title=="Notetaker");if(title=="Home")title="Dictation";
         var b=Btn(title,click);
         var row=Row();
         var icon=Glyph(code,active?purple:muted,16);icon.Width=22;icon.TextAlignment=TextAlignment.Center;row.Children.Add(icon);
@@ -72,6 +72,7 @@ sealed partial class Program {
         Footer();
         if(page=="Models"){ModelPage();return;}
         if(page=="Compare"){ComparePage();return;}
+        if(page=="Languages"){LanguagePage();return;}
         if(page=="Meeting"){MeetingPage();return;}
         if(page is "Home" or "Notetaker" or "Scratchpad"){History(page=="Notetaker");return;}
         if(page is "Dictionary" or "Snippets"){Rules(page);return;}

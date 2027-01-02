@@ -9,7 +9,7 @@ namespace FlowVoice;
 sealed partial class Program {
     Func<bool> Providers(){
         var plan=Route.Read(store);
-        var box=Section("Speech engine","Nemotron suits Hindi, English and mixed speech. Hinglish writes in English letters. Parakeet has no Hindi. Download models in Models.");
+        var box=Section("Speech engine","TinyASR is small and reads the languages you pick in Models"+(Model.Tiny.Ready?", now "+Languages.Names(Languages.Spoken(store)):"")+". Nemotron suits Hindi, English and mixed speech. Hinglish writes in English letters. Parakeet has no Hindi.");
         var engine=Line(box,"Engine","",Menu(["ElevenLabs",..Route.Choices(plan.Engine)],plan.Engine));
         var backup=Line(box,"If it fails","A model on this PC to use instead",Menu(["None",..Route.Choices(plan.Backup)],plan.Backup));
         var strict=Switch(box,"Offline only","Never send audio or text to a cloud service",plan.Strict);
@@ -21,6 +21,8 @@ sealed partial class Program {
         var commands=Switch(box,"Voice commands","Say new line, new paragraph, comma or question mark",store.Get("commands")=="yes");
 
         var corrections=Switch(box,"Tidy my self-corrections","“Thursday, no, Wednesday” becomes “Wednesday”. History keeps what you said. Off in Verbatim.",Writing.Corrects(store));
+        var scratch=Switch(box,"Say “scratch that” to take it back","On its own, within a minute, it removes the dictation before it. Only while that text is right before the cursor. Not in terminals or Verbatim.",store.Get("scratch-that","yes")=="yes");
+        var split=Switch(box,"Split long dictations into paragraphs","From about 300 characters, on this PC and with any engine. Not in WhatsApp style or Verbatim, or when pasting is off in Privacy.",store.Get("paragraphs","yes")=="yes");
         var enter=Switch(box,"Say “press enter” to send","At the end of a dictation. Enter is pressed only once your text shows in the same field. Not in terminals or Verbatim.",store.Get("say-enter")=="yes");
 
         PasswordBox Secret(string name)=>new(){Password=store.Get(name),Width=300};
@@ -103,7 +105,7 @@ sealed partial class Program {
                 Tell("Download your selected speech models in Models and choose a different backup.");return false;}
             if((language!="Original" || name=="Qwen") && !Model.Qwen.Ready){Tell("Download Qwen in Models first.");return false;}
             if(language!="Original" && name!="Qwen"){Tell("Select Qwen processing to enable local translation.");return false;}
-            if(primary=="Parakeet" && (code=="hi" || code=="hin")){Tell("Choose Nemotron for Hindi or clear the language code.");return false;}
+            if(primary=="Parakeet" && (code=="hi" || code=="hin")){Tell("Choose TinyASR or Nemotron for Hindi, or clear the language code.");return false;}
             if((code!="" && !Regex.IsMatch(code,"^[a-z]{2,3}$")) || string.IsNullOrWhiteSpace(model.Text)){
                 Tell("Use a two or three letter language code or leave it blank. Enter a Scribe model.");return false;}
             if(chose && writer=="Qwen" && !Model.Qwen.Ready){Tell("Download Qwen in Models to write meeting summaries, or choose another service.");return false;}
@@ -120,7 +122,7 @@ sealed partial class Program {
             store.Put("OpenAIKey",open.Password.Trim());store.Put("OpenAIModel",om.Text.Trim());
             store.Put("GroqKey",groq.Password.Trim());store.Put("GroqModel",gm.Text.Trim());
             store.Put("instructions",preferences.Text.Trim());store.Put("fillers",fillers.IsChecked==true?"yes":"no");
-            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("corrections",corrections.IsChecked==true?"yes":"no");store.Put("say-enter",enter.IsChecked==true?"yes":"no");
+            store.Put("commands",commands.IsChecked==true?"yes":"no");store.Put("corrections",corrections.IsChecked==true?"yes":"no");store.Put("say-enter",enter.IsChecked==true?"yes":"no");store.Put("scratch-that",scratch.IsChecked==true?"yes":"no");store.Put("paragraphs",split.IsChecked==true?"yes":"no");
             foreach(var (service,menu,main) in new[]{("Groq",gb,gm),("OpenAI",ob,om),("Custom",cb,cm)}){
                 string spare=menu.Text.Trim();if(spare=="" || spare==main.Text.Trim())spare="None";
                 // Left as it is, the usual one keeps following the model above.

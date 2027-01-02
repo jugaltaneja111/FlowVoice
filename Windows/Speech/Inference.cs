@@ -29,6 +29,8 @@ static class Inference {
         }
         children.Clear();
     }
+    // The most memory any of the running processes has needed, for checks.
+    internal static long Most(){long most=0;foreach(var p in children.Values)try{p.Refresh();most=Math.Max(most,p.PeakWorkingSet64);}catch{}return most;}
     static async Task Unload(CancellationToken ct){
         try{await Task.Delay(TimeSpan.FromMinutes(3),ct);if(!ct.IsCancellationRequested)Stop();}
         catch(OperationCanceledException){}
@@ -113,6 +115,16 @@ static class Inference {
             WhisperFactory? whisper=null;OfflineRecognizer? parakeet=null;OnlineRecognizer? nemotron=null;
             LLamaWeights? weights=null;ModelParams? options=null;
             OfflineSpeakerDiarization? changes=null;SpeakerEmbeddingExtractor? voice=null;
+            if(model==Model.Tiny || model==Model.Paragraphs){
+                using var tiny=new TinyAsr();
+                while(await input.ReadLineAsync() is string asked){
+                    var job=JsonSerializer.Deserialize<InferenceRequest>(asked)!;
+                    // Without audio it is a text that needs paragraphs.
+                    string answer=job.Audio==null?tiny.Split(job.Prompt):JsonSerializer.Serialize(tiny.Read(job.Audio,job.Language.Split(','),job.Prompt));
+                    await output.WriteLineAsync("\nFV:"+JsonSerializer.Serialize(answer));
+                }
+                GC.KeepAlive(locks);return 0;
+            }
             if(model==Model.Whisper || model==Model.Hinglish)whisper=WhisperFactory.FromPath(model.PathAt(0));
             else if(model==Model.Parakeet){
                 var config=new OfflineRecognizerConfig();

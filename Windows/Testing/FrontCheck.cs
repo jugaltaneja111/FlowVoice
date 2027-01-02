@@ -127,7 +127,30 @@ sealed partial class Program {
         Mode(0x77);Say("Not taken press enter");need(Page().StartsWith("refuse|2|") && !notice.Contains("Enter pressed"),"nothing is sent when the text does not arrive");
         Mode(0x78);Say("Moved away press enter");need(Page()=="move|2|Meet on Wednesday.|Moved away" && notice.Contains("Enter not pressed"),"nothing is sent when another field has the focus");
         Mode(0x76);Say("Press enter");need(Page()=="normal|2|Meet on Wednesday.|" && notice.StartsWith("Say your text first"),"the words alone press nothing");
-        store.Put("say-enter","no");pretendSaid=null;
+        store.Put("say-enter","no");
+        // "Scratch that" on its own takes back the dictation before it, and nothing else.
+        Mode(0x76);Say("First line stays.");Say("Second line goes.");need(Page().EndsWith("|First line stays.Second line goes."),"two dictations");
+        Say("Scratch that.");need(Page().EndsWith("|First line stays.") && notice.StartsWith("Removed"),"only the last one is taken back");shot("8-scratched");
+        Say("कल शाम को ऑफ़िस में मीटिंग है।");Say("स्क्रैच दैट");need(Page().EndsWith("|First line stays.") && notice.StartsWith("Removed"),"Hindi too");
+        KeyDown(17,16,18,86);Settle(80);KeyUp(86,18,16,17);for(int i=0;i<30 && (busy || !Page().EndsWith("है।"));i++)Wait(200);need(Page().EndsWith("|First line stays.कल शाम को ऑफ़िस में मीटिंग है।"),"the paste shortcut brings it back");
+        Say("Scratch that.");need(Page().EndsWith("|First line stays."),"and it can be taken back again");
+        Say("Typed after it");KeyDown(88);KeyUp(88);Wait(400);Say("Scratch that.");need(Page().EndsWith("|First line stays.Typed after itx") && notice.Contains("has changed"),"text the person added is safe: "+notice);
+        KeyDown(8);KeyUp(8);Wait(400);Say("Scratch that.");need(Page().EndsWith("|First line stays."),"once it is as it was, it works");
+        string talk=string.Join(" ",Enumerable.Repeat("We checked the sales invoices and the purchase invoices for the whole quarter. Two of them had no papers, so we asked for those.",2))+" Now let me talk about the office move. The new place is ready and the movers will come on Sunday morning. Please label each box with your name.";
+        Say(talk);bool split=last.Contains('\n');say("Paragraphs: "+last.Replace("\n","/"));need(split,"a long dictation has paragraphs");
+        Say("Scratch that.");need(Page().EndsWith("|First line stays."),"paragraphs are taken back as well");
+        Say("Left alone.");typed=typed!.Value with{At=typed.Value.At-ScratchThat.Window-5000};Say("Scratch that.");need(Page().EndsWith("Left alone.Scratch that."),"after a minute the words are typed");
+        store.Put("scratch-that","no");Mode(0x76);Say("One.");Say("Scratch that.");need(Page().EndsWith("|One.Scratch that."),"switched off, the words are typed");store.Put("scratch-that","yes");
+        Say("Two.");KeyDown(9);KeyUp(9);Wait(400);Say("Scratch that.");need(Page().EndsWith("Two.") && !notice.StartsWith("Removed"),"nothing is taken from another field: "+notice);
+        try{opened!.Kill(true);}catch{}
+        // A plain Windows app.
+        using var pad=Process.Start("notepad.exe");nint paper=0;for(int i=0;i<60 && Desktop.App(paper=Desktop.GetForegroundWindow()).ToLowerInvariant()!="notepad";i++)Settle(250);
+        need(Desktop.App(paper).ToLowerInvariant()=="notepad","Notepad is in front");Wait(800);
+        string Paper()=>Desktop.Target(paper) is {} sheet?Desktop.Read(paper,sheet)??"unreadable":"no field";
+        Say("Keep this line.");Say("Take this one back.");say("Notepad: "+Paper());Say("Scratch that.");need(Paper()=="Keep this line." && notice.StartsWith("Removed"),"it works in Notepad: "+Paper()+" · "+notice);
+        Say(talk);Say("Scratch that.");need(Paper()=="Keep this line.","and with paragraphs: "+Paper());
+        try{pad!.Kill(true);}catch{}
+        pretendSaid=null;
     }
     // The newest dictation follows edits and deletions in History.
     void CheckLast(){

@@ -1,3 +1,6 @@
 FlowVoice.ico
 bin/
 obj/
+# Built and unpacked by GetTinyAsr.ps1
+Tiny/*
+!Tiny/paragraphs.rs

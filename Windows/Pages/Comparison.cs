@@ -245,7 +245,7 @@ sealed partial class Program {
         benchmarking=true;comparing=new();
         var token=comparing.Token;var rows=new List<Comparison.Row>();
         var samples=Enumerable.Range(0,Comparison.All.Length).Where(i=>store.Get(SampleKey(i))!="").ToArray();
-        string key=store.Get("key");var terms=Route.Read(store).Terms??[];
+        string key=store.Get("key");var route=Route.Read(store);var terms=route.Terms??[];
         // Blank language, as in normal use. A saved language code would hide detection mistakes.
         var options=SpeechOptions.Read(store) with {Language=""};
         string end="Comparison finished.";
@@ -258,7 +258,7 @@ sealed partial class Program {
                     var wav=Convert.FromBase64String(store.Get(SampleKey(i)));
                     var watch=Stopwatch.StartNew();
                     try {
-                        var heard=engine=="ElevenLabs"?await Core.Transcribe(wav,key,options,terms,token):await Route.Local(engine,wav,options,token,terms);
+                        var heard=engine=="ElevenLabs"?await Core.Transcribe(wav,key,options,terms,token):await route.Local(engine,wav,options,token);
                         rows.Add(new(engine,i,heard.Text,watch.Elapsed.TotalSeconds,false));
                     }catch when(!token.IsCancellationRequested){
                         rows.Add(new(engine,i,"",watch.Elapsed.TotalSeconds,true));

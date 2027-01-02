@@ -1,0 +1,56 @@
+name: Windows TinyASR trial
+# Measures TinyASR against Nemotron inside the Windows app. Nothing here is published, and this file is removed afterwards.
+on:
+  push:
+    branches: [claude/windows-tinyasr]
+    paths: [.github/workflows/windows-tiny-trial.yml, Windows/Trial/**]
+permissions:
+  contents: read
+jobs:
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: english, engines: 'TinyASR:hi,en TinyASR:en TinyASR:hi,en,mr,ur,gu,ta Nemotron' }
+          - { set: hindi, engines: 'TinyASR:hi,en TinyASR:hi TinyASR:hi,en,mr,ur,gu,ta Nemotron' }
+          - { set: hinglish, engines: 'TinyASR:hi,en Nemotron' }
+          - { set: marathi, engines: 'TinyASR:mr TinyASR:mr,en TinyASR:hi,en,mr' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env: { PYTHONUTF8: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview -v q
+      - shell: pwsh
+        run: |
+          python -m venv $env:RUNNER_TEMP\env; $py="$env:RUNNER_TEMP\env\Scripts\python.exe"; & $py -m pip install --quiet numpy soundfile
+          $root="$env:RUNNER_TEMP\clips"; New-Item -ItemType Directory $root | Out-Null; $set='${{ matrix.set }}'
+          & $py Windows\Trial\compare.py $root clips $set 150; if ($LASTEXITCODE) { throw 'clips' }
+          Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors | Format-List
+          foreach ($engine in @('letters') + '${{ matrix.engines }}'.Split(' ')) {
+            $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--speech',$engine,"$root\$set" -Wait -PassThru
+            if ($p.ExitCode) { Get-Content "$root\$set\log.txt" -Encoding utf8; throw "$engine failed" }
+          }
+          Get-Content "$root\$set\log.txt" -Encoding utf8
+          & $py Windows\Trial\compare.py $root score $set
+  commands:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview -v q
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object Speech.Synthesis.SpeechSynthesizer; $n = 0; $root = "$env:RUNNER_TEMP\said"; New-Item -ItemType Directory $root | Out-Null
+          $form = New-Object Speech.AudioFormat.SpeechAudioFormatInfo(16000,[Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[Speech.AudioFormat.AudioChannel]::Mono)
+          foreach ($name in $voice.GetInstalledVoices().VoiceInfo.Name) { $voice.SelectVoice($name); foreach ($rate in -3,0,2) { foreach ($text in 'Scratch that.','Delete that.') {
+            $voice.Rate = $rate; $voice.SetOutputToWaveFile("$root\$n.wav",$form); $voice.Speak($text); $voice.SetOutputToNull(); "$n $name $rate $text"; $n++ } } }
+          foreach ($engine in 'TinyASR:hi,en','TinyASR:en') {
+            $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--speech',$engine,$root -Wait -PassThru
+            Get-Content "$root\log.txt" -Encoding utf8; Get-Content "$root\$($engine.Replace(':','-').Replace(',','+')).json" -Encoding utf8
+          }

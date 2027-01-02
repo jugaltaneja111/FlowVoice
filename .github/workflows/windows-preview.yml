@@ -102,6 +102,23 @@ jobs:
           Get-Content memory.txt
           if ($p.ExitCode -ne 0) { throw 'Memory check failed' }
 
+  # Every TinyASR language: downloaded, checked, loaded and removed, as the app does it. Started by hand only.
+  languages:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build Windows/FlowVoice.csproj -c Release -o preview
+      - shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $p = Start-Process .\preview\FlowVoice.exe -ArgumentList '--speech','packs',"$pwd\packs.txt" -Wait -PassThru
+          Get-Content packs.txt -Encoding utf8
+          if ($p.ExitCode -ne 0) { throw 'A language does not work' }
+
   # A call in a real browser: the offer on the bar, and the question in front of the browser.
   # Then the mouse button, Esc and the paste shortcut. Started by hand only.
   calls:

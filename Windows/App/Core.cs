@@ -24,7 +24,8 @@ sealed record SpeechOptions(string Region,string Model,string Language) {
 
 sealed record Word(double Start,double End,string Text);
 sealed record Segment(double Start,double End,string Text,Word[]? Words=null);
-sealed record Heard(string Text,Segment[] Segments);
+// Missed: somebody spoke, but no words came out.
+sealed record Heard(string Text,Segment[] Segments,bool Missed=false);
 
 static class Core {
     // Correct spellings from the dictionary, offered to the speech engine as hints.

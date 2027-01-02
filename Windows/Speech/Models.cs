@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -8,7 +9,8 @@ using System.Threading.Tasks;
 using System.Runtime.Intrinsics.X86;
 
 namespace FlowVoice;
-sealed record Asset(string File,long Size,string Hash);
+// From, Packed and PackedHash are set when the file is downloaded under another name and compressed with gzip.
+sealed record Asset(string File,long Size,string Hash,string From="",long Packed=0,string PackedHash="");
 sealed record Model(string Id,string Title,string Detail,string Repo,string Revision,params Asset[] Parts){
     internal static readonly Model Whisper=new("Whisper","Whisper Small","Replaced by Nemotron, which is faster and far more accurate for Hindi","ggerganov/whisper.cpp","5359861c739e955e79d9a303bcbc70fb988958b1",
         new Asset("ggml-small.bin",487601967,"1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"));
@@ -30,48 +32,69 @@ sealed record Model(string Id,string Title,string Detail,string Repo,string Revi
     internal static readonly Model Voices=new("Voices","Speaker labels","","","",
         new("segmentation.onnx",5992913,"220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"),
         new("voice.onnx",28281165,"53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"));
-    internal static readonly Model[] All=[Nemotron,Hinglish,Parakeet,Whisper,Qwen];
+    // Comes with the app too: finds speech, tells languages apart and splits long text into paragraphs. Its languages are
+    // downloaded one by one, see Languages.cs.
+    static readonly Asset paragraphs=new("tinypar.tpar",809036,"0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9");
+    internal static readonly Model Tiny=new("TinyASR","TinyASR","Recommended · Small and fast · you choose the languages, Hindi and English among them · Apache 2.0","TelegramMessenger/TinyASR","",
+        new("silero_vad.onnx",2204103,"f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
+        new("tinylid.bin",4443098,"fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"),paragraphs);
+    // The same program for text alone, when no TinyASR language is on this PC.
+    internal static readonly Model Paragraphs=new("Paragraphs","Paragraphs","","","",paragraphs);
+    internal static readonly Model[] All=[Tiny,Nemotron,Hinglish,Parakeet,Whisper,Qwen];
     // Whisper Small is no longer offered. It keeps working where it is already installed.
     internal bool Offered=>this!=Whisper || Ready;
-    internal static Model For(string id)=>id=="Voices"?Voices:All.Single(x=>x.Id==id);
+    internal static Model For(string id)=>id switch{"Voices"=>Voices,"Paragraphs"=>Paragraphs,_=>All.Single(x=>x.Id==id)};
     internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FlowVoice","Models");
-    internal string Folder=>Id=="Voices"?Path.Combine(AppContext.BaseDirectory,"Voices"):Path.Combine(Root,Id);
+    internal string Folder=>Id switch{"Voices"=>Path.Combine(AppContext.BaseDirectory,"Voices"),"TinyASR" or "Paragraphs"=>Path.Combine(AppContext.BaseDirectory,"Tiny"),
+        _=>Id.StartsWith("TinyASR-",StringComparison.Ordinal)?Path.Combine(Root,"TinyASR"):Path.Combine(Root,Id)};
     internal string PathAt(int i)=>Path.Combine(Folder,Parts[i].File);
     internal long Size=>Parts.Sum(x=>x.Size);
-    internal bool Ready=>Parts.All(x=>new FileInfo(Path.Combine(Folder,x.File)) is {Exists:true} f && f.Length==x.Size);
+    internal long Download=>Parts.Sum(x=>x.Packed>0?x.Packed:x.Size);
+    // Stand-ins for files on this PC, for checks and pictures.
+    internal static string[] Pretend=[];
+    internal bool Ready=>Pretend.Contains(Id) || (this==Tiny?Languages.Packs.Any(p=>p.Ready) && Here:Here);
+    bool Here=>Parts.All(x=>new FileInfo(Path.Combine(Folder,x.File)) is {Exists:true} f && f.Length==x.Size);
     internal static int Threads=>Math.Clamp(Environment.ProcessorCount/2,1,8);
     internal static bool Vector=>Avx2.IsSupported;
     static readonly HttpClient web=new(){Timeout=Timeout.InfiniteTimeSpan};
-    internal static async Task Verify(Stream input,Asset part,CancellationToken ct){
-        if(input.Length!=part.Size || !Convert.ToHexString(await SHA256.HashDataAsync(input,ct)).Equals(part.Hash,StringComparison.OrdinalIgnoreCase))
+    internal static Task Verify(Stream input,Asset part,CancellationToken ct)=>Verify(input,part.Size,part.Hash,ct);
+    static async Task Verify(Stream input,long size,string hash,CancellationToken ct){
+        if(input.Length!=size || !Convert.ToHexString(await SHA256.HashDataAsync(input,ct)).Equals(hash,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Model verification failed. Download again.");
     }
     internal async Task Install(IProgress<double> progress,CancellationToken ct){
         Directory.CreateDirectory(Folder);
-        if(new DriveInfo(Path.GetPathRoot(Folder)!).AvailableFreeSpace<Size+100_000_000)throw new IOException("Not enough disk space.");
+        if(new DriveInfo(Path.GetPathRoot(Folder)!).AvailableFreeSpace<Size+Parts.Sum(x=>x.Packed)+100_000_000)throw new IOException("Not enough disk space.");
         long done=0;
         foreach(var part in Parts){
-            string path=Path.Combine(Folder,part.File),tmp=path+".partial";
+            string path=Path.Combine(Folder,part.File),tmp=path+".partial",whole=path+".unpacked";
+            bool packed=part.Packed>0;long size=packed?part.Packed:part.Size;
             try{
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromMinutes(2));
                 var token=timeout.Token;
-                using var response=await web.GetAsync($"https://huggingface.co/{Repo}/resolve/{Revision}/{part.File}",HttpCompletionOption.ResponseHeadersRead,token);
+                using var response=await web.GetAsync($"https://huggingface.co/{Repo}/resolve/{Revision}/{(packed?part.From:part.File)}",HttpCompletionOption.ResponseHeadersRead,token);
                 response.EnsureSuccessStatusCode();
                 await using var src=await response.Content.ReadAsStreamAsync(token);
                 await using(var file=new FileStream(tmp,FileMode.Create,FileAccess.ReadWrite,FileShare.None,131072,true)){
                     byte[] buf=new byte[131072];int n;long last=0;
                     while((n=await src.ReadAsync(buf,token))>0){
                         timeout.CancelAfter(TimeSpan.FromMinutes(2));
-                        if(file.Position+n>part.Size)throw new InvalidDataException();
+                        if(file.Position+n>size)throw new InvalidDataException();
                         await file.WriteAsync(buf.AsMemory(0,n),token);
                         done+=n;
-                        if(done-last>1048576){progress.Report((double)done/Size);last=done;}
+                        if(done-last>1048576){progress.Report((double)done/Download);last=done;}
                     }
-                    file.Position=0;await Verify(file,part,token);
+                    file.Position=0;await Verify(file,size,packed?part.PackedHash:part.Hash,token);
+                    if(packed){
+                        file.Position=0;
+                        await using var unpack=new GZipStream(file,CompressionMode.Decompress);
+                        await using var to=new FileStream(whole,FileMode.Create,FileAccess.ReadWrite,FileShare.None,131072,true);
+                        await unpack.CopyToAsync(to,token);to.Position=0;await Verify(to,part,token);
+                    }
                 }
-                File.Move(tmp,path,true);
-            }finally{File.Delete(tmp);}
+                File.Move(packed?whole:tmp,path,true);
+            }finally{File.Delete(tmp);File.Delete(whole);}
         }
         progress.Report(1);
     }

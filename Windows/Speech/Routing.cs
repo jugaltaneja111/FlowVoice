@@ -10,22 +10,31 @@ using System.IO;
 using System.Security.Cryptography;
 
 namespace FlowVoice;
-sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? Terms=null){
-    internal static readonly string[] LocalSpeech=["Nemotron","Hinglish","Parakeet","Whisper"];
+// Terms are the spellings that ElevenLabs may be charged for. Spellings are the same words for an engine on this PC.
+sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? Terms=null,string[]? Spellings=null,string[]? Spoken=null){
+    internal static readonly string[] LocalSpeech=["TinyASR","Nemotron","Hinglish","Parakeet","Whisper"];
     internal static IEnumerable<string> Choices(string current)=>LocalSpeech.Where(id=>id==current || Model.For(id).Offered);
     internal static Route Read(Store s)=>new(s.Get("engine","ElevenLabs"),s.Get("offline")=="yes",s.Get("backup","None"),s.Get("vulkan")=="yes",
-        s.Get("hints","yes")=="yes"?Core.Terms(s.Get("Dictionary")):null);
+        s.Get("hints","yes")=="yes"?Core.Terms(s.Get("Dictionary")):null,Core.Terms(s.Get("Dictionary")),Languages.Spoken(s));
     internal bool Cloud=>!Strict && Engine=="ElevenLabs";
     internal bool HasBackup=>LocalSpeech.Contains(Backup) && Backup!=Engine && Model.For(Backup).Ready;
     internal bool Available(string key)=> (Cloud && key!="") || (LocalSpeech.Contains(Engine) && Model.For(Engine).Ready) || HasBackup;
-    internal static async Task<Heard> Local(string id,byte[] wav,SpeechOptions opts,CancellationToken ct,string[]? terms=null){
+    internal async Task<Heard> Local(string id,byte[] wav,SpeechOptions opts,CancellationToken ct){
         string lang=opts.Language switch{"eng"=>"en","hin"=>"hi",_=>opts.Language};
-        if(id=="Parakeet" && lang=="hi")throw new InvalidOperationException("Choose Nemotron for Hindi.");
+        if(id=="TinyASR"){
+            // It has its own list of languages, so the code for ElevenLabs counts only when it is one of them.
+            string[] codes=Spoken??[];
+            if(codes.Length==0)throw new InvalidOperationException("Download a language for TinyASR in Models first.");
+            if(codes.FirstOrDefault(c=>Languages.Base(c)==lang) is {} one)codes=[one];
+            var heard=JsonSerializer.Deserialize<Heard>(await Inference.Run(Model.Tiny,new(wav,string.Join(',',codes),string.Join(' ',Spellings??[])),false,ct))??throw new InvalidDataException();
+            return heard.Missed?throw new InvalidOperationException("TinyASR heard you but could not write it. Audio kept for retry."):heard;
+        }
+        if(id=="Parakeet" && lang=="hi")throw new InvalidOperationException("Choose TinyASR or Nemotron for Hindi.");
         // The Hinglish model was trained with this code. It still accepts Hindi speech.
         if(id=="Hinglish")lang="en";
         // A short glossary biases spelling only. Language detection still runs on the audio.
         string hint="";
-        if(id=="Whisper")hint=Hint(terms??[]);
+        if(id=="Whisper")hint=Hint(Terms??[]);
         return JsonSerializer.Deserialize<Heard>(await Inference.Run(Model.For(id),new(wav,lang,hint),false,ct))??throw new InvalidDataException();
     }
     // At most 240 characters. A long term that does not fit leaves room for shorter ones after it.
@@ -37,11 +46,11 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? T
     internal async Task<Heard> Recognize(byte[] wav,string key,SpeechOptions opts,Action<string> status,CancellationToken ct){
         try{
             if(Cloud && key!="")return await Core.Transcribe(wav,key,opts,Terms??[],ct);
-            if(LocalSpeech.Contains(Engine))return await Local(Engine,wav,opts,ct,Terms);
+            if(LocalSpeech.Contains(Engine))return await Local(Engine,wav,opts,ct);
             throw new InvalidOperationException("Select an installed speech model.");
         }catch when(!ct.IsCancellationRequested && HasBackup){
             status(Backup);
-            return await Local(Backup,wav,opts,ct,Terms);
+            return await Local(Backup,wav,opts,ct);
         }
     }
     internal static string Prompt(string input,string style,string target,string preferences,bool continued=false,bool corrects=false){
@@ -108,7 +117,7 @@ sealed record Route(string Engine,bool Strict,string Backup,bool Gpu,string[]? T
         Model.Verify(bytes,fixture,default).GetAwaiter().GetResult();
         bytes.Position=0;
         try{Model.Verify(bytes,fixture with{Hash="0"},default).GetAwaiter().GetResult();throw new Exception("Bad digest accepted");}catch(InvalidDataException){}
-        if(Model.Whisper.Offered!=Model.Whisper.Ready || !Choices("Whisper").Contains("Whisper") || Choices("Nemotron").First()!="Nemotron")throw new Exception("Model choices");
+        if(Model.Whisper.Offered!=Model.Whisper.Ready || !Choices("Whisper").Contains("Whisper") || Choices("Nemotron").First()!="TinyASR")throw new Exception("Model choices");
         foreach(var m in Model.All)if(m.Parts.Any(x=>Convert.FromHexString(x.Hash).Length!=32))throw new Exception("Bad manifest");
         using var child=Process.Start(new ProcessStartInfo(Environment.ProcessPath!,"--local-worker echo cpu"){CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardInput=true})!;
         child.StandardInput.WriteLine("ping");child.StandardInput.Close();

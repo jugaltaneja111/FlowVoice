@@ -7,6 +7,7 @@ using System.Windows;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 
 namespace FlowVoice;
 static class Desktop {
@@ -328,6 +329,61 @@ static class Desktop {
         }catch(OperationCanceledException){return false;}
         catch{return false;}
         static int Count(string all,string part){int n=0;for(int at=0;(at=all.IndexOf(part,at,StringComparison.Ordinal))>=0;at+=part.Length)n++;return n;}
+    }
+    internal enum Scratched { Done, Changed, Unreadable, Away }
+    // Takes back text that FlowVoice typed: selects it, makes sure that exactly this text is selected, and presses Backspace.
+    // Only while it still stands right before the cursor in the same field. Anything else is left alone.
+    internal static async Task<Scratched> Scratch(nint window,Editor original,string text,CancellationToken token){
+        static string Bare(string s)=>string.Concat(s.Where(c=>!char.IsWhiteSpace(c) && c!='\u200b' && c!='\ufeff'));
+        try{
+            string wanted=Bare(text);
+            if(original.Kind!=Host.Editor || wanted=="")return Scratched.Unreadable;
+            for(int i=0;i<40 && KeysDown();i++)await Task.Delay(40,token);
+            if(!Same(window,original))return Scratched.Away;
+            // Follow the box that is on the page now.
+            if(Target(window) is {} now)original=now;
+            TextPattern? Words(){
+                for(var (node,depth)=(AutomationElement.FocusedElement,0);node!=null && depth<5;node=TreeWalker.RawViewWalker.GetParent(node),depth++)
+                    if(!node.Current.IsPassword && node.GetRuntimeId().SequenceEqual(original.Id))return node.TryGetCurrentPattern(TextPattern.Pattern,out var p)?(TextPattern)p:null;
+                return null;
+            }
+            if(Words() is not {} field)return Scratched.Unreadable;
+            var at=field.GetSelection();
+            if(at.Length!=1)return Scratched.Unreadable;
+            // Something else is selected, so the cursor is no longer behind the text.
+            if(at[0].GetText(1)!="")return Scratched.Changed;
+            var caret=at[0];var range=caret.Clone();
+            range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start,TextUnit.Character,-text.Length);
+            // Apps count line breaks and joined letters differently, so the start is moved until the text fits.
+            string found=Bare(range.GetText(-1));
+            for(int i=0;found!=wanted;i++){
+                int off=found.Length-wanted.Length;
+                if(i==80 || off==0 || !(off>0?found.EndsWith(wanted,StringComparison.Ordinal):wanted.EndsWith(found,StringComparison.Ordinal)))return Scratched.Changed;
+                if(range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start,TextUnit.Character,Math.Sign(off)*Math.Max(1,Math.Abs(off)/2))==0)return Scratched.Changed;
+                found=Bare(range.GetText(-1));
+            }
+            // A space before it belongs to what was there already.
+            while(range.GetText(1) is {Length:1} first && char.IsWhiteSpace(first[0]) && !char.IsWhiteSpace(text[0]))
+                if(range.MoveEndpointByUnit(TextPatternRangeEndpoint.Start,TextUnit.Character,1)==0)break;
+            if(Bare(range.GetText(-1))!=wanted)return Scratched.Changed;
+            string? before=Read(window,original);
+            range.Select();
+            bool ours=false;
+            for(int i=0;i<10 && !ours;i++){
+                await Task.Delay(40,token);
+                if(!Same(window,original))return Scratched.Away;
+                ours=Words()?.GetSelection() is [var held] && Bare(held.GetText(-1))==wanted;
+            }
+            if(!ours){caret.Select();return Scratched.Unreadable;}
+            token.ThrowIfCancellationRequested();
+            Tap(8);
+            for(int i=0;i<30;i++){
+                await Task.Delay(50);
+                if(Read(window,original) is not {} left || left!=before)return Scratched.Done;
+            }
+            return Scratched.Unreadable;
+        }catch(OperationCanceledException){throw;}
+        catch{return Scratched.Unreadable;}
     }
     internal static async Task<string> Insert(nint window,Editor? original,string text,bool allowPaste,CancellationToken token) {
         try {
