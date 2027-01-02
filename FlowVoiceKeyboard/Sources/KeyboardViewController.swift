@@ -140,6 +140,19 @@ final class KeyboardViewController: UIInputViewController {
         refreshUI()
         // iOS otherwise holds back touches near the screen's edge, where Q, A and delete are.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Self.noteMemory() }
+    }
+
+    /// For Diagnostics in the app: what iOS allows a keyboard differs by device and isn't documented.
+    private static func noteMemory() {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return }
+        let used = Int(info.phys_footprint), left = os_proc_available_memory()
+        AppGroupConstants.sharedDefaults.set("\(used >> 20) MB used" + (left > 0 ? " of \((used + left) >> 20) MB" : ""), forKey: "keyboard.memory")
     }
 
     override func viewDidLayoutSubviews() {
@@ -678,8 +691,8 @@ final class KeyboardViewController: UIInputViewController {
                 fallbackNote = "ElevenLabs was unavailable, so FlowVoice used on-device speech."
             }
         }
-        if settings.usesOfflineModel(forKeyboard: true), AppGroupConstants.isAppGroupAvailable {
-            throw AppTranscription.required("Recording saved. Tap Open FlowVoice to transcribe it with Nemotron.")
+        if let model = settings.activeOfflineModel(forKeyboard: true), AppGroupConstants.isAppGroupAvailable {
+            throw AppTranscription.required("Recording saved. Tap Open FlowVoice to transcribe it with \(model.name).")
         }
         let localText = try await KeyboardSpeechTranscriber.transcribe(
             fileURL: recording,

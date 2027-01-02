@@ -1,0 +1,48 @@
+name: TinyASR trial
+# Measures TinyASR as the iPhone app runs it. Nothing is published, and this file is removed afterwards.
+on:
+  push:
+    branches: [claude/ios-tinyasr]
+    paths: [.github/workflows/tiny-trial.yml, Trial/**, Packages/OfflineSpeech/**, scripts/get-tinyasr.sh]
+permissions:
+  contents: read
+jobs:
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [english, hindi, hinglish]
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash scripts/get-tinyasr.sh
+      - name: Build
+        run: |
+          (cd Trial && swift build -c release --product letters 2>&1 | tail -3 && ln -s "$(swift build -c release --show-bin-path)/letters" /tmp/letters)
+          cd Packages/OfflineSpeech && swift build -c release --product OfflineSpeechCheck 2>&1 | tail -30
+          ln -s "$(swift build -c release --show-bin-path)/OfflineSpeechCheck" /tmp/check
+          sysctl hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu machdep.cpu.brand_string hw.memsize || true
+      - name: TinyASR
+        run: |
+          set -o pipefail
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
+          go="/tmp/env/bin/python -I Trial/compare.py"; set="${{ matrix.set }}"
+          $go clips $set 150
+          /tmp/check tiny /tmp/tiny /tmp/clips/$set /tmp/tiny.tsv
+          $go collect $set tiny /tmp/tiny.tsv
+          $go long $set
+          /tmp/check tiny /tmp/tiny /tmp/long /tmp/long.tsv
+          $go scorelong $set /tmp/long.tsv
+          $go score $set
+      - name: Nemotron
+        timeout-minutes: 35
+        run: |
+          go="/tmp/env/bin/python -I Trial/compare.py"; set="${{ matrix.set }}"
+          /tmp/check nemotron /tmp/nemotron /tmp/clips/$set /tmp/nemotron.tsv
+          $go collect $set nemotron /tmp/nemotron.tsv
+          $go score $set

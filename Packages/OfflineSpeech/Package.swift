@@ -11,8 +11,10 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: []),
     ],
     targets: [
-        .target(name: "OfflineSpeech", dependencies: ["FlowVoiceCore", "FluidAudio"], swiftSettings: [.swiftLanguageMode(.v5)]),
-        // Transcribes a folder of recordings on a Mac: OfflineSpeechCheck <model folder> <recordings> <output> [whole]
+        .target(name: "OfflineSpeech", dependencies: ["FlowVoiceCore", "FluidAudio", "TinyASR"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        // Built from source by scripts/get-tinyasr.sh.
+        .binaryTarget(name: "TinyASR", path: "TinyASR.xcframework"),
+        // Transcribes a folder of recordings on a Mac: OfflineSpeechCheck <nemotron|tiny> <model folder> <recordings> <output> [whole]
         .executableTarget(name: "OfflineSpeechCheck", dependencies: ["OfflineSpeech"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

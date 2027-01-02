@@ -271,7 +271,7 @@ public enum SpeechEngineResolver {
         forKeyboard: Bool
     ) -> SpeechEngineResolution {
         let elevenLabs = settings.elevenLabs
-        let localName = settings.usesOfflineModel(forKeyboard: forKeyboard) ? "On-device Nemotron" : "On-device Apple Speech"
+        let localName = "On-device " + (settings.activeOfflineModel(forKeyboard: forKeyboard)?.name ?? "Apple Speech")
         let modelID = forKeyboard && elevenLabs.keyboardMode == .realtime
             ? elevenLabs.resolvedRealtimeModelID
             : elevenLabs.resolvedBatchModelID

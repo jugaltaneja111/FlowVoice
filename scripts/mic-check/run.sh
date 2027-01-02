@@ -15,6 +15,7 @@ f=[(r,d["name"],d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() i
 f=[x for x in f if x[1]=="iPhone 17" or "iPad Air 11" in x[1] or "iPad Pro 11" in x[1]] or f
 print(sorted(f)[-1][2])')"
 xcrun simctl list devices | grep "${device}"
+bash "${root}/scripts/get-tinyasr.sh" || exit 1
 xcodegen generate --spec project.yml
 (cd "${root}" && xcodegen generate)
 xcodebuild build-for-testing -project MicCheck.xcodeproj -scheme MicCheck -destination "id=${device}" -derivedDataPath build -quiet CODE_SIGN_IDENTITY=- &

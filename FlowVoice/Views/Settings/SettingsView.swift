@@ -41,7 +41,7 @@ import FlowVoiceCore
                     }
                     NavigationLink { speech } label: {
                         LabeledContent {
-                            Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : model.settings.offlineModel ? "Nemotron" : "Apple")
+                            Text(model.settings.speechEngine == .elevenLabs ? "ElevenLabs" : model.settings.activeOfflineModel(forKeyboard: false)?.name ?? "Apple")
                         } label: { Label("Transcription", systemImage: "waveform") }
                     }
                     NavigationLink { keyboard } label: { Label("Keyboard & history", systemImage: "keyboard") }
@@ -160,7 +160,8 @@ import FlowVoiceCore
                     settingsLabel("Quiet / whisper mode", subtitle: "Makes quiet speech louder before it is transcribed")
                 }
             }
-            OfflineModelSection()
+            OfflineModelSection(.tiny)
+            OfflineModelSection(.nemotron)
             if model.settings.speechEngine == .elevenLabs {
                 Section {
                     Picker("Keyboard mode", selection: $model.settings.elevenLabs.keyboardMode) {
@@ -392,6 +393,7 @@ import FlowVoiceCore
             )
             diagnostic("App Group probe", model.ipcStore.loadAppGroupProbe() == nil ? "Missing" : "Reachable")
             diagnostic("Keyboard key at last check", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.lastKeyCheck") ?? "Open keyboard to check")
+            diagnostic("Keyboard memory", AppGroupConstants.sharedDefaults.string(forKey: "keyboard.memory") ?? "Open keyboard to check")
             diagnostic("Keychain group", AppGroupConstants.resolution.keychainAccessGroup ?? "Default")
             diagnostic("Team ID", AppGroupConstants.resolution.teamIdentifier ?? "Unknown")
             diagnostic("Microphone", PermissionService.microphoneStatusLabel)
