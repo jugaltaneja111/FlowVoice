@@ -67,11 +67,12 @@ sealed partial class TinyAsr : IDisposable {
         string heard=Words(found);
         return (among.FirstOrDefault(c=>c.Equals(heard,StringComparison.OrdinalIgnoreCase))??among.First(c=>Languages.Base(c)==Languages.Base(heard)),sure);
     }
-    // Hindi's model also writes English words, and no other model writes Hindi. So with Hindi among the languages, another one has to be clear.
+    // Hindi's model also writes English words, while the English one cannot write Hindi. So where both are spoken, English has to be clear.
     internal static string Pick((string Code,float Sure) heard,string before,string[] codes){
         if(heard.Sure>=.7f)return heard.Code;
         if(before!="" && codes.Contains(before))return before;
-        return codes.FirstOrDefault(c=>Languages.Base(c)=="hi")??(heard.Sure>=.4f?heard.Code:codes[0]);
+        string? hindi=codes.FirstOrDefault(c=>Languages.Base(c)=="hi");
+        return heard.Sure<.4f || Languages.Base(heard.Code)=="en"?hindi??(heard.Sure<.4f?codes[0]:heard.Code):heard.Code;
     }
 
     sealed record Spoken(string text,double start,double end,bool join=false);
@@ -96,8 +97,8 @@ sealed partial class TinyAsr : IDisposable {
         if(wav.WaveFormat.SampleRate!=16000 || wav.WaveFormat.Channels!=1 || wav.WaveFormat.BitsPerSample!=16)throw new InvalidDataException("Audio format");
         var pcm=new byte[wav.Length];wav.ReadExactly(pcm,0,pcm.Length);
         var text=new StringBuilder();var all=new List<(double Start,double End,string Text)>();bool missed=false;
-        // Where the first phrase is unclear: Hindi if it is spoken here, or else the last clear language.
-        string before=codes.FirstOrDefault(c=>Languages.Base(c)=="hi")??last;
+        // The last clear language helps with an unclear first phrase, but not where it could be English and the phrase Hindi.
+        string before=codes.Any(c=>Languages.Base(c)=="hi")?"":last;
         foreach(var (from,to) in Conversation.Phrases(pcm)){
             var floats=new float[(to-from)/2];
             for(int i=0;i<floats.Length;i++)floats[i]=BitConverter.ToInt16(pcm,from+2*i)/32768f;
@@ -140,6 +141,6 @@ sealed partial class TinyAsr : IDisposable {
 
     internal static void Check(){
         if(Pick(("en",.9f),"hi",["hi","en"])!="en" || Pick(("en",.6f),"hi",["hi","en"])!="hi" || Pick(("en",.6f),"",["en","hi-Deva"])!="hi-Deva" ||
-           Pick(("fr",.5f),"",["en","fr"])!="fr" || Pick(("fr",.3f),"",["en","fr"])!="en" || Pick(("fr",.6f),"en",["en","fr"])!="en" || Pick(("fr",.5f),"ta",["en","fr"])!="fr")throw new Exception("Language choice");
+           Pick(("fr",.5f),"",["en","fr"])!="fr" || Pick(("fr",.3f),"",["en","fr"])!="en" || Pick(("en",.6f),"en",["hi","en"])!="en" || Pick(("ta",.5f),"",["hi","en","ta"])!="ta" || Pick(("hi",.5f),"",["en","hi"])!="hi" || Pick(("en",.3f),"",["ta","en","hi"])!="hi" || Pick(("fr",.6f),"en",["en","fr"])!="en" || Pick(("fr",.5f),"ta",["en","fr"])!="fr")throw new Exception("Language choice");
     }
 }

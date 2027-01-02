@@ -16,7 +16,7 @@ TinyASR listens only for the languages switched on under Models → Languages. T
 TinyASR is one small engine with a separate model for each language or group of related ones. Models → Languages lists 73 languages in 37 downloads of about 30 to 40 MB. Languages of Windows, the keyboards and the country come first.
 
 - A download can hold several languages, such as Hindi, Marathi and Urdu. It is downloaded once, and each language in it has its own switch.
-- FlowVoice listens only for the languages that are on. With more than one, a language detector picks for each phrase, so the language can change after a pause. Fewer languages mean fewer mix-ups. A phrase that could be either is read as Hindi when Hindi is on, because that model also writes English words.
+- FlowVoice listens only for the languages that are on. With more than one, a language detector picks for each phrase, so the language can change after a pause. Fewer languages mean fewer mix-ups. A phrase that could be either is read as Hindi when Hindi is on, because that model also writes English words. Hindi and Marathi sound alike to the detector: with both on, Marathi often comes out as Hindi, so turn on only the one you dictate in where that matters.
 - Hindi and Marathi can be written with English words in English letters, or all in their own script. Serbian, Uzbek, Chinese, Japanese, Norwegian, Arabic and Kurdish have choices too.
 - Dictionary spellings are given to TinyASR as hints. Nothing leaves the PC.
 - Removing a download removes all the languages in it. Downloads are checked when they arrive and again when they are loaded. They do not sync, because each device keeps its own files.

@@ -24,7 +24,8 @@ static class Inference {
     internal static void Stop(){
         idle?.Cancel();
         foreach(var p in children.Values){
-            try{if(!p.HasExited)p.Kill();}catch{}
+            // Until it is gone, it still holds its model files.
+            try{if(!p.HasExited){p.Kill();p.WaitForExit(3000);}}catch{}
             p.Dispose();
         }
         children.Clear();

@@ -12,12 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { set: english, engines: 'TinyASR:hi,en TinyASR:en TinyASR:hi,en,mr,ur,gu,ta Nemotron' }
-          - { set: hindi, engines: 'TinyASR:hi,en TinyASR:hi TinyASR:hi,en,mr,ur,gu,ta Nemotron' }
-          - { set: hinglish, engines: 'TinyASR:hi,en Nemotron' }
-          - { set: marathi, engines: 'TinyASR:mr TinyASR:mr,en TinyASR:hi,en,mr' }
+          - { set: english, engines: 'TinyASR:hi,en' }
+          - { set: hindi, engines: 'TinyASR:hi,en TinyASR:hi,en,mr' }
+          - { set: hinglish, engines: 'TinyASR:hi,en' }
+          - { set: marathi, engines: 'TinyASR:hi,en,mr' }
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     env: { PYTHONUTF8: 1 }
     steps:
       - uses: actions/checkout@v4

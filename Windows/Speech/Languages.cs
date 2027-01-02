@@ -121,7 +121,9 @@ static class Languages {
     }
     internal static bool Matches(Tongue t,string typed){
         typed=typed.Trim();
-        static bool Has(string all,string part)=>CultureInfo.InvariantCulture.CompareInfo.IndexOf(all,part,CompareOptions.IgnoreCase|CompareOptions.IgnoreNonSpace)>=0;
+        // Accents don't matter. Comparing plainly also finds हिन in हिन्दी, where Windows wants the whole joined letter.
+        static string Plain(string x)=>string.Concat(x.Normalize(System.Text.NormalizationForm.FormD).Where(c=>c is <'\u0300' or >'\u036f')).ToLowerInvariant();
+        static bool Has(string all,string part)=>Plain(all).Contains(Plain(part),StringComparison.Ordinal);
         return typed=="" || Has(t.Name,typed) || Has(t.Own,typed) || t.Code.Equals(typed,StringComparison.OrdinalIgnoreCase);
     }
 
@@ -133,7 +135,7 @@ static class Languages {
         Need(All.All(t=>Variants(t.Code).Length==1 || Variants(t.Code).All(c=>Kind(c)!="")),"kinds");
         Need(Packs.All(p=>p.Parts is [{Packed:>20_000_000,Size:>30_000_000} a] && Convert.FromHexString(a.Hash).Length==32 && Convert.FromHexString(a.PackedHash).Length==32 && a.From=="models/"+a.File+".gz"),"files");
         Need(Pack("mr")==Pack("hi") && Pack("hi-Deva")==Pack("hi") && Pack("en")!=Pack("hi") && Pack("ta")==Pack("te") && In(Pack("hi")).Select(t=>t.Name).SequenceEqual(["Hindi","Marathi","Urdu"]),"shared files");
-        Need(Matches(Of("no")!,"norsk") && Matches(Of("hi")!,"हिन") && Matches(Of("pt")!,"portugues") && !Matches(Of("hi")!,"tamil"),"search");
+        Need(Matches(Of("no")!,"norsk") && Matches(Of("hi")!,"ह") && Matches(Of("hi")!,"हिन") && Matches(Of("pt")!,"portugues") && !Matches(Of("hi")!,"tamil"),"search");
         var india=Likely(["en-IN"],"IN").Select(t=>t.Code).ToArray();
         Need(india[0]=="en" && india.Contains("hi") && india.Contains("mr") && india.Contains("ta") && !india.Contains("fr") && Likely(["nb-NO"],"")[0].Code=="no","likely");
         string[] before=Model.Pretend;
