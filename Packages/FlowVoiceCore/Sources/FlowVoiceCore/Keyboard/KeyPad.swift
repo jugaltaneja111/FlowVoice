@@ -132,7 +132,8 @@ public struct KeyPad: Sendable {
     }
     /// The key whose letter is shown enlarged: the latest one pressed.
     public var preview: Int? {
-        guard choices == nil else { return nil }
+        // Large number keys are seen around the finger.
+        guard choices == nil, layout.page != .digits else { return nil }
         for touch in touches.reversed() {
             if case .letter(let key) = touch.role { return strokes[touch.id]?.isSwipe == true ? nil : key }
             if case .page(_, let over?) = touch.role, case .character = layout.keys[over].kind { return over }
@@ -146,6 +147,8 @@ public struct KeyPad: Sendable {
     private func capital(_ value: String) -> String {
         shift != .off && layout.page == .letters && value.count == 1 ? value.uppercased() : value
     }
+    /// A field for numbers has no use for a degree sign.
+    private func hasAlternates(_ value: String) -> Bool { layout.page != .digits && !KeyboardLayout.alternates(value).isEmpty }
     /// An iPad has two shift keys.
     private func indices(_ kind: KeyKind) -> [Int] { layout.keys.indices.filter { layout.keys[$0].kind == kind } }
     /// The finger's way over the letters, from the second letter on.
@@ -175,7 +178,7 @@ public struct KeyPad: Sendable {
         case .character(let value):
             touches.append((id, .letter(key)))
             if layout.page == .letters, swipes || pulls != nil { strokes[id] = Stroke(points: [point], start: time, keys: [key]) }
-            if !KeyboardLayout.alternates(value).isEmpty { effects.append(.hold(touch: id, after: Self.alternatesDelay)) }
+            if hasAlternates(value) { effects.append(.hold(touch: id, after: Self.alternatesDelay)) }
         case .space:
             var gesture = TrackpadGesture()
             _ = gesture.began(at: point, time: time)
@@ -212,7 +215,7 @@ public struct KeyPad: Sendable {
             touches[at].role = .letter(next)
             // With swipe typing, a finger on the next letter is on its way through a word.
             if swipes, strokes[id] != nil { return [] }
-            return KeyboardLayout.alternates(value).isEmpty ? [] : [.hold(touch: id, after: Self.alternatesDelay)]
+            return hasAlternates(value) ? [.hold(touch: id, after: Self.alternatesDelay)] : []
         case .space(var gesture):
             let output = gesture.moved(to: point, time: time)
             touches[at].role = .space(gesture)

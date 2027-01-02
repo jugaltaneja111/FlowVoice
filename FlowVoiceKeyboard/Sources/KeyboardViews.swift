@@ -32,7 +32,7 @@ struct KeyboardFieldTraits: Equatable {
         type = proxy.keyboardType ?? .default
         returnKey = proxy.returnKeyType ?? .default
         capitals = proxy.autocapitalizationType ?? .sentences
-        corrects = proxy.autocorrectionType != .no && ![.emailAddress, .URL, .webSearch, .asciiCapable].contains(type)
+        corrects = proxy.autocorrectionType != .no && ![.emailAddress, .URL, .webSearch, .asciiCapable, .numberPad, .decimalPad, .asciiCapableNumberPad].contains(type)
     }
 
     var field: KeyboardField {
@@ -40,13 +40,19 @@ struct KeyboardFieldTraits: Equatable {
         case .emailAddress, .twitter: return .email
         case .URL: return .url
         case .webSearch: return .search
+        case .numberPad, .asciiCapableNumberPad: return .digits(separator: nil)
+        case .decimalPad: return .digits(separator: Locale.current.decimalSeparator ?? ".")
         default: return .text
         }
     }
     /// Addresses hold no emoji, and there the space is better used for @ and the dot.
     var emoji: Bool { ![.emailAddress, .URL, .asciiCapable].contains(type) }
     var firstPage: KeyboardPage {
-        [.numbersAndPunctuation, .numberPad, .decimalPad, .asciiCapableNumberPad].contains(type) ? .numbers : .letters
+        switch type {
+        case .numberPad, .decimalPad, .asciiCapableNumberPad: return .digits
+        case .numbersAndPunctuation: return .numbers
+        default: return .letters
+        }
     }
     /// The symbol, its spoken name and whether the key is blue.
     var returnLook: (String, String, Bool) {
@@ -607,7 +613,7 @@ final class KeyboardIdleView: UIView {
     private func refreshSuggestions() {
         let context = before
         let word = KeyboardTypingHelpers.currentWord(before: context)
-        let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30
+        let shown = Self.option("suggestions") && !isMenuVisible && emojiPanel == nil && noticeAction == nil && !word.isEmpty && word.count < 30 && traits.firstPage != .digits
         suggestionBar.isHidden = !shown
         guard shown else { return }
         if let swiped = justSwiped {

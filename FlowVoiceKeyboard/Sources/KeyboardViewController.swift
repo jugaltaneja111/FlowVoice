@@ -49,7 +49,7 @@ final class KeyboardViewController: UIInputViewController {
     private static let alive = NSHashTable<KeyboardViewController>.weakObjects()
     private lazy var number: Int = { Self.made += 1; return Self.made }()
     private func trial(_ what: String) {
-        log.notice("TRIAL \(what, privacy: .public) #\(self.number) of \(Self.alive.allObjects.count) alive pid \(ProcessInfo.processInfo.processIdentifier) visible \(self.isVisible) window \(self.viewIfLoaded?.window != nil) hasText \(self.textDocumentProxy.hasText) before \(self.textDocumentProxy.documentContextBeforeInput?.count ?? -1) doc \(self.textDocumentProxy.documentIdentifier.uuidString.prefix(4), privacy: .public)")
+        log.notice("TRIAL \(what, privacy: .public) #\(self.number) of \(Self.alive.allObjects.count) alive pid \(ProcessInfo.processInfo.processIdentifier) visible \(self.isVisible) window \(self.viewIfLoaded?.window != nil) hasText \(self.textDocumentProxy.hasText) before \(self.textDocumentProxy.documentContextBeforeInput?.count ?? -1) visibleFrame \(self.viewIfLoaded?.superview != nil)")
     }
     private var lastTheme: KeyboardTheme?
     private var confirmingTheme = false

@@ -66,5 +66,14 @@ sqlite3 "${db}" "select service,client,client_type,auth_value from access where 
 xcrun simctl spawn "${device}" log show --last 4m --style compact --predicate 'process CONTAINS "FlowVoice" OR (eventMessage CONTAINS[c] "flowvoice" AND messageType >= 16)' > "${out}/device.log" 2>&1
 xcrun simctl spawn "${device}" log show --last 40m --style compact --predicate 'subsystem == "com.jugaltaneja.flowvoice"' | tee "${out}/return.log" | cut -c1-260
 cp "${HOME}"/Library/Logs/DiagnosticReports/*FlowVoice* "${out}/" 2>/dev/null && echo "A crash report was written"
+python3 -I - "${out}" <<'PY'
+import glob, json, sys
+for path in sorted(glob.glob(sys.argv[1] + "/*.ips"))[:2]:
+    try:
+        d = json.loads(open(path).read().split("\n", 1)[1])
+        print("CRASH", d.get("procName"), d.get("exception"), d.get("asi"))
+        for f in d["threads"][d["faultingThread"]]["frames"][:14]: print("  ", d["usedImages"][f["imageIndex"]].get("name"), f.get("symbol"), f.get("sourceFile"), f.get("sourceLine"))
+    except Exception as error: print("CRASH unreadable", error)
+PY
 rm -rf "${out}/result.xcresult"
 exit "${status}"

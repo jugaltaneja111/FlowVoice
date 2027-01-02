@@ -67,6 +67,68 @@ final class KeyPadTests: XCTestCase {
         XCTAssertEqual(KeyboardSizes.fitting(width: 852, tablet: false), .fitting(width: 852, landscape: true))
     }
 
+    func testNumberPad() {
+        for width: CGFloat in [320, 375, 393, 440, 744, 852, 1024, 1376] {
+            for tablet in [false, true] {
+                let sizes = KeyboardSizes.fitting(width: width, tablet: tablet)
+                for separator in [nil, "."] {
+                    for globe in [false, true] {
+                        let layout = KeyboardLayout(page: .digits, width: width, sizes: sizes, field: .digits(separator: separator), globe: globe)
+                        let keys = layout.keys
+                        for (i, a) in keys.enumerated() {
+                            XCTAssertGreaterThan(a.frame.width, 27, "\(a) \(width)")
+                            XCTAssertTrue(a.frame.minX >= 3.9 && a.frame.maxX <= width - 3.9 && a.frame.maxY <= sizes.keysHeight + 0.1, "\(a) \(width)")
+                            for b in keys[(i + 1)...] { XCTAssertFalse(a.frame.insetBy(dx: 0.1, dy: 0.1).intersects(b.frame), "\(a) \(b)") }
+                        }
+                        func count(_ kind: KeyKind) -> Int { keys.filter { $0.kind == kind }.count }
+                        for digit in 0...9 {
+                            XCTAssertEqual(count(.character(String(digit))), 1)
+                            XCTAssertGreaterThan(keys.first { $0.kind == .character(String(digit)) }!.frame.width, 95)
+                        }
+                        XCTAssertEqual(count(.character(".")), separator == nil ? 0 : 1)
+                        XCTAssertEqual(count(.globe), globe ? 1 : 0)
+                        XCTAssertEqual(count(.delete), 1)
+                        XCTAssertEqual(count(.page(.letters)), 1)
+                        XCTAssertEqual(count(.dismiss), sizes.tablet ? 1 : 0)
+                        XCTAssertEqual(count(.space) + count(.enter) + count(.emoji), 0)
+                        // On a phone held upright every touch finds a key. Beside the pad on a wide screen it must not.
+                        XCTAssertEqual(layout.key(at: CGPoint(x: 1, y: 5)) == nil, width >= 744)
+                    }
+                }
+            }
+        }
+    }
+
+    func testNumberPadTypesAndLeadsToEveryPage() {
+        var pad = pad(.digits(separator: "."))
+        pad.swipes = true
+        pad.show(.digits)
+        XCTAssertEqual(text(tap(&pad, .character("1")) + tap(&pad, .character("2")) + tap(&pad, .character(".")) + tap(&pad, .character("5"))), "12.5")
+        XCTAssertEqual(pad.layout.page, .digits)
+        // No accents, no enlarged key.
+        let zero = at(pad, .character("0"))
+        XCTAssertEqual(pad.down(5, zero, 1), [.press])
+        XCTAssertNil(pad.preview)
+        XCTAssertFalse(pad.pressed.isEmpty)
+        XCTAssertEqual(pad.held(5, key: pad.letter(under: 5), 2), [])
+        XCTAssertEqual(pad.up(5, zero, 2), [.insert("0")])
+        XCTAssertEqual(tap(&pad, .delete), [.press, .delete(held: true), .deleteEnded])
+        // To the letters, to the signs, and back to the pad.
+        _ = tap(&pad, .page(.letters))
+        XCTAssertEqual(pad.layout.page, .letters)
+        _ = tap(&pad, .page(.numbers))
+        XCTAssertEqual(pad.layout.page, .numbers)
+        XCTAssertFalse(pad.layout.keys.contains { $0.kind == .page(.letters) })
+        _ = tap(&pad, .page(.digits))
+        XCTAssertEqual(pad.layout.page, .digits)
+        // Other fields have no such key.
+        for field in [KeyboardField.text, .email, .url, .search] {
+            for page in [KeyboardPage.letters, .numbers, .symbols] {
+                XCTAssertFalse(KeyboardLayout(page: page, width: 393, sizes: .fitting(width: 393, landscape: false), field: field).keys.contains { $0.kind == .page(.digits) })
+            }
+        }
+    }
+
     func testHideKeyboardKey() {
         var pad = KeyPad(width: 744) { KeyboardLayout(page: $0, width: 744, sizes: .fitting(width: 744, tablet: true)) }
         let point = at(pad, .dismiss)

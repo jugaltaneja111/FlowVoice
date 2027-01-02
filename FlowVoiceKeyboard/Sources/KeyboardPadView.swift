@@ -171,10 +171,10 @@ final class KeyboardPadView: UIView {
             let capital = title.first?.isUppercase == true
             let sign = pad.sign(index)
             cap.sign = sign.map { $0.pulled ? "" : $0.text }
-            if let sign, sign.pulled { cap.set(text: sign.text, size: 26) } else { cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22) }
+            if pad.layout.page == .digits { cap.set(text: title, size: 26) } else if let sign, sign.pulled { cap.set(text: sign.text, size: 26) } else { cap.set(text: title, size: title.count > 1 ? 17 : pad.layout.page == .letters && title.first?.isLetter == true ? (capital ? 22.4 : 24.5) : 22) }
             cap.accessibilityLabel = title
-            // An iPad key darkens instead of showing its letter above the finger.
-            if setup.sizes.tablet, pressed { fill = theme.keyPressed }
+            // An iPad key, and a large number key, darkens instead of showing its letter above the finger.
+            if setup.sizes.tablet || pad.layout.page == .digits, pressed { fill = theme.keyPressed }
         case .shift:
             fill = pad.shift != .off && theme.isDark ? UIColor(white: 1, alpha: 0.32) : theme.keyAlt
             let name = pad.shift == .locked ? "capslock.fill" : pad.shift == .on ? "shift.fill" : "shift"
@@ -186,8 +186,8 @@ final class KeyboardPadView: UIView {
             cap.accessibilityLabel = "delete"
         case .page(let page):
             fill = theme.keyAlt
-            cap.set(text: page == .letters ? "ABC" : page == .numbers ? "123" : "#+=", size: 17.75)
-            cap.accessibilityLabel = page == .letters ? "letters" : page == .numbers ? "numbers" : "symbols"
+            if page == .digits { cap.set(symbol: "circle.grid.3x3.fill", size: 19) } else { cap.set(text: page == .letters ? "ABC" : page == .numbers ? "123" : "#+=", size: 17.75) }
+            cap.accessibilityLabel = page == .letters ? "letters" : page == .numbers ? "numbers" : page == .symbols ? "symbols" : "number pad"
         case .space:
             cap.set(text: "FlowVoice", size: 16)
             cap.accessibilityLabel = "space"

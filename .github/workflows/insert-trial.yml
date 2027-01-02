@@ -13,8 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {device: iPhone, test: testDictationArrives, boxes: "plain refocus"}
-          - {device: iPhone, test: testDictationArrives, boxes: "renew web"}
+          - {device: iPhone, test: testDictationArrives, boxes: "plain view"}
+          - {device: iPhone, test: testDictationArrives, boxes: "refocus renew"}
+          - {device: iPhone, test: testDictationArrives, boxes: "web"}
+          - {device: iPad, test: testDictationArrives, boxes: "renew"}
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -23,8 +25,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: What is on this runner
-        run: ls -d /Applications/Xcode*; xcrun simctl list runtimes
       - name: Install XcodeGen
         run: |
           cd "$RUNNER_TEMP"

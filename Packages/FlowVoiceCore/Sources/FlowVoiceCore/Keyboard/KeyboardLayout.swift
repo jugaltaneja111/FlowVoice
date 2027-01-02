@@ -1,6 +1,7 @@
 import Foundation
 
-public enum KeyboardPage: Hashable, Sendable { case letters, numbers, symbols }
+/// `digits` is the pad of large number keys for fields that take nothing else.
+public enum KeyboardPage: Hashable, Sendable { case letters, numbers, symbols, digits }
 
 public enum KeyKind: Hashable, Sendable {
     case character(String), shift, delete, page(KeyboardPage), space, enter, globe, emoji, dismiss
@@ -12,7 +13,12 @@ public struct KeyboardKey: Equatable, Sendable {
 }
 
 /// What the field wants on the bottom row.
-public enum KeyboardField: Hashable, Sendable { case text, email, url, search }
+public enum KeyboardField: Hashable, Sendable {
+    case text, email, url, search
+    /// Only numbers, such as an amount. The separator is nil where the field takes whole numbers.
+    case digits(separator: String?)
+    var isDigits: Bool { if case .digits = self { return true } else { return false } }
+}
 
 public struct KeyboardSizes: Equatable, Sendable {
     public var side: CGFloat, gap: CGFloat, key: CGFloat, row: CGFloat, bottom: CGFloat, header: CGFloat
@@ -50,10 +56,18 @@ public struct KeyboardLayout: Equatable, Sendable {
         self.page = page
         let gap = sizes.gap, side = sizes.side, pitch = sizes.key + sizes.row
         rowHeight = pitch
+        if page == .digits {
+            let pad = Self.digits(width: width, sizes: sizes, field: field, globe: globe)
+            keys = pad.keys
+            letterWidth = pad.unit
+            return
+        }
+        // The signs lead back to the number pad, so no key of the full keyboard is out of reach.
+        let letters = KeyKind.page(page == .letters ? .numbers : field.isDigits ? .digits : .letters)
         if sizes.tablet {
             let unit = (width - 2 * side - 10 * gap) / 11
             letterWidth = unit
-            keys = Self.tablet(page: page, width: width, unit: unit, sizes: sizes, field: field, globe: globe, emoji: emoji, currency: currency)
+            keys = Self.tablet(page: page, other: letters, width: width, unit: unit, sizes: sizes, field: field, globe: globe, emoji: emoji, currency: currency)
             return
         }
         let unit = max(1, (width - 2 * side - 9 * gap) / 10)
@@ -80,6 +94,7 @@ public struct KeyboardLayout: Equatable, Sendable {
             keys.append(KeyboardKey(kind: .page(first ? .symbols : .numbers), frame: rect(side, 2, edge)))
             let space = width - 2 * side - 2 * edge - 2 * (gap + unit * 0.35)
             centred([".", ",", "?", "!", "'"], 2, (space - 4 * gap) / 5)
+        case .digits: break
         }
         keys.append(KeyboardKey(kind: .delete, frame: rect(width - side - edge, 2, edge)))
 
@@ -89,14 +104,14 @@ public struct KeyboardLayout: Equatable, Sendable {
         let more: [KeyKind] = (globe ? [.globe] : []) + (emoji ? [.emoji] : [])
         // With two more keys, all three are a little narrower and take some of the space bar.
         let each = more.isEmpty ? wide : more.count == 1 ? small : small * 0.88
-        for kind in [.page(page == .letters ? .numbers : .letters)] + more {
+        for kind in [letters] + more {
             keys.append(KeyboardKey(kind: kind, frame: rect(x, 3, each)))
             x += each + gap
         }
         let right = width - side - wide
         let extra: [(String, CGFloat)]
         switch field {
-        case .text: extra = []
+        case .text, .digits: extra = []
         case .email: extra = [("@", small), (".", small)]
         case .url: extra = [(".", small), ("/", small), (".com", small * 1.25)]
         case .search: extra = [(".", unit)]
@@ -110,7 +125,7 @@ public struct KeyboardLayout: Equatable, Sendable {
     }
 
     /// Apple's rows on an iPad: delete and return end the letter rows, and there is a shift on both sides.
-    private static func tablet(page: KeyboardPage, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField,
+    private static func tablet(page: KeyboardPage, other: KeyKind, width: CGFloat, unit: CGFloat, sizes: KeyboardSizes, field: KeyboardField,
                                globe: Bool, emoji: Bool, currency: String) -> [KeyboardKey] {
         var keys: [KeyboardKey] = []
         /// The last key fills what is left of the row, unless another is named.
@@ -146,8 +161,8 @@ public struct KeyboardLayout: Equatable, Sendable {
             row(0, letters(split("[]{}#%^*+=")) + [(.delete, unit)])
             row(1, from: unit / 2, letters(split("_\\|~<>€£¥")) + [(.enter, unit)])
             row(2, [(.page(.numbers), unit)] + letters(split("§•°…,.?!'")) + [(.page(.numbers), unit)])
+        case .digits: break
         }
-        let other = KeyKind.page(page == .letters ? .numbers : .letters)
         var bottom: [(KeyKind, CGFloat)] = [(other, unit)]
         if globe { bottom.append((.globe, unit)) }
         if emoji { bottom.append((.emoji, unit)) }
@@ -157,6 +172,39 @@ public struct KeyboardLayout: Equatable, Sendable {
         bottom.append((.dismiss, unit))
         row(3, bottom, filling: .space)
         return keys
+    }
+
+    /// Apple's number pad: three columns of large keys, with delete after the zero. Its free corner holds the separator
+    /// and the way to the full keyboard. Where there is more room than large keys need, that way is beside the pad.
+    private static func digits(width: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool) -> (keys: [KeyboardKey], unit: CGFloat) {
+        let gap = sizes.gap, wide = width >= 500
+        let block = min(width - 2 * sizes.side, wide ? 480 : width), left = (width - block) / 2
+        let unit = (block - 2 * gap) / 3
+        var keys: [KeyboardKey] = []
+        func add(_ kind: KeyKind, _ x: CGFloat, _ row: Int, _ w: CGFloat) {
+            keys.append(KeyboardKey(kind: kind, frame: CGRect(x: x, y: CGFloat(row) * (sizes.key + sizes.row), width: w, height: sizes.key)))
+        }
+        for digit in 1...9 {
+            let (row, column) = (digit - 1).quotientAndRemainder(dividingBy: 3)
+            add(.character(String(digit)), left + CGFloat(column) * (unit + gap), row, unit)
+        }
+        var separator: String?
+        if case .digits(let value) = field { separator = value }
+        let ways: [KeyKind] = [.page(.letters)] + (globe ? [.globe] : [])
+        var corner: [KeyKind] = separator.map { [.character($0)] } ?? []
+        if wide {
+            let each = min(72, (left - sizes.side - CGFloat(ways.count) * gap) / CGFloat(ways.count))
+            for (index, kind) in ways.enumerated() { add(kind, sizes.side + CGFloat(index) * (each + gap), 3, each) }
+            if sizes.tablet { add(.dismiss, width - sizes.side - each, 3, each) }
+        } else { corner = ways + corner }
+        if !corner.isEmpty {
+            let each = (unit - CGFloat(corner.count - 1) * gap) / CGFloat(corner.count)
+            for (index, kind) in corner.enumerated() { add(kind, left + CGFloat(index) * (each + gap), 3, each) }
+        }
+        // Nothing to put in the corner: the zero takes it.
+        add(.character("0"), corner.isEmpty ? left : left + unit + gap, 3, corner.isEmpty ? unit * 2 + gap : unit)
+        add(.delete, left + 2 * (unit + gap), 3, unit)
+        return (keys, unit)
     }
 
     /// On an iPad, pulling a letter down types the small sign above it.
@@ -174,7 +222,10 @@ public struct KeyboardLayout: Equatable, Sendable {
         guard !keys.isEmpty else { return nil }
         let row = min(3, max(0, Int(((point.y + (rowHeight - keys[0].frame.height) / 2) / rowHeight).rounded(.down))))
         let y = CGFloat(row) * rowHeight
-        return keys.indices.filter { abs(keys[$0].frame.minY - y) < 1 }.min { distance($0, point.x) < distance($1, point.x) }
+        let nearest = keys.indices.filter { abs(keys[$0].frame.minY - y) < 1 }.min { distance($0, point.x) < distance($1, point.x) }
+        // Beside a number pad on a wide screen there is a lot of nothing.
+        if page == .digits, let nearest, distance(nearest, point.x) > 24 { return nil }
+        return nearest
     }
     private func distance(_ index: Int, _ x: CGFloat) -> CGFloat {
         let frame = keys[index].frame
