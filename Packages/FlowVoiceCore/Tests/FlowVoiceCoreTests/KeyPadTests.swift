@@ -77,7 +77,9 @@ final class KeyPadTests: XCTestCase {
                         let keys = layout.keys
                         for (i, a) in keys.enumerated() {
                             XCTAssertGreaterThan(a.frame.width, 27, "\(a) \(width)")
-                            XCTAssertTrue(a.frame.minX >= 3.9 && a.frame.maxX <= width - 3.9 && a.frame.maxY <= sizes.keysHeight + 0.1, "\(a) \(width)")
+                            XCTAssertTrue(a.frame.minX >= 3.9 && a.frame.maxX <= width - 3.9 && a.frame.minY >= -3 && a.frame.maxY <= sizes.keysHeight + sizes.bottom + 0.1, "\(a) \(width)")
+                            XCTAssertEqual(layout.key(at: CGPoint(x: a.frame.midX, y: a.frame.minY + 1)), i)
+                            XCTAssertEqual(layout.key(at: CGPoint(x: a.frame.midX, y: a.frame.maxY - 1)), i)
                             for b in keys[(i + 1)...] { XCTAssertFalse(a.frame.insetBy(dx: 0.1, dy: 0.1).intersects(b.frame), "\(a) \(b)") }
                         }
                         func count(_ kind: KeyKind) -> Int { keys.filter { $0.kind == kind }.count }
@@ -97,6 +99,17 @@ final class KeyPadTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testNumberPadHasApplesSizes() {
+        // Measured on Apple's number pad on a phone 393 points wide.
+        let layout = KeyboardLayout(page: .digits, width: 393, sizes: .fitting(width: 393, landscape: false), field: .digits(separator: "."))
+        let one = layout.keys[0].frame, five = layout.keys[4].frame
+        XCTAssertEqual(one.height, 48)
+        XCTAssertEqual(one.width, 123.8, accuracy: 0.5)
+        XCTAssertEqual(five.minX - one.maxX, 6, accuracy: 0.01)
+        XCTAssertEqual(five.minY - one.maxY, 6, accuracy: 0.01)
+        XCTAssertEqual((0...9).map { KeyboardLayout.letters(under: String($0)) ?? "" }, ["", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"])
     }
 
     func testNumberPadTypesAndLeadsToEveryPage() {

@@ -50,6 +50,7 @@ final class App: UIResponder, UIApplicationDelegate {
         window?.makeKeyAndVisible()
         if scene.hasPrefix("apple") {
             if scene == "apple-search" { field.returnKeyType = .search }
+            if scene == "apple-amount" { field.keyboardType = .decimalPad }
         } else {
             let host = UIInputView(frame: CGRect(x: 0, y: 0, width: 393, height: KeyboardSizes.fitting(width: UIScreen.main.bounds.width, tablet: KeyboardDevice.isTablet).total), inputViewStyle: .keyboard)
             let theme = KeyboardTheme.resolve(appearance: .default, trait: UIScreen.main.traitCollection)

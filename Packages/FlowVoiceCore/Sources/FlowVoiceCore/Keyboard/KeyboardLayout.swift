@@ -178,11 +178,15 @@ public struct KeyboardLayout: Equatable, Sendable {
     /// and the way to the full keyboard. Where there is more room than large keys need, that way is beside the pad.
     private static func digits(width: CGFloat, sizes: KeyboardSizes, field: KeyboardField, globe: Bool) -> (keys: [KeyboardKey], unit: CGFloat) {
         let gap = sizes.gap, wide = width >= 500
-        let block = min(width - 2 * sizes.side, wide ? 480 : width), left = (width - block) / 2
+        // Apple's pad reaches nearer to the edges of a phone than its letters do.
+        let side = wide ? sizes.side : min(sizes.side, 4.7)
+        let block = min(width - 2 * side, wide ? 480 : width), left = (width - block) / 2
+        // The rows keep their places, so the keyboard keeps its height. The keys grow into the space between them.
+        let grow = max(0, sizes.row - 6)
         let unit = (block - 2 * gap) / 3
         var keys: [KeyboardKey] = []
         func add(_ kind: KeyKind, _ x: CGFloat, _ row: Int, _ w: CGFloat) {
-            keys.append(KeyboardKey(kind: kind, frame: CGRect(x: x, y: CGFloat(row) * (sizes.key + sizes.row), width: w, height: sizes.key)))
+            keys.append(KeyboardKey(kind: kind, frame: CGRect(x: x, y: CGFloat(row) * (sizes.key + sizes.row) - grow / 2, width: w, height: sizes.key + grow)))
         }
         for digit in 1...9 {
             let (row, column) = (digit - 1).quotientAndRemainder(dividingBy: 3)
@@ -220,8 +224,9 @@ public struct KeyboardLayout: Equatable, Sendable {
     /// The nearest key of the nearest row, so no gap or margin is dead.
     public func key(at point: CGPoint) -> Int? {
         guard !keys.isEmpty else { return nil }
-        let row = min(3, max(0, Int(((point.y + (rowHeight - keys[0].frame.height) / 2) / rowHeight).rounded(.down))))
-        let y = CGFloat(row) * rowHeight
+        let first = keys[0].frame
+        let row = min(3, max(0, Int(((point.y - first.minY + (rowHeight - first.height) / 2) / rowHeight).rounded(.down))))
+        let y = first.minY + CGFloat(row) * rowHeight
         let nearest = keys.indices.filter { abs(keys[$0].frame.minY - y) < 1 }.min { distance($0, point.x) < distance($1, point.x) }
         // Beside a number pad on a wide screen there is a lot of nothing.
         if page == .digits, let nearest, distance(nearest, point.x) > 24 { return nil }
@@ -230,6 +235,11 @@ public struct KeyboardLayout: Equatable, Sendable {
     private func distance(_ index: Int, _ x: CGFloat) -> CGFloat {
         let frame = keys[index].frame
         return max(0, frame.minX - x, x - frame.maxX)
+    }
+
+    /// The letters Apple shows under a digit of its number pad.
+    public static func letters(under digit: String) -> String? {
+        ["2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"][digit]
     }
 
     /// Offered when a key is held. The key itself comes first.
