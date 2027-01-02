@@ -297,7 +297,7 @@ public struct KeyPad: Sendable {
             // A finger that has moved on is writing, not waiting for accents.
             guard current == key, choices == nil, !isMoving(id), strokes[id]?.isPull != true, let title = title(current), case .character(let value) = layout.keys[current].kind else { return [] }
             var options = KeyboardLayout.alternates(value).map(capital)
-            guard !options.isEmpty else { return [] }
+            guard hasAlternates(value), !options.isEmpty else { return [] }
             options[0] = title
             choices = KeyChoices(options, over: layout.keys[current].frame, width: width)
             choosing = id
