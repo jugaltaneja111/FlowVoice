@@ -83,3 +83,13 @@ jobs:
       - run: SAMPLES=/tmp/samples SHOW="[tx][0-9].*" bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" ${{ matrix.test }}
       - if: always()
         run: grep -E 'MIC tiny|MIC scratch|error:' pictures/test.log | cut -c1-900
+  update:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - *xcodegen
+      - run: bash Trial/update.sh
