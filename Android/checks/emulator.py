@@ -47,6 +47,12 @@ def find(pattern, tries=6):
             if re.search(pattern, node.get("text") or "") or re.search(pattern, node.get("content-desc") or ""): return node
         time.sleep(1)
 def tap(x, y): sh(f"input tap {x} {y}")
+def touch(x, y):
+    """A finger on the emulator's own screen. Android 11's file window ignores the taps of `input`, which do not say what made them."""
+    import grpc, emulator_controller_pb2 as e, emulator_controller_pb2_grpc as service
+    with grpc.insecure_channel("localhost:8554") as channel:
+        for force in (1, 0): service.EmulatorControllerStub(channel).sendTouch(e.TouchEvent(touches=[e.Touch(x=x, y=y, identifier=0, pressure=force)]), timeout=10); time.sleep(.08)
+def keyboard(): return re.search("mInputShown=true|mIsInputViewShown=true", sh("dumpsys input_method")) is not None
 def press(pattern, tries=6):
     node = find(pattern, tries)
     if node is None: log("not on the screen:", pattern); return False
@@ -64,6 +70,7 @@ def back():
 def words(): return [t for n in screen() for t in (n.get("text"), n.get("content-desc")) if t]
 def opened(tab):
     sh(f"cmd statusbar collapse; am start -W -n {APP}/.MainActivity"); time.sleep(1.5)
+    if keyboard(): sh("input keyevent BACK"); time.sleep(1)
     # Settings has headings with the same names as the tabs, so the lowest one on the screen is meant.
     for _ in range(6):
         found = [middle(n) for n in screen() if tab in (n.get("text"), n.get("content-desc"))]
@@ -314,7 +321,7 @@ def sign_in():
     for pattern in ("(?i)use without an account|no thanks|accept|got it", "(?i)no thanks|got it|not now"):
         if find("^Continue as Test Person$", 2) is None: press(pattern, 1)
     picture("sign-in"); press("^Continue as Test Person$"); time.sleep(3); press("(?i)^continue$|^open$", 1); time.sleep(6)
-    check("signs in through the browser", ok is not None and find("^test@example.com$", 4) is not None and not account.problems, account.problems); picture("signed-in")
+    check("signs in through the browser", ok is not None and find("^test@example.com$", 4) is not None and not account.problems, account.problems); picture("signed-in"); scroll(far=400)
     state = find("^Up to date", 15)
     if state is None and press("^Turn on sync$", 1): log("  sync needed a second try"); state = find("^Up to date", 15)
     check("a phone that signs in joins the account's sync", state is not None, [w for w in words() if "sync" in w.lower()][:4])
@@ -440,7 +447,7 @@ def boxes(): return [n for n in screen() if "EditText" in n.get("class", "")]
 def enter(node, text):
     """Types into a field and closes the keyboard, which hides half of the page."""
     tap(*middle(node)); time.sleep(1); sh(f"input text '{text}'"); time.sleep(1)
-    if re.search("mInputShown=true|mIsInputViewShown=true", sh("dumpsys input_method")): sh("input keyevent BACK") # Without a keyboard it would leave the page.
+    if keyboard(): sh("input keyevent BACK") # Without a keyboard it would leave the page.
     time.sleep(1)
 def dim():
     """How bright the screen is, from 0 to 255."""
@@ -560,15 +567,10 @@ def keep():
     except Exception as e: all, ok = repr(e), False
     check("a backup is saved, encrypted and without keys", ok, str(all)[:600]); time.sleep(1)
     press("^Open one$"); time.sleep(6); name = "^FlowVoice-.*\\.fvbackup$"; ok = False
-    for way in range(4): # Android 11's own window does not take every tap.
-        node = find(name, 4 if way == 0 else 1)
-        if node is not None:
-            x, y = middle(node); y -= int((0, 70, 0, 70)[way] * density())
-            if way < 2: tap(x, y)
-            else: sh(f"input swipe {x} {y} {x} {y} 120")
-            time.sleep(4)
-        if find(name, 1) is None: break
-        log("  the file is still to be picked, way", way)
+    for _ in range(3):
+        node = find(name, 4)
+        if node is None: break
+        touch(*middle(node)); time.sleep(4)
     picture("backup-picked"); ok = reach("^Add what is missing$", 4) is not None; picture("backup-open"); press("^Add what is missing$"); time.sleep(6)
     for _ in range(4): scroll(up=True)
     check("it opens again and adds nothing twice", ok and find("^Added 0\\.", 5) is not None, [w for w in words() if len(w) > 30][:3]); picture("backup-done"); back()
