@@ -70,12 +70,12 @@ def back():
 def words(): return [t for n in screen() for t in (n.get("text"), n.get("content-desc")) if t]
 def opened(tab):
     sh(f"cmd statusbar collapse; am start -W -n {APP}/.MainActivity"); time.sleep(1.5)
-    if keyboard(): sh("input keyevent BACK"); time.sleep(1)
     # Settings has headings with the same names as the tabs, so the lowest one on the screen is meant.
     for _ in range(6):
         found = [middle(n) for n in screen() if tab in (n.get("text"), n.get("content-desc"))]
         if found: tap(*max(found, key=lambda at: at[1])); time.sleep(1); return True
         time.sleep(1)
+        if any(n.get("package") == APP for n in screen()) and keyboard(): sh("input keyevent BACK"); time.sleep(1) # It covers the tabs.
     log("no such tab:", tab); return False
 def typed():
     """The text of the field that is being typed in."""
