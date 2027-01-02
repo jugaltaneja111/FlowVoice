@@ -106,7 +106,7 @@ final class MicTests: XCTestCase {
                 guard mic.waitForExistence(timeout: 10) else { XCTFail("\(box), \(way): no microphone"); picture("d \(box) \(round) no mic"); break }
                 let already = words()
                 mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                if round == 0 { _ = flow.wait(for: .runningForeground, timeout: 20); sleep(2) }
+                if round == 0 { _ = flow.wait(for: .runningForeground, timeout: 60); sleep(2) }
                 let insert = host.buttons["Insert"].firstMatch
                 var ready = false
                 for turn in 1...50 where !ready {
