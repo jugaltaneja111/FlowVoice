@@ -1,5 +1,6 @@
 package com.jugaltaneja.flowvoice.text
 
+import com.jugaltaneja.flowvoice.BuildConfig
 import com.jugaltaneja.flowvoice.data.Cleanup
 import com.jugaltaneja.flowvoice.data.Secrets
 import com.jugaltaneja.flowvoice.data.Settings
@@ -33,7 +34,7 @@ object TextService {
         if (text.isEmpty() || text.any { it.isWhitespace() }) return null
         if ("://" !in text) text = "https://$text"
         val parts = try { URI(text) } catch (e: URISyntaxException) { return null }
-        if (!parts.scheme.equals("https", true) || parts.host.isNullOrEmpty() || parts.rawUserInfo != null) return null
+        if (!(parts.scheme.equals("https", true) || BuildConfig.SPEECH.isNotEmpty() && text.startsWith("http://10.0.2.2:")) || parts.host.isNullOrEmpty() || parts.rawUserInfo != null) return null
         var url = text.substringBefore('?').substringBefore('#').trimEnd('/')
         for (end in listOf("/chat/completions", "/models")) url = url.removeSuffix(end)
         return url.trimEnd('/')
@@ -73,6 +74,23 @@ object TextService {
                 return message.getString("content").replace(Regex("^\\s*<think>[\\s\\S]*?</think>\\s*"), "").trim()
             } catch (e: JSONException) { throw Problem("${to.name} sent a reply FlowVoice could not read") }
         }
+    }
+
+    /** The models a custom service says it has. Some services put the list one step further down. */
+    suspend fun models(settings: Settings, secrets: Secrets): List<String> {
+        val base = address(settings.customUrl) ?: throw Problem("Enter an address that starts with https:// first")
+        val key = secrets.get(Secrets.Name.Custom)
+        val headers = if (key.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $key")
+        val name = URI(base).authority
+        for (url in listOf(base, "$base/v1").distinct()) {
+            val reply = Web.send(name, "$url/models", headers, seconds = 20)
+            if (!reply.ok) { if (reply.status == 404) continue; throw Problem(problem(name, "models", reply.status, reply.body, true)) }
+            try {
+                val all = JSONObject(reply.body).getJSONArray("data")
+                return List(all.length()) { all.getJSONObject(it).getString("id") }.distinct().sorted().ifEmpty { throw Problem("$name lists no models") }
+            } catch (e: JSONException) { continue }
+        }
+        throw Problem("$name does not say which models it has. Type the name instead")
     }
 
     suspend fun test(kind: Cleanup, settings: Settings, secrets: Secrets): String {

@@ -34,11 +34,13 @@ android {
         applicationId = "com.jugaltaneja.flowvoice"
         minSdk = 30
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
         // The account server. The emulator checks use a stand-in on their own computer, which has no https.
         val cloud = project.findProperty("cloud") as String? ?: "https://oarhlbcioaaqxbndrfff.supabase.co"
         buildConfigField("String", "CLOUD", "\"$cloud\"")
+        // Empty for the real speech and text services. The same checks use a stand-in for those too.
+        buildConfigField("String", "SPEECH", "\"${project.findProperty("speech") ?: ""}\"")
         manifestPlaceholders["cleartext"] = (cloud == "http://10.0.2.2:8787").toString()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=none" } }
@@ -88,6 +90,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core:1.17.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    // For the live connection to ElevenLabs. Android has none of its own.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

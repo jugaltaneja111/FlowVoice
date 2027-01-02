@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="button_summary">A microphone button that types what you say</string>
-    <string name="button_description">Shows a round purple microphone button while a keyboard is open. Tap it, speak, and FlowVoice types your words where the cursor is.\n\nLeave Shortcut off. It is Android\'s own icon, and each tap on it only turns this button off or on.\n\nAndroid will say that FlowVoice can view and control your screen. FlowVoice uses this only to see when a text field is in use, whether it is a password field, and the text just before the cursor to get the spacing right. It never types in password fields, and it does not save or send anything from your screen.</string>
+    <string name="button_description">Shows a round purple microphone button while a keyboard is open. Tap it, speak, and FlowVoice types your words where the cursor is.\n\nLeave Shortcut off. It is Android\'s own icon, and each tap on it only turns this button off or on.\n\nAndroid will say that FlowVoice can view and control your screen. FlowVoice uses this only to see when a text field is in use, whether it is a password field, and the text just before the cursor to get the spacing right. When you hold the button and choose to edit, it reads the text you selected. If you turn on learning, it looks at what you dictated for up to a minute, to see whether you correct a word. It never reads or types in password fields, and it does not keep your screen. Selected text goes to a text service only when you ask for an edit that needs one.</string>
+    <string name="dictate">Dictate</string>
+    <string name="quick_note">Quick note</string>
+    <string name="record_meeting">Record a meeting</string>
+    <string name="widget_about">Start a dictation or a quick note with one tap</string>
 </resources>

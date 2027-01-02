@@ -23,20 +23,26 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -61,10 +67,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.Opening
 import com.jugaltaneja.flowvoice.data.Dictation
+import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Microphone
 import com.jugaltaneja.flowvoice.dictation.Outcome
+import com.jugaltaneja.flowvoice.text.Pace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -76,6 +85,14 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
     val settings by app.settings.flow.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var pad by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var insights by rememberSaveable { mutableStateOf(false) }
+    val opening by app.opening.collectAsStateWithLifecycle()
+    LaunchedEffect(opening) { if (opening == Opening.Dictate) { editing = null; insights = false } }
+    val edited = history.firstOrNull { it.id == editing }
+    if (edited != null) { EditPage(app, edges, edited, openSettings) { editing = null }; return }
+    if (insights) { InsightsPage(app, edges) { insights = false }; return }
+    DisposableEffect(Unit) { onDispose { app.aloud.stop() } }
     val shown = remember(history, query) {
         val words = query.trim()
         if (words.isEmpty()) history else history.filter { it.text.contains(words, true) || it.heard.contains(words, true) }
@@ -83,7 +100,7 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
     val days = remember(shown) { shown.groupBy { DateUtils.getRelativeTimeSpanString(it.createdAt, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS).toString() } }
     LazyColumn(contentPadding = edges.page(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { ShortcutCard(); SetupCard(app, openSettings) } }
-        item { Talk(app, history) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it } }
+        item { Talk(app, history, { insights = true }) { pad = if (pad.isEmpty()) it else pad.trimEnd() + " " + it } }
         if (pad.isNotEmpty()) item {
             Card {
                 OutlinedTextField(pad, { pad = it }, Modifier.fillMaxWidth(), label = { Text("Your words") }, minLines = 2, maxLines = 8)
@@ -98,17 +115,25 @@ fun DictationPage(app: FlowVoice, edges: PaddingValues, openSettings: () -> Unit
         else if (shown.isEmpty()) item { Note("Nothing found for “${query.trim()}”.", Modifier.padding(4.dp)) }
         for ((day, records) in days) {
             item(day) { Heading(day) }
-            items(records, { it.id }) { Entry(app, it) }
+            items(records, { it.id }) { Entry(app, it) { editing = it.id } }
         }
     }
 }
 
 @Composable
-private fun Talk(app: FlowVoice, history: List<Dictation>, add: (String) -> Unit) {
+private fun Talk(app: FlowVoice, history: List<Dictation>, insights: () -> Unit, add: (String) -> Unit) {
     val state by app.dictations.state.collectAsStateWithLifecycle()
     val level by app.dictations.level.collectAsStateWithLifecycle()
     var message by remember { mutableStateOf<String?>(null) }
+    val settings by app.settings.flow.collectAsStateWithLifecycle()
+    val words by app.dictations.words.collectAsStateWithLifecycle()
+    val opening by app.opening.collectAsStateWithLifecycle()
     val listening = state as? DictationState.Listening
+    fun start() {
+        message = null
+        app.dictations.start { end -> when (end) { is Outcome.Text -> { add(end.text); message = end.note }; is Outcome.Failed -> message = end.message; Outcome.Cancelled -> Unit } }
+    }
+    LaunchedEffect(opening) { if (opening == Opening.Dictate) { app.opening.value = null; if (listening != null) app.dictations.finish() else start() } }
     var clock by remember { mutableLongStateOf(0) }
     LaunchedEffect(listening?.since) { while (listening != null) { clock = (android.os.SystemClock.elapsedRealtime() - listening.since) / 1000; delay(250) } }
     Card {
@@ -119,10 +144,7 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, add: (String) -> Unit
             Box(
                 Modifier.clip(CircleShape).background(colour.copy(alpha = .15f)).padding(8.dp).clip(CircleShape).background(colour).size(80.dp)
                     .clickable(enabled = state != DictationState.Working, role = Role.Button) {
-                        if (listening != null) app.dictations.finish() else {
-                            message = null
-                            app.dictations.start { end -> when (end) { is Outcome.Text -> { add(end.text); message = end.note }; is Outcome.Failed -> message = end.message; Outcome.Cancelled -> Unit } }
-                        }
+                        if (listening != null) app.dictations.finish() else start()
                     }.semantics { contentDescription = says },
                 contentAlignment = Alignment.Center,
             ) {
@@ -141,15 +163,35 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, add: (String) -> Unit
             )
             if (listening != null) {
                 LinearProgressIndicator({ level }, Modifier.width(160.dp))
+                if (words.isNotEmpty()) Text(words, Modifier.fillMaxWidth(), maxLines = 6, overflow = TextOverflow.StartEllipsis)
                 TextButton({ app.dictations.cancel() }) { Text("Cancel") }
-            }
+            } else if (state == DictationState.Idle) Styles(app, settings)
             message?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
             val done = history.filter { it.problem == null }
-            if (done.isNotEmpty() && listening == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                val words = done.sumOf { it.words }
-                val minutes = done.sumOf { it.seconds } / 60
-                Figure("${done.size}", "Dictations"); Figure("$words", "Words"); Figure(if (minutes > 0) "${(words / minutes).toInt()}" else "–", "Words a minute")
+            if (done.isNotEmpty() && listening == null) {
+                val (total, pace) = remember(done) { done.sumOf { it.words } to Pace(done.map { it.words to it.seconds }).wordsPerMinute }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { Figure("${done.size}", "Dictations"); Figure("$total", "Words"); Figure(pace?.toString() ?: "–", "Words a minute") }
+                TextButton(insights) { Text("See insights") }
             }
+        }
+    }
+}
+
+/** The writing style for the next dictation. A star puts a style first here and in the floating microphone's menu. */
+@Composable
+private fun Styles(app: FlowVoice, s: Settings) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) { Text("Style: ${s.mode.title}"); Icon(Icons.Outlined.ArrowDropDown, null) }
+        DropdownMenu(open, { open = false }) {
+            for (mode in s.styles) DropdownMenuItem(
+                { Text(mode.title) }, { app.settings.change { it.copy(mode = mode) }; open = false },
+                leadingIcon = { if (mode == s.mode) Icon(Icons.Outlined.Check, "Chosen") },
+                trailingIcon = {
+                    val loved = mode in s.favourites
+                    IconToggleButton(loved, { on -> app.settings.change { it.copy(favourites = if (on) it.favourites + mode else it.favourites - mode) } }) { Icon(if (loved) Icons.Outlined.Star else Icons.Outlined.StarBorder, "Favourite ${mode.title}") }
+                },
+            )
         }
     }
 }
@@ -158,7 +200,7 @@ private fun Talk(app: FlowVoice, history: List<Dictation>, add: (String) -> Unit
 private fun Figure(value: String, name: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(value, style = MaterialTheme.typography.titleLarge); Note(name) }
 
 @Composable
-private fun Entry(app: FlowVoice, item: Dictation) {
+private fun Entry(app: FlowVoice, item: Dictation, edit: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var open by rememberSaveable(item.id) { mutableStateOf(false) }
@@ -166,6 +208,8 @@ private fun Entry(app: FlowVoice, item: Dictation) {
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val reading by app.aloud.reading.collectAsStateWithLifecycle()
     val text = if (original) item.heard else item.text
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,6 +220,9 @@ private fun Entry(app: FlowVoice, item: Dictation) {
                 DropdownMenu(menu, { menu = false }) {
                     if (item.problem == null) {
                         DropdownMenuItem({ Text(if (original) "Show tidied text" else "Show original words") }, { original = !original; open = true; menu = false })
+                        DropdownMenuItem({ Text("Edit and rewrite") }, { menu = false; edit() })
+                        DropdownMenuItem({ Text("Tidy again") }, { menu = false; original = false; busy = true; failed = null; app.scope.launch { failed = app.dictations.tidy(item) ?: "Tidied again in the style you use now."; busy = false } }, enabled = !busy && item.heard.isNotBlank())
+                        DropdownMenuItem({ Text(if (reading == item.id) "Stop reading" else "Read aloud") }, { menu = false; failed = null; if (reading == item.id) app.aloud.stop() else app.aloud.read(item.id, text) { failed = it } })
                         DropdownMenuItem({ Text("Share") }, {
                             menu = false
                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
@@ -191,6 +238,7 @@ private fun Entry(app: FlowVoice, item: Dictation) {
             TextButton({ app.scope.launch { failed = app.dictations.retry(item) } }) { Text("Try again") }
         } else {
             if (open) SelectionContainer { Text(text) } else Text(text, Modifier.fillMaxWidth().clickable { open = true }, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (busy) Note("Tidying…") else if (reading == item.id) TextButton({ app.aloud.stop() }) { Text("Stop reading") } else failed?.let { Note(it) }
             if (open) Note("${if (original) "Original words" else "Tidied"} · ${item.engine} · ${"%.1f".format(item.seconds)} s", Modifier.clickable { open = false; original = false })
         }
     }

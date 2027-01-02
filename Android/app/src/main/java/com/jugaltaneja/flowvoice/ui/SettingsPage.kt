@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jugaltaneja.flowvoice.BuildConfig
 import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.data.Appearance
 import com.jugaltaneja.flowvoice.data.Cleanup
 import com.jugaltaneja.flowvoice.data.Engine
 import com.jugaltaneja.flowvoice.data.Region
@@ -46,10 +52,13 @@ import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.data.SpokenLanguage
 import com.jugaltaneja.flowvoice.speech.DownloadService
 import com.jugaltaneja.flowvoice.speech.ElevenLabs
+import com.jugaltaneja.flowvoice.speech.LiveWords
 import com.jugaltaneja.flowvoice.speech.ModelState
 import com.jugaltaneja.flowvoice.speech.ModelStore
+import com.jugaltaneja.flowvoice.speech.Problem
 import com.jugaltaneja.flowvoice.text.TextService
 import com.jugaltaneja.flowvoice.text.ToneStyle
+import com.jugaltaneja.flowvoice.text.VoiceEdit
 import com.jugaltaneja.flowvoice.text.WritingMode
 import com.jugaltaneja.flowvoice.typing.FloatingMicService
 import kotlinx.coroutines.launch
@@ -64,7 +73,13 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
     var explain by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var notices by remember { mutableStateOf(false) }
+    var data by rememberSaveable { mutableStateOf(false) }
+    if (data) { DataPage(app, edges) { data = false }; return }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(edges.page()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card {
+            Toggle("Privacy Mode", s.privacy, "Recordings and text stay on this phone. ElevenLabs, OpenAI, Groq and your own service are not used. Syncing your account has its own switch.") { v -> app.settings.change { it.copy(privacy = v) } }
+            if (s.privacy && app.rules().engine == null) Note("Download TinyASR or Nemotron below, or you can't dictate in Privacy Mode.")
+        }
         Heading("Speech")
         Card {
             EngineRow(app, Engine.Tiny, "Recommended. Small, quick and offline. In Hinglish it keeps English words in English letters.")
@@ -73,20 +88,23 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
             HorizontalDivider()
             EngineRow(app, Engine.ElevenLabs, "Online, with your own key. Your recording goes to ElevenLabs.")
             if (s.engine == Engine.ElevenLabs) {
-                KeyField(app, Secrets.Name.ElevenLabs) { ElevenLabs.test(it, app.settings.value) }
+                KeyField(app, Secrets.Name.ElevenLabs, off = s.privacy) { ElevenLabs.test(it, app.settings.value) }
                 Choice("Region", s.region, Region.entries, Region::title) { v -> app.settings.change { it.copy(region = v) } }
+                Scribe(app, s)
                 Toggle("Send dictionary words as hints", s.keyterms, "Helps with names. ElevenLabs charges more for it.") { v -> app.settings.change { it.copy(keyterms = v) } }
                 Toggle("Leave out “um” and false starts", s.fillers) { v -> app.settings.change { it.copy(fillers = v) } }
                 Note("If ElevenLabs can't be reached, a downloaded offline model is used instead.")
             }
         }
         Card {
-            Choice("Language", s.language, SpokenLanguage.entries, SpokenLanguage::title) { v -> app.settings.change { it.copy(language = v) } }
+            Language(s.language) { v -> app.settings.change { it.copy(language = v) } }
+            if (s.engine != Engine.ElevenLabs && s.language != SpokenLanguage.Auto && s.language.code !in SpokenLanguage.offline) Note("The offline engines were tested with English and Hindi only. ElevenLabs understands ${s.language.title}.")
+            Toggle("Quiet mode", s.quiet, "For whispering. Makes your recording louder before it is written down, so the words come only when you finish.") { v -> app.settings.change { it.copy(quiet = v) } }
             Toggle("Hindi in English letters", s.englishLetters, "Writes “कल मीटिंग है” as “Kal meeting hai”.") { v -> app.settings.change { it.copy(englishLetters = v) } }
         }
         Heading("Writing")
         Card {
-            Choice("Style", s.mode, WritingMode.entries, WritingMode::title) { v -> app.settings.change { it.copy(mode = v) } }
+            Choice("Style", s.mode, s.styles, { (if (it in s.favourites) "★ " else "") + it.title }) { v -> app.settings.change { it.copy(mode = v) } }
             if (s.mode == WritingMode.Natural) Choice("Tone", s.tone, ToneStyle.entries, ToneStyle::title, ToneStyle::note) { v -> app.settings.change { it.copy(tone = v) } }
             Choice("Tidied by", s.cleanup, Cleanup.entries, Cleanup::title, ::where) { v -> app.settings.change { it.copy(cleanup = v) } }
             if (s.cleanup != Cleanup.Local) {
@@ -94,13 +112,18 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
                 Wishes(app)
                 Note("If ${s.cleanup.title} can't be reached, or answers your words instead of tidying them, the rules on this phone are used.")
             }
+            val edits = VoiceEdit.editor(s)
+            Choice("Translate and edit with", edits, Cleanup.entries, { if (it == Cleanup.Local) "Nobody" else it.title }, { if (it == Cleanup.Local) "Only the styles, which work on this phone" else where(it) }) { v -> app.settings.change { it.copy(edits = v) } }
+            if (edits != Cleanup.Local && edits != s.cleanup) Service(app, s, edits)
+            Note("To edit text in any app, select it and choose FlowVoice in the menu, or hold the floating microphone.")
+            Toggle("Learn from my corrections", s.learn, LEARNING) { v -> app.settings.change { it.copy(learn = v) } }
             Toggle("Voice commands", s.voiceCommands, "Start with “Flow email”, “Flow WhatsApp” or “Flow professional” to use that style once. “Flow new line” and “Flow bullet” work too.") { v -> app.settings.change { it.copy(voiceCommands = v) } }
         }
         Heading("Meetings")
         Card {
             Choice("Summaries by", s.summaries, Cleanup.entries, Cleanup::title, { if (it == Cleanup.Local) "Simple, and nothing leaves the phone" else where(it) }) { v -> app.settings.change { it.copy(summaries = v) } }
             if (s.summaries != Cleanup.Local) {
-                if (s.summaries != s.cleanup) Service(app, s, s.summaries)
+                if (s.summaries != s.cleanup && s.summaries != VoiceEdit.editor(s)) Service(app, s, s.summaries)
                 Toggle("Summaries in English", s.englishSummaries, "Whatever language people spoke.") { v -> app.settings.change { it.copy(englishSummaries = v) } }
             }
             if (s.engine == Engine.ElevenLabs) Toggle("Tell speakers apart", s.speakers, "Only ElevenLabs can do this.") { v -> app.settings.change { it.copy(speakers = v) } }
@@ -120,8 +143,11 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
         Heading("Privacy")
         Card {
             Toggle("Keep a history", s.saveHistory, "On this phone, and in your account if you turn on sync. A recording is kept only if it could not be written, until you try again or delete it.") { v -> app.settings.change { it.copy(saveHistory = v) } }
+            TextButton({ data = true }) { Text("Backup and storage") }
             TextButton({ clearing = true }) { Text("Delete all history", color = MaterialTheme.colorScheme.error) }
         }
+        Heading("Look")
+        Card { Choice("Light or dark", s.appearance, Appearance.entries, Appearance::title) { v -> app.settings.change { it.copy(appearance = v) } } }
         Heading("About")
         Card {
             Text("FlowVoice ${BuildConfig.VERSION_NAME} for Android")
@@ -131,6 +157,62 @@ fun SettingsPage(app: FlowVoice, edges: PaddingValues) {
     if (explain) ButtonPermission(app) { explain = false }
     if (clearing) Confirm("Delete all history?", if (account.linked) "Every saved dictation is removed from all your devices. Your dictionary stays." else "Every saved dictation is removed from this phone. Your dictionary stays.", "Delete all", { clearing = false }) { scope.launch { app.library.deleteAll() } }
     if (notices) Notices { notices = false }
+}
+
+internal const val LEARNING = "When you correct a word right after a dictation, FlowVoice adds it to your dictionary. For this it looks at what you dictated, in the field you dictated into, for up to a minute. Nothing of it is kept but the word."
+
+/** A long list, so it has a search. */
+@Composable
+private fun Language(value: SpokenLanguage, change: (SpokenLanguage) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    Row(
+        Modifier.fillMaxWidth().selectable(false, role = Role.Button) { query = ""; open = true }.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) { Text("Language", Modifier.weight(1f)); Text(value.title, color = MaterialTheme.colorScheme.primary) }
+    if (!open) return
+    AlertDialog({ open = false }, { TextButton({ open = false }) { Text("Close") } }, title = { Text("Language") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search languages") }, singleLine = true)
+            val found = remember(query) { (if (query.isBlank()) listOf(SpokenLanguage.Auto) else emptyList()) + SpokenLanguage.find(query) }
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                items(found, { it.title }) { item ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(item == value, role = Role.RadioButton) { change(item); open = false }.padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) { RadioButton(item == value, null); Column { Text(item.title); Note(item.native.ifEmpty { "FlowVoice finds out by itself" }) } }
+                }
+            }
+        }
+    })
+}
+
+/** Which ElevenLabs models are used, and whether the words come while the person speaks. */
+@Composable
+private fun Scribe(app: FlowVoice, s: Settings) {
+    val scope = rememberCoroutineScope()
+    var says by remember { mutableStateOf<String?>(null) }
+    Model("Model for recordings", s.scribeModel, (ElevenLabs.models + s.foundModels.filter { !LiveWords.isLive(it) }).distinct()) { v -> app.settings.change { it.copy(scribeModel = v) } }
+    Toggle("Words as you speak", s.liveWords, "Sends the sound to ElevenLabs while you speak, and shows the words as they come." + if (s.quiet) " Not while quiet mode is on." else "") { v -> app.settings.change { it.copy(liveWords = v) } }
+    if (s.liveWords) Model("Model for live words", s.liveModel, (LiveWords.models + s.foundModels.filter(LiveWords::isLive)).distinct()) { v -> app.settings.change { it.copy(liveModel = v) } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({
+            says = "Asking ElevenLabs…"
+            scope.launch { says = try { val found = ElevenLabs.listed(app.secrets.get(Secrets.Name.ElevenLabs), app.settings.value); app.settings.change { it.copy(foundModels = found) }; if (found.isEmpty()) "ElevenLabs listed no speech models." else "Found ${found.size}." } catch (e: Problem) { e.message + "." } }
+        }, enabled = !s.privacy) { Text("Look for newer models") }
+        says?.let { Note(it) }
+    }
+}
+
+/** A model from a list, or one typed by name. */
+@Composable
+private fun Model(title: String, value: String, known: List<String>, change: (String) -> Unit) {
+    var typing by remember { mutableStateOf(false) }
+    Choice(title, value, (if (value in known) known else known + value) + "", { it.ifEmpty { "Another one…" } }) { v -> if (v.isEmpty()) typing = true else change(v) }
+    if (!typing) return
+    var name by remember { mutableStateOf("") }
+    AlertDialog({ typing = false }, { TextButton({ change(name.trim()); typing = false }, enabled = name.isNotBlank()) { Text("Use it") } }, dismissButton = { TextButton({ typing = false }) { Text("Cancel") } }, title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)) })
 }
 
 @Composable
@@ -177,13 +259,31 @@ private fun Service(app: FlowVoice, s: Settings, service: Cleanup) {
     if (service == Cleanup.Custom) {
         Typed("Address", s.customUrl, "https://openrouter.ai/api/v1") { v -> app.settings.change { it.copy(customUrl = v) } }
         Typed("Model", s.customModel, "The name your service uses") { v -> app.settings.change { it.copy(customModel = v) } }
+        Listed(app, s)
     }
-    KeyField(app, when (service) { Cleanup.Groq -> Secrets.Name.Groq; Cleanup.Custom -> Secrets.Name.Custom; else -> Secrets.Name.OpenAI }, empty = service == Cleanup.Custom) { TextService.test(service, app.settings.value, app.secrets) }
+    KeyField(app, when (service) { Cleanup.Groq -> Secrets.Name.Groq; Cleanup.Custom -> Secrets.Name.Custom; else -> Secrets.Name.OpenAI }, empty = service == Cleanup.Custom, off = s.privacy) { TextService.test(service, app.settings.value, app.secrets) }
     if (service == Cleanup.Custom) { Note("Any service that works like OpenAI's. Some need no key."); return }
     val groq = service == Cleanup.Groq
     val model = TextService.model(service, s)
     val offered = if (groq) TextService.groqModels else TextService.openAIModels
     Choice("Model", model, if (model in offered) offered else offered + model, { it }) { v -> app.settings.change { if (groq) it.copy(groqModel = v) else it.copy(openAIModel = v) } }
+}
+
+/** Picks a model from the service's own list. */
+@Composable
+private fun Listed(app: FlowVoice, s: Settings) {
+    val scope = rememberCoroutineScope()
+    var says by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<List<String>?>(null) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ says = "Asking…"; scope.launch { says = try { found = TextService.models(app.settings.value, app.secrets); null } catch (e: Problem) { e.message + "." } } }, enabled = s.customUrl.isNotBlank() && !s.privacy) { Text("Choose from its list") }
+        says?.let { Note(it) }
+    }
+    found?.let { all ->
+        AlertDialog({ found = null }, { TextButton({ found = null }) { Text("Close") } }, title = { Text("Model") }, text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) { items(all) { name -> Text(name, Modifier.fillMaxWidth().selectable(name == s.customModel, role = Role.RadioButton) { app.settings.change { it.copy(customModel = name) }; found = null }.padding(vertical = 12.dp)) } }
+        })
+    }
 }
 
 /** Keeps what is typed while it is typed, and follows a change that sync brings in. */
@@ -203,7 +303,7 @@ private fun Wishes(app: FlowVoice) {
 }
 
 @Composable
-private fun KeyField(app: FlowVoice, name: Secrets.Name, empty: Boolean = false, test: suspend (String) -> String) {
+private fun KeyField(app: FlowVoice, name: Secrets.Name, empty: Boolean = false, off: Boolean = false, test: suspend (String) -> String) {
     val scope = rememberCoroutineScope()
     val changes by app.secrets.changes.collectAsStateWithLifecycle()
     var key by remember(name) { mutableStateOf(app.secrets.get(name)) }
@@ -214,7 +314,7 @@ private fun KeyField(app: FlowVoice, name: Secrets.Name, empty: Boolean = false,
         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton({ result = "Checking…"; scope.launch { result = test(key) } }, enabled = empty || key.isNotBlank()) { Text("Test") }
-        Note(result ?: "Kept encrypted on this phone.", Modifier.padding(start = 12.dp))
+        OutlinedButton({ result = "Checking…"; scope.launch { result = test(key) } }, enabled = !off && (empty || key.isNotBlank())) { Text("Test") }
+        Note(result ?: if (off) "Not used in Privacy Mode." else "Kept encrypted on this phone.", Modifier.padding(start = 12.dp))
     }
 }

@@ -1,8 +1,10 @@
 package com.jugaltaneja.flowvoice.speech
 
+import com.jugaltaneja.flowvoice.BuildConfig
 import com.jugaltaneja.flowvoice.data.Settings
 import com.jugaltaneja.flowvoice.data.SpokenLanguage
 import com.jugaltaneja.flowvoice.text.DictionaryEntry
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -12,6 +14,19 @@ import java.util.UUID
 /** ElevenLabs Scribe. The same request as the iPhone app (ElevenLabsProtocol.swift). */
 object ElevenLabs {
     private const val NAME = "ElevenLabs"
+    val models = listOf("scribe_v3", "scribe_v2", "scribe_v2_medical")
+
+    /** The emulator checks use a stand-in on their own computer. */
+    fun base(settings: Settings) = BuildConfig.SPEECH.ifEmpty { "https://${settings.region.host}" }
+
+    /** The speech models this key may use. */
+    suspend fun listed(key: String, settings: Settings): List<String> {
+        if (key.isBlank()) throw Problem("Enter an ElevenLabs key first")
+        val reply = Web.send(NAME, "${base(settings)}/v1/models", mapOf("xi-api-key" to key.trim()), seconds = 20)
+        if (!reply.ok) throw Problem(if ("missing_permissions" in reply.body) "This key may not list models. You can type a model's name" else problem(reply))
+        return try { JSONArray(reply.body).let { all -> List(all.length()) { all.getJSONObject(it).getString("model_id") } }.filter { "scribe" in it.lowercase() }.distinct() }
+        catch (e: JSONException) { throw Problem("$NAME sent a reply FlowVoice could not read") }
+    }
 
     suspend fun transcribe(pcm: ByteArray, key: String, settings: Settings, dictionary: List<DictionaryEntry>): String {
         val reply = ask(key, settings, dictionary, "dictation.wav", "audio/wav", seconds = 120) { it.write(Wav.header(pcm.size)); it.write(pcm) }
@@ -39,7 +54,7 @@ object ElevenLabs {
             if (settings.keyterms) keyterms(dictionary.flatMap { it.allForms }).forEach { add("keyterms" to it) }
             addAll(more)
         }
-        val reply = Web.send(NAME, "https://${settings.region.host}/v1/speech-to-text", mapOf("xi-api-key" to key), type = "multipart/form-data; boundary=$edge", seconds = seconds, limit = 64_000_000) { out ->
+        val reply = Web.send(NAME, "${base(settings)}/v1/speech-to-text", mapOf("xi-api-key" to key), type = "multipart/form-data; boundary=$edge", seconds = seconds, limit = 64_000_000) { out ->
             fun line(text: String) = out.write((text + "\r\n").toByteArray())
             line("--$edge"); line("Content-Disposition: form-data; name=\"file\"; filename=\"$name\""); line("Content-Type: $type"); line("")
             sound(out); line("")
@@ -79,7 +94,7 @@ object ElevenLabs {
     suspend fun test(key: String, settings: Settings): String {
         if (key.isBlank()) return "Enter an ElevenLabs key first."
         return try {
-            val reply = Web.send(NAME, "https://${settings.region.host}/v1/user", mapOf("xi-api-key" to key.trim()), seconds = 20)
+            val reply = Web.send(NAME, "${base(settings)}/v1/user", mapOf("xi-api-key" to key.trim()), seconds = 20)
             when {
                 reply.ok -> "Account verified · ${settings.region.title}. Dictate to check speech access."
                 "missing_permissions" in reply.body -> "The key works but is restricted. Dictate to check speech access."

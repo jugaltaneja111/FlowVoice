@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
@@ -13,8 +14,11 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import com.jugaltaneja.flowvoice.FlowVoice
+import com.jugaltaneja.flowvoice.MainActivity
 import com.jugaltaneja.flowvoice.dictation.DictationState
 import com.jugaltaneja.flowvoice.dictation.Outcome
+import com.jugaltaneja.flowvoice.text.Learner
+import com.jugaltaneja.flowvoice.ui.EditActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,12 +46,14 @@ class FloatingMicService : AccessibilityService() {
 
     override fun onServiceConnected() {
         running.value = true
+        service = this
         if (switchedOff) { switchedOff = false; tell("FlowVoice's microphone is on. It appears when a keyboard opens.") }
         app.library // Reads the dictionary before the first dictation.
-        val view = FloatingMic(this, onTap = ::tap, onCancel = { app.dictations.cancel() })
+        val view = FloatingMic(this, onTap = ::tap, onHold = ::hold, onCancel = { app.dictations.cancel() })
         button = view
         scope.launch { app.dictations.state.collect { if (mine || it == DictationState.Idle) { view.show(it); refresh(0) } } }
         scope.launch { app.dictations.level.collect { if (mine) view.level(it) } }
+        scope.launch { app.dictations.words.collect { if (mine) view.words(it) } }
         scope.launch { app.settings.flow.collect { refresh(0) } }
     }
 
@@ -84,6 +90,7 @@ class FloatingMicService : AccessibilityService() {
         when (app.dictations.state.value) {
             DictationState.Idle -> if (opening?.isActive != true) opening = scope.launch {
                 if (inPassword()) return@launch
+                endWatch()
                 mine = true
                 app.dictations.start(end = ::end)
                 if (app.dictations.state.value is DictationState.Listening) buzz()
@@ -97,7 +104,7 @@ class FloatingMicService : AccessibilityService() {
         scope.launch {
             val message = when (outcome) {
                 is Outcome.Text -> when (field.type(outcome.text)) {
-                    Typed.Yes -> { if (!app.settings.value.buttonTried) app.settings.change { it.copy(buttonTried = true) }; outcome.note }
+                    Typed.Yes -> { if (app.settings.value.learn) watch(outcome.text); if (!app.settings.value.buttonTried) app.settings.change { it.copy(buttonTried = true) }; outcome.note }
                     Typed.Copied -> "Copied. Tap in a text field and paste"
                     Typed.Password -> "FlowVoice never types in password fields" + if (app.settings.value.saveHistory) ". The text is in your history" else ""
                 }
@@ -106,8 +113,91 @@ class FloatingMicService : AccessibilityService() {
             }
             mine = false
             button?.show(DictationState.Idle)
-            if (message != null) { button?.say(message); delay(5_000); button?.say(null) }
+            if (message != null) say(message)
             refresh(0)
+        }
+    }
+    private suspend fun say(message: String, then: (() -> Unit)? = null) {
+        val mark = Any().also { said = it }
+        button?.say(message, then)
+        delay(5_000)
+        if (said === mark) button?.say(null)
+    }
+    private var said: Any? = null
+
+    /** What a long press offers: the writing styles, and changing the selected text. */
+    private fun hold() {
+        if (app.dictations.state.value != DictationState.Idle) return
+        scope.launch {
+            if (inPassword()) return@launch
+            val text = field.selected()
+            val s = app.settings.value
+            button?.openMenu(buildList {
+                add(if (text == null) FloatingMic.Item("Select some text first to rewrite or translate it", act = null) else FloatingMic.Item("Edit the selected text") { edit(text) })
+                for (mode in s.styles) add(FloatingMic.Item(mode.title, on = mode == s.mode) { app.settings.change { it.copy(mode = mode) }; scope.launch { say("Style: ${mode.title}") } })
+                add(FloatingMic.Item("Open FlowVoice") { startActivity(Intent(this@FloatingMicService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+            })
+        }
+    }
+
+    private fun edit(text: String) {
+        picked = text
+        startActivity(Intent(this, EditActivity::class.java).setAction(EditActivity.PICKED).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
+    /** Puts an edit in place of the text it was made from. If that text is no longer selected, nothing is touched and the edit is copied. */
+    private fun putBack(source: String, result: String) {
+        scope.launch {
+            for (i in 1..15) {
+                delay(200)
+                if (field.selected() == source) {
+                    if (field.type(result, exact = true) != Typed.Yes) say("Copied. Paste it over the text")
+                    return@launch
+                }
+            }
+            field.copy(result)
+            say("The text is no longer selected. The edit is copied")
+        }
+    }
+
+    // Learning
+
+    private var watching: Job? = null
+    private var session: Learner.Session? = null
+
+    /** Looks at the dictated text for up to a minute, to see whether the person corrects a word. */
+    private fun watch(text: String) {
+        watching?.cancel()
+        session = null
+        watching = scope.launch {
+            val start = SystemClock.elapsedRealtime()
+            fun seconds() = (SystemClock.elapsedRealtime() - start) / 1000.0
+            while (seconds() < 60) {
+                val seen = field.around()
+                val now = session
+                if (now == null) {
+                    val part = seen?.let { (all, at) -> Learner.visible(text, all.substring(0, at)) }.orEmpty()
+                    if (part.isNotEmpty()) session = Learner.Session(part).also { it.look(seen!!.first, 0.0) } else if (seconds() > 3) return@launch
+                } else {
+                    if (seen == null) break
+                    learn(withContext(Dispatchers.Default) { now.look(seen.first, seconds()) })
+                    if (now.isOver) return@launch
+                }
+                delay(400)
+            }
+            endWatch()
+        }
+    }
+    /** The person goes on to something else, so what they have corrected by now counts. */
+    private fun endWatch() {
+        val last = session
+        session = null
+        if (last != null) learn(last.end())
+        watching?.cancel()
+    }
+    private fun learn(fixes: List<Learner.Fix>) {
+        if (fixes.isNotEmpty() && app.settings.value.learn) scope.launch {
+            for (fix in fixes) { val lesson = app.learning.take(fix) ?: continue; say(lesson.message + " · Undo") { scope.launch { app.learning.undo(lesson) } } }
         }
     }
 
@@ -126,6 +216,7 @@ class FloatingMicService : AccessibilityService() {
     private fun stop() {
         if (mine) app.dictations.cancel()
         running.value = false
+        service = null
         scope.cancel()
         button?.visible = false
         button = null
@@ -134,6 +225,11 @@ class FloatingMicService : AccessibilityService() {
     companion object {
         private val running = MutableStateFlow(false)
         private var switchedOff = false
+        private var service: FloatingMicService? = null
+        /** The selected text that the edit window was opened for. */
+        var picked: String? = null
+            private set
+        fun putBack(source: String, result: String) { picked = null; service?.putBack(source, result) }
         /** Whether the person has turned the button on in Android's settings. */
         val isOn: StateFlow<Boolean> = running
     }

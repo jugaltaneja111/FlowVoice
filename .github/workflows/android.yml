@@ -2,7 +2,7 @@ name: Android
 # Builds and checks the Android app. It publishes nothing: the APK is a file attached to the run.
 on:
   push:
-    branches: [claude/android-app]
+    branches: [claude/android-iphone-features]
     paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
   pull_request:
     paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
@@ -51,7 +51,7 @@ jobs:
           # Without a lasting key in the repository's secrets, the build is signed with a throwaway one.
           [ -n "$KEY" ] && echo "Signed with the lasting key" || echo "Signed with a throwaway key"
           if [ -n "$KEY" ]; then export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks"; echo "$KEY" | base64 -d > "$ANDROID_KEYSTORE_FILE"; fi
-          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }} || { grep -A3 -E 'Error:' app/build/reports/lint-results-release.txt; exit 1; }
+          ./gradlew --no-daemon -q -Pabis=${{ matrix.abi }} ${{ matrix.for == 'emulator' && '-Pcloud=http://10.0.2.2:8787 -Pspeech=http://10.0.2.2:8788' || '' }} :app:assembleRelease ${{ matrix.for == 'phone' && ':app:lintRelease' || ':app:assembleDebug :app:assembleDebugAndroidTest' }} || { grep -A3 -E 'Error:' app/build/reports/lint-results-release.txt; exit 1; }
           grep -E 'Warning:' app/build/reports/lint-results-release.txt | sed 's|.*/flowvoice/||' | cut -c1-200 || true
           mkdir -p /tmp/out; find app/build/outputs/apk -name '*.apk' -exec cp {} /tmp/out/ \;
           [ ${{ matrix.for }} = emulator ] || mv /tmp/out/app-release.apk /tmp/out/FlowVoice-Android-test.apk
