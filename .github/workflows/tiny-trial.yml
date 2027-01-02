@@ -3,11 +3,12 @@ name: TinyASR trial
 on:
   push:
     branches: [claude/ios-tinyasr]
-    paths: [.github/workflows/tiny-trial.yml, Trial/**, Packages/OfflineSpeech/**, scripts/get-tinyasr.sh]
+    paths: [.github/workflows/tiny-trial.yml]
 permissions:
   contents: read
 jobs:
   speech:
+    if: contains(github.event.head_commit.message, '[speech]')
     strategy:
       fail-fast: false
       matrix:
@@ -46,3 +47,46 @@ jobs:
           /tmp/check nemotron /tmp/nemotron /tmp/clips/$set /tmp/nemotron.tsv
           $go collect $set nemotron /tmp/nemotron.tsv
           $go score $set
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    runs-on: macos-26
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Recordings
+        run: |
+          python3 -m venv /tmp/env; /tmp/env/bin/pip install --quiet numpy soundfile
+          mkdir /tmp/samples
+          for set in english hindi hinglish; do
+            /tmp/env/bin/python -I Trial/compare.py clips $set 3
+            for i in 0 1; do cp /tmp/clips/$set/$i.wav /tmp/samples/$set$i.wav; done; cat /tmp/clips/$set/said.json; echo
+          done
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip -d generator
+          echo "$RUNNER_TEMP/$(dirname "$(find generator -type f -name xcodegen -print -quit)")" >> "$GITHUB_PATH"
+      - name: Use TinyASR in the app
+        run: SAMPLES=/tmp/samples bash scripts/mic-check/run.sh pictures "${{ matrix.device }}" testTinyASR
+      - name: Pictures, small
+        if: always()
+        run: |
+          cd pictures; grep -v '^MIC 0' test.log | grep -E 'MIC tiny|error:' | cut -c1-900
+          python3 - <<'P'
+          import json,glob,subprocess,base64,os
+          for m in json.load(open('pictures/manifest.json')):
+              for a in m['attachments']:
+                  n=a['suggestedHumanReadableName']
+                  if n.startswith('t'):
+                      subprocess.run(['sips','-Z','620','-s','format','jpeg','-s','formatOptions','45','pictures/'+a['exportedFileName'],'--out','/tmp/x.jpg'],capture_output=True)
+                      print('PICTURE',n.split('_')[0],base64.b64encode(open('/tmp/x.jpg','rb').read()).decode())
+          P
