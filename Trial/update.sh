@@ -19,7 +19,7 @@ open(p, "w").write(s[:i] + '''
         picture("u1 after update")
         XCTAssertEqual(flow.switches["Use TinyASR"].firstMatch.value as? String, "1")
         let row = flow.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Languages,'")).firstMatch
-        print("MIC update: \\\\(row.label)")
+        print("MIC update: \\(row.label)")
         XCTAssertTrue(row.label.contains("English, Hindi"), row.label)
         row.tap(); sleep(2)
         picture("u2 languages")
