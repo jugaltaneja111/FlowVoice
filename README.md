@@ -1,18 +1,19 @@
 # FlowVoice
 
-FlowVoice is a voice dictation and note app for iPhone, iPad and Windows. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
+FlowVoice is a voice dictation and note app for iPhone, iPad, Windows and Android. No account is needed; Google sign-in is optional and lets you turn on encrypted sync between your devices.
 
 - **iPhone and iPad:** described below.
 - **Windows:** a separate C# app with offline speech models, in [`Windows/`](Windows/README.md). The installer is on the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).
+- **Android:** a separate Kotlin app, in [`Android/`](Android/README.md). The APK is on the same page, in the releases whose names begin with "FlowVoice Android".
 
 The iPhone app is a native SwiftUI iOS 17+ voice keyboard, meeting notetaker, and quick-note app inspired by Wispr Flow. Speech-to-text can run on-device with Apple Speech or a downloadable model (TinyASR or Nemotron), or through ElevenLabs Scribe, with automatic fallback when the device is offline, the API key is missing, or Scribe returns an error. Cleanup still uses the hybrid on-device / OpenAI / Groq pipeline.
 
-The iPhone app is an Xcode project. Neither app is a web app.
+The iPhone app is an Xcode project. None of the apps is a web app.
 
 ## Download the app
 
 1. Open the [Releases page](https://github.com/jugaltaneja111/FlowVoice/releases).
-2. Open the latest release at the top of the list.
+2. Open the release marked **Latest**.
 3. Under **Assets**, download **FlowVoice.ipa**.
 
 That file is not signed with a paid Apple certificate. Sideloadly, Feather, ESign, or Flarestore signs it when you install it. Keep the keyboard extension; do not strip PlugIns.
@@ -22,6 +23,8 @@ You can also download the same file from a green GitHub Actions run: open the **
 GitHub Actions (`.github/workflows/build-ipa.yml`) runs on a Mac for pushes to `main`, pull requests, and manual runs. It generates the Xcode project from `project.yml`, runs the `FlowVoiceCore` tests, builds Release with signing disabled, ad-hoc signs the keyboard and the app so Flarestore can preserve `group.com.jugaltaneja.flowvoice`, then zips `Payload/` into `FlowVoice.ipa`. A successful main build publishes a release tagged `v` plus `MARKETING_VERSION`. If that release already exists, nothing new is published, so raise the version and update `.github/release-notes.md` to ship a new IPA.
 
 The Windows installer is published by `.github/workflows/windows-preview.yml` on `main`. It joins the iPhone release with the same source. When only the Windows version is raised, it gets its own `windows-v` release with the notes in `.github/windows-release-notes.md`.
+
+The Android app is published by `.github/workflows/android.yml` on `main`, in its own `android-v` release with the notes in `.github/android-release-notes.md`. It is the exact build named in `Android/tested.txt`, and never the latest release, so the links to the iPhone and Windows apps stay.
 
 On a Mac:
 

@@ -70,7 +70,7 @@ Android's page for the permission also has a switch called Shortcut. It shows An
 
 ## Build
 
-`.github/workflows/android.yml` builds the APK, checks it in emulators and attaches it to the run. It publishes nothing. To build on a computer with the Android SDK, NDK and Rust:
+`.github/workflows/android.yml` builds the APK, checks it in emulators and attaches it to the run. On `main` it also publishes the build named in `tested.txt`, once, as it is. For a new release, raise the version, test that build on a phone, then put its run, commit and checksum in `tested.txt` and its notes in `.github/android-release-notes.md`. To build on a computer with the Android SDK, NDK and Rust:
 
 ```
 ANDROID_NDK_HOME=... ./get-tinyasr.sh arm64-v8a

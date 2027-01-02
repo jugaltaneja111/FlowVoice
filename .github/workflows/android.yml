@@ -1,9 +1,10 @@
 name: Android
-# Builds and checks the Android app. It publishes nothing: the APK is a file attached to the run.
+# Builds and checks the Android app. The APK is a file attached to the run. On main, the build that was tested on a phone
+# (Android/tested.txt) is published once, as it is, in a release of its own.
 on:
   push:
-    branches: [claude/android-iphone-features]
-    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
+    branches: [main, claude/android-**]
+    paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml, .github/android-release-notes.md, scripts/publish-android.sh]
   pull_request:
     paths: [Android/**, Packages/FlowVoiceCore/**, .github/workflows/android.yml]
   workflow_dispatch:
@@ -11,7 +12,7 @@ permissions:
   contents: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   ANDROID_NDK_VERSION: 28.2.13676358
 jobs:
@@ -70,9 +71,25 @@ jobs:
           sha256sum $apk; unzip -lv $apk | sort -k3 -n -r | head -8
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.for == 'phone' && 'FlowVoice-Android-test' || 'for-the-emulator' }}", path: /tmp/out/*, if-no-files-found: error, retention-days: "${{ matrix.for == 'phone' && 60 || 1 }}" }
+  # Away from main this only checks that the tested build is what a release would hold.
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ONLY_CHECK: ${{ github.ref != 'refs/heads/main' }}
+        run: bash scripts/publish-android.sh
   # Real dictations in an emulator: Android 11 (the oldest supported), 13, 14 and 16.
   emulator:
     needs: build
+    if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # The Android 16 emulator often loses sound (Android itself reports "not silenced"), so its result is for reading only.
